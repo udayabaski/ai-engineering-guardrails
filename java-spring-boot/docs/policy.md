@@ -38,7 +38,7 @@ Each rule has exactly one gating owner. Other tools may report the same issue, b
 ## Adoption tiers
 - **Default gate (`./mvnw -B clean verify`, every change):** Enforcer, Error Prone, NullAway, tests, ArchUnit, Spotless, PMD, SpotBugs with FindSecBugs, the JaCoCo gate and the CycloneDX SBOM.
 - **CI jobs:** `quality.yml` (the default gate), `security.yml` (Gitleaks and Trivy, also daily), `codeql.yml` and Dependabot.
-- **Opt-in, not in the default build:** PIT mutation testing, OpenRewrite (manual `rewrite:dryRun`), OWASP Dependency-Check (needs an NVD API key; use it only if it replaces Trivy as the vulnerability owner).
+- **Opt-in, not configured yet (add a Maven profile when adopted):** PIT mutation testing, OpenRewrite (`rewrite:dryRun`), OWASP Dependency-Check (needs an NVD API key; use it only if it replaces Trivy as the vulnerability owner).
 - **Add when the project needs it:** Testcontainers (first database or broker), JMH (first measured hot path), Gatling or k6 (first deployed service), Trivy image scan (first container image), OpenTelemetry (first collector), JFR (built into the JDK: `-XX:StartFlightRecording`).
 - **Not used:** Checkstyle (overlaps Spotless and PMD). SonarQube is optional for organizations that already run it as a dashboard; it must not become a second gate.
 

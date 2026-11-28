@@ -30,6 +30,28 @@ the same instructions, specialist reviews, automated quality gates and CI checks
 - **Works the same across assistants.** Claude Code, Codex and Copilot get the same instructions, skills and reviewers.
 - **Is backed by evidence.** 22 seeded defects are run through the gates. The results show what each layer catches and misses, and what it costs: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md).
 
+## Status: what is operational and what is planned
+
+This is a reference blueprint. Each control below is in one of three states. **Operational** means it runs and blocks a change today. **Provided, not validated** means the files ship, but nothing in this repository checks that the assistant follows them. **Planned** means it does not exist yet.
+
+| Control | State | Evidence |
+|---|---|---|
+| Quality gate: Error Prone, NullAway, PMD, SpotBugs + FindSecBugs, ArchUnit, JUnit + JaCoCo, Spotless, Enforcer, CycloneDX SBOM | Operational | `./mvnw -B clean verify` fails on any finding; runs in CI on every PR |
+| Secret scanning (Gitleaks), vulnerable dependencies (Trivy), data-flow security (CodeQL) | Operational (CI only) | `security.yml` and `codeql.yml` on every PR, push to `main` and on a schedule |
+| Seeded-defect measurement: 22 cases, false positives, per-tool cost | Operational | `detect_defects.py --check` runs in CI and fails when results drift: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md) |
+| Project generator | Operational | [`scripts/new-java-project.sh`](scripts/new-java-project.sh); generated projects pass the gate |
+| Gate-file protection: Claude Code hook + CODEOWNERS | Operational | Edits to gate files trigger a prompt; CODEOWNERS needs a branch rule to take effect |
+| Required checks and code-owner review on `main` | Repository setting | Enable branch protection or a ruleset in each repository; it is not part of the files you copy |
+| Instructions, 8 reviewer agents, 6 skills for Claude Code, Codex and Copilot | Provided, not validated | Definitions ship for all three assistants; whether each one loads and follows them is not tested |
+| Edit hooks for Codex and Copilot | Planned | Only Claude Code has hooks |
+| AI reviewer effectiveness (recall, test yield, false positives, token cost) | Planned | Protocol defined in [measurement-protocol.md](shared-engineering-policies/measurement-protocol.md), not yet run |
+| Machine-readable reviewer output (shared JSON schema) | Planned | Each reviewer is told which fields to report (severity, file:line, evidence, fix, verification), but as free text that no tool parses |
+| Automatic risk-based reviewer routing | Planned | The `implement-feature` skill tells the assistant to request "the appropriate reviewers for high-risk changes"; the assistant chooses them |
+| End-to-end A/B/C/D experiment | Planned | Protocol defined, not yet run |
+| JMH benchmarks, database integration tests (Testcontainers), mutation testing (PIT) | Planned | Add when the project has a hot path, a database or a coverage plateau |
+| Adoption profiles (Essential / Standard / Enterprise installer) | Planned | Today: generate a new project, or copy pieces by hand |
+| Python / FastAPI, TypeScript / Node.js, Go | Planned | Folders and a candidate tool mapping only |
+
 ## Agents (specialist reviewers)
 
 Read-only: they can read and search code but cannot edit it. Each finding includes severity, file and line, a failure scenario, a fix, and the test or measurement that verifies it.
