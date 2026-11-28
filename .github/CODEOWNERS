@@ -37,6 +37,7 @@
 /java-spring-boot/src/test/                   @udayabaski
 /java-spring-boot/scripts/                    @udayabaski
 /java-spring-boot/examples/                    @udayabaski
+/java-spring-boot/benchmarks/                  @udayabaski
 
 # Project generator: what every new project starts with
 /scripts/                                     @udayabaski

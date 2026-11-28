@@ -2,7 +2,7 @@
 # Create a new Java / Spring Boot project from the java-spring-boot blueprint.
 #
 # Copies the blueprint, renames the Maven coordinates and Java package, sets the code owners,
-# removes what only this framework repository needs (examples/, scripts/, reference/), writes a
+# removes what only this framework repository needs (examples/, scripts/, reference/, benchmarks/), writes a
 # project README and initializes git. The project builds with all guardrails in place; replace the
 # sample price endpoint with your own code.
 #
@@ -83,8 +83,9 @@ cd "$dir"
 #      examples/   seeded-defect cases and candidate-rule evaluation (evidence for the framework)
 #      scripts/    the seeded-defect harness that produces that evidence
 #      reference/  the reference order service (a pattern library to copy from, not a dependency)
+#      benchmarks/ the JMH benchmarks behind docs/performance.md (copy the module to add your own)
 #    The project keeps every gate, test, agent, skill, hook and CI workflow.
-rm -rf examples scripts reference docs/experiment.md
+rm -rf examples scripts reference benchmarks docs/experiment.md
 perl -0pi -e 's/\n\s*reference\/\*\/pom\.xml \| reference\/\*\/config\/\* \| reference\/\*\/src\/test\/\* \| \\//' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/\*\)/)/' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS
