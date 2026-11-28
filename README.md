@@ -1,80 +1,133 @@
 # AI Engineering Guardrails
 
-Guardrails for AI-assisted software engineering, **measured** rather than asserted. For each layer
-(instructions, skills, AI reviewers, deterministic gates, CI) this repository shows which defects
-it catches, which it misses, what it costs, and how often it blocks correct code.
+A ready-to-use project setup for building software with AI coding assistants (Claude Code, Codex,
+GitHub Copilot) without giving up quality. Every change, from a person or from an AI, goes through
+the same instructions, specialist reviews, automated quality gates and CI checks.
 
+> Use AI for engineering judgment. Use deterministic tools for enforcement. Use tests and measurements for evidence.
+
+| Stack | Status |
+|---|---|
+| [Java / Spring Boot](java-spring-boot/) | Available (Java 25, Spring Boot 4.2, Maven) |
+| Python / FastAPI | Planned |
+| TypeScript / Node.js | Planned |
+| Go | Planned |
+
+## What it offers
+
+| Layer | What you get | Role |
+|---|---|---|
+| 1. Engineering instructions | `AGENTS.md`, `CLAUDE.md`, Copilot instructions, `docs/policy.md` | Tell the AI how to work: constructor injection, validated inputs, no suppressed findings, never weaken a test |
+| 2. Skills | Six repeatable procedures (below) | Step-by-step playbooks the AI follows for common tasks |
+| 3. Specialist reviewers | Eight read-only AI reviewer agents (below) | Review risky changes and require the test that proves a fix |
+| 4. Quality gates | One command: `./mvnw -B clean verify` | Block the change if any check fails |
+| 5. CI enforcement | GitHub Actions, CODEOWNERS, branch protection | Block the merge; gate files need human approval |
+
+### How it helps
+- **Catches defects early and cheaply.** The local gate runs in seconds and stops common bugs before review: null dereferences, SQL injection, weak randomness, integer overflow, layering violations and exposed Actuator endpoints.
+- **Points reviews at what tools can't see.** Reviewers focus on authorization, data exposure, concurrency and performance, and close each finding with a test, not a comment.
+- **Stops the AI from "fixing" checks instead of code.** Edits to gate configuration (build file, rules, CI, coverage floor) trigger a permission prompt and need code-owner review.
+- **Works the same across assistants.** Claude Code, Codex and Copilot get the same instructions, skills and reviewers.
+- **Is backed by evidence.** 22 seeded defects are run through the gates. The results show what each layer catches and misses, and what it costs: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md).
+
+## Agents (specialist reviewers)
+
+Read-only: they can read and search code but cannot edit it. Each finding includes severity, file and line, a failure scenario, a fix, and the test or measurement that verifies it.
+
+| Agent | Reviews |
+|---|---|
+| `security-reviewer` | Injection, authentication, object-level authorization (IDOR), tenant isolation, secrets, sensitive data in logs, Actuator exposure |
+| `performance-reviewer` | Boxing, allocations, N+1 queries, pagination, blocking I/O, pool sizing; proposes JMH or load tests |
+| `reliability-reviewer` | Concurrency, races, transactions, retries, idempotency, timeouts, bounded queues |
+| `spring-reviewer` | Spring Boot usage: bean scopes and singleton state, `@Transactional`/`@Async` proxy boundaries, configuration validation, error handling |
+| `architecture-reviewer` | Layering, dependency direction, cohesion, package boundaries |
+| `test-reviewer` | Missing negative, boundary and integration tests; tests that cannot fail |
+| `operations-reviewer` | Health probes, metrics, safe logging, graceful shutdown, configuration |
+| `dependency-reviewer` | New dependencies, versions, licenses, build and supply-chain integrity |
+
+## Skills
+
+| Skill | Use it to |
+|---|---|
+| `implement-feature` | Build a feature end to end: plan, implement, test, run the gate, request the relevant reviewers |
+| `quality-gate` | Run `./mvnw -B clean verify`, read the reports, and fix root causes instead of scanners |
+| `security-audit` | Review a security-sensitive change and plan negative tests (such as cross-user access) |
+| `performance-audit` | Review performance risks and design a measurement (JMH, query count, load test) |
+| `database-change` | Make and verify a persistence or schema change safely |
+| `production-readiness` | Check a change before release: operations, rollback, observability |
+
+## Hooks (Claude Code)
+
+| Hook | When | What it does |
+|---|---|---|
+| `protect-gates.sh` | Before the AI edits a file | Edits to quality-gate files become a permission prompt with a reason |
+| `format-java.sh` | After the AI edits a Java file | Formats the file with Spotless immediately |
+
+## Quality-gate plugins and tools
+
+| Tool | Catches |
+|---|---|
+| Error Prone + NullAway | Compile-time bug patterns and null-safety errors |
+| SpotBugs + FindSecBugs | Bytecode-level bugs and security patterns (SQL injection, weak random) |
+| PMD | Source-level smells (empty catch, unnecessary boxing) |
+| ArchUnit | Architecture rules: layers, constructor injection, no `System.out` |
+| JUnit 5 + JaCoCo | Behavior tests and a coverage floor (80% line, 70% branch) |
+| Spotless (Google Java Format) | Formatting |
+| Maven Enforcer | Java/Maven versions, pinned plugins, dependency convergence |
+| CycloneDX | Software bill of materials (SBOM) |
+| Gitleaks, Trivy, CodeQL *(CI)* | Hardcoded secrets, vulnerable dependencies, data-flow security issues |
+| Dependabot *(GitHub)* | Weekly dependency and Actions updates |
+
+## Where each piece lives
+
+| Assistant | Instructions | Agents | Skills |
+|---|---|---|---|
+| Claude Code | `CLAUDE.md` | `.claude/agents/` | `.claude/skills/` (+ hooks in `.claude/settings.json`) |
+| Codex | `AGENTS.md` | `.codex/agents/` | `.agents/skills/` |
+| GitHub Copilot | `.github/copilot-instructions.md` | `.github/agents/` | `.github/skills/` |
+
+## Set up a new project (Java / Spring Boot)
+
+**Prerequisites:** JDK 25 and Git. Maven is not needed, because `./mvnw` downloads a pinned, checksum-verified version.
+
+1. **Copy the template**
+   ```sh
+   git clone https://github.com/udayabaski/ai-engineering-guardrails.git
+   cp -R ai-engineering-guardrails/java-spring-boot my-service
+   cd my-service
+   rm -rf examples scripts      # the seeded-defect harness is for this repository, not your service
+   git init
+   ```
+2. **Make it yours**
+   - `pom.xml`: change `groupId`, `artifactId` and `version`.
+   - Rename the `example.guardrails` package in `src/main/java` and `src/test/java`, and update `@AnalyzeClasses(packages = …)` in `ArchitectureTest.java`.
+   - `src/main/resources/application.properties`: set `spring.application.name`.
+   - `.github/CODEOWNERS`: replace the owner with your team.
+   - Replace the sample `PriceController` and `PriceService` with your own code.
+3. **Run the gate**
+   ```sh
+   ./mvnw spotless:apply
+   ./mvnw -B clean verify
+   ```
+4. **Turn on enforcement in GitHub** (repository settings):
+   - Branch protection on `main`: require the `Quality gates`, `Security scans` and `CodeQL` checks, and "Require review from Code Owners".
+   - Secret scanning with push protection, and code scanning.
+5. **Start your assistant inside the project folder** so it loads the instructions, agents, skills and hooks. Then ask it to use the skills, for example "use implement-feature to add …".
+
+Adding guardrails to an **existing** project instead? See [Adopt in an existing project](java-spring-boot/README.md#adopt-in-an-existing-project).
+
+## Repository layout
 ```
 ai-engineering-guardrails/
-├── shared-engineering-policies/   stack-neutral layer model, defect taxonomy, measurement protocol
-├── java-spring-boot/              implemented and measured (Java 25, Spring Boot 4.2, Maven)
+├── shared-engineering-policies/   layer model, defect taxonomy, measurement protocol (all stacks)
+├── java-spring-boot/              the Java template: app, gates, agents, skills, hooks, CI
 ├── python-fastapi/                planned
 ├── typescript-nodejs/             planned
 └── go/                            planned
 ```
 
-Java is the reference stack. A new stack is added only when it can produce the same seeded-defect
-results, so the stacks can be compared defect class by defect class.
-
-## What the measurements show (Java / Spring Boot)
-
-22 seeded defects, each with a corrected variant. They run through the real gates by
-[`scripts/detect_defects.py`](java-spring-boot/scripts/detect_defects.py). Full matrix:
-[`java-spring-boot/examples/defects/RESULTS.md`](java-spring-boot/examples/defects/RESULTS.md).
-
-| Outcome | Defects | Which |
-|---|---|---|
-| Caught by deterministic gates (no reviewer needed) | **11 / 22** | SQL injection, weak random, int overflow, `==` on strings, redundant boxing, empty catch, ConcurrentHashMap race, null dereference, field injection, layering, Actuator exposure |
-| Caught **only** by a test a reviewer must require | **7 / 22** | IDOR, path traversal, card number in logs, money as `double`, N+1 lookups, swallowed exception (`return 0`), unbounded request list |
-| Missed by every layer measured | **3 / 22** | boxed accumulator (needs JMH), ConcurrentMap race, singleton-field race (need stress tests) |
-| Not measured locally | 1 / 22 | hardcoded secret: owned by Gitleaks, which runs in CI |
-
-| Gate | Detected | Only gate that catches | False positives on the fix | Cost (s) |
-|---|---|---|---|---|
-| Error Prone + NullAway | 1 | 1 | 0 | +0.40 over plain `javac` |
-| PMD (focused ruleset) | 2 | 1 | 0 | 0.45 |
-| SpotBugs + FindSecBugs | 6 | 5 | **2** | 1.48 |
-| ArchUnit | 2 | 2 | 0 | 0.38 |
-| Existing guard tests | 1 | 1 | 0 | 2.33 (all tests) |
-
-The whole local gate (`./mvnw -B clean verify`) takes 7.6 s on the sample app (median of 3 runs).
-
-### Findings
-1. **The deterministic gates are cheap and earn their place.** Each gate catches at least one defect no other gate catches, and the full gate adds seconds, not minutes. On this evidence, none of them should be removed.
-2. **The largest layer is the test the reviewer demands.** Seven defects, including the two most serious security issues (IDOR and path traversal), pass every static tool and fail only a test someone asked for. An AI reviewer adds value when it requires that test, not when it leaves a comment. That is the next thing to measure (see [protocol §2](shared-engineering-policies/measurement-protocol.md#2-ai-reviewer-layer-protocol-defined-not-yet-measured)).
-3. **Pattern-based tools are brittle to syntax.** The same defect is caught in one form and missed in another:
-   - an empty `catch` is caught by PMD; `catch (…) { return 0; }` is not;
-   - check-then-act on a field declared `ConcurrentHashMap` is caught by SpotBugs; declared `ConcurrentMap`, it is not;
-   - path traversal through `Path.resolve(userInput)` is not modeled by FindSecBugs.
-
-   A passing static scan is weak evidence for any defect class whose owner in the [taxonomy](shared-engineering-policies/defect-taxonomy.md) is "test" or "reviewer".
-4. **Noise has a cost too.** At threshold Low, FindSecBugs reports `CRLF_INJECTION_LOGS` on the card-number case, which is a real report about a different problem. It reports it again on the corrected code. SpotBugs `EI_EXPOSE_REP2` fires on correct JDBC code. Each of these fixes would need a documented exclusion before it could merge.
-5. **Some defects need a measurement, not a review comment.** The boxed accumulator and the two races fail no test and no gate. Only a JMH benchmark or a concurrency stress test turns them into evidence.
-
-### Limits of these results
-- The sample app is small, and the cases were written by the framework's author. Expect selection bias toward patterns the author knew about. A holdout set written by others is planned.
-- Gitleaks, CodeQL and Trivy run only in CI ([workflows](.github/workflows/)). The AI reviewer layer and the A/B/C/D experiment are specified but **not yet measured**.
-- Costs are wall-clock times on one developer machine (JDK 25.0.4, Apple Silicon). Absolute numbers will differ on your hardware; the ratios between gates are what to compare.
-
-## Quick start (Java)
-```sh
-cd java-spring-boot
-./mvnw -B clean verify                                      # the default gate
-python3 -I scripts/detect_defects.py --jobs 4 --check       # reproduce the detection matrix
-python3 -I scripts/detect_defects.py --jobs 4 --cost 3 --write   # regenerate RESULTS.md with costs
-```
-Open your coding agent inside `java-spring-boot/` so it loads that stack's `CLAUDE.md`/`AGENTS.md`,
-hooks and reviewers.
-
-## Roadmap
-1. **Measure the AI reviewer layer** on the existing 22 cases: recall, test yield, false positives and token cost per reviewer.
-2. Add a **holdout set** of cases written by contributors other than the author.
-3. Run the **A/B/C/D experiment** (no guardrails, instructions only, gates only, full).
-4. Port to **Python / FastAPI**: same taxonomy, same harness contract, its own measured tool choices.
-5. Then TypeScript / Node.js and Go.
-
-## Contributing a stack
-A stack is accepted when it has a sample app that passes its own gate, a harness that implements
-[the measurement protocol](shared-engineering-policies/measurement-protocol.md), and seeded cases
-covering every taxonomy class. Defect classes the stack's tools cannot catch belong in the results as
-misses; leaving them out would hide what the layers miss.
+## Learn more
+- [Java stack details](java-spring-boot/README.md): full toolset, tool ownership, adoption tiers
+- [Engineering policy](java-spring-boot/docs/policy.md): protected paths, merge policy, finding exceptions
+- [Layer model](shared-engineering-policies/layer-model.md) and [defect taxonomy](shared-engineering-policies/defect-taxonomy.md)
+- [Detection results](java-spring-boot/examples/defects/RESULTS.md) and [how they are measured](shared-engineering-policies/measurement-protocol.md)
