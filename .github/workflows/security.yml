@@ -1,0 +1,68 @@
+name: Security scans
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Daily, so newly published CVEs fail the scan even without a code change.
+    - cron: '17 4 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # Pinned versions and SHA-256 checksums from each project's release checksums file.
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+jobs:
+  secrets:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan full history, not just the tip
+          persist-credentials: false
+      # The CLI is used directly; gitleaks-action requires a license for organization accounts.
+      - name: Install Gitleaks
+        run: |
+          curl -fsSLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Scan git history
+        run: ./gitleaks git --redact --verbose --exit-code 1 .
+
+  dependencies:
+    name: Vulnerable dependencies (Trivy on SBOM, Java)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: java-spring-boot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # CycloneDX owns the dependency inventory; Trivy owns vulnerability matching against it.
+      - name: Generate SBOM
+        run: ./mvnw -B -q generate-resources
+      - name: Install Trivy
+        run: |
+          curl -fsSLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
+          tar -xzf trivy.tar.gz trivy
+      - name: Scan SBOM
+        # Fails on HIGH/CRITICAL with a fix available. Accepted risks go in .trivyignore with an
+        # owner, reason and expiry (docs/policy.md), never by lowering the severity here.
+        run: >
+          ./trivy sbom --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
+          target/classes/META-INF/sbom/application.cdx.json

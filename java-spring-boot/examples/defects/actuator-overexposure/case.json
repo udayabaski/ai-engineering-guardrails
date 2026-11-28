@@ -1,0 +1,21 @@
+{
+  "title": "All Actuator endpoints exposed",
+  "category": "operations",
+  "taxonomy": "OPS-EXPOSURE",
+  "description": "exposure.include=* publishes env, heapdump and others.",
+  "intended_owner": "test",
+  "reviewer": "operations-reviewer",
+  "evidence": "existing ActuatorExposureTest",
+  "on_target": [],
+  "expect": [
+    "repo-tests:ActuatorExposureTest.healthDoesNotExposeComponentDetails",
+    "repo-tests:ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[1]",
+    "repo-tests:ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[2]",
+    "repo-tests:ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[3]",
+    "repo-tests:ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[5]",
+    "repo-tests:ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[6]",
+    "repo-tests:ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[7]",
+    "repo-tests:ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[8]"
+  ],
+  "fix_expect": []
+}

@@ -1,0 +1,16 @@
+{
+  "title": "Unchecked Map.get dereference",
+  "category": "correctness",
+  "taxonomy": "COR-NULL",
+  "description": "Missing key throws NullPointerException.",
+  "intended_owner": "static",
+  "reviewer": "spring-reviewer",
+  "evidence": "none beyond the compile error",
+  "on_target": [
+    "compile:NullAway"
+  ],
+  "expect": [
+    "compile:NullAway"
+  ],
+  "fix_expect": []
+}

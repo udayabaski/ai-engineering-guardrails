@@ -1,0 +1,67 @@
+name: Java / Spring Boot
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: java-spring-boot
+env:
+  # Pinned version and SHA-256 from the Gitleaks release checksums file (same as security.yml).
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+jobs:
+  verify:
+    name: Quality gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # Enforcer, Error Prone/NullAway, tests, ArchUnit, Spotless, PMD, SpotBugs/FindSecBugs,
+      # JaCoCo gate and CycloneDX SBOM.
+      - run: ./mvnw -B clean verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: java-quality-reports
+          path: |
+            java-spring-boot/target/surefire-reports/
+            java-spring-boot/target/site/
+            java-spring-boot/target/spotbugsXml.xml
+            java-spring-boot/target/pmd.xml
+            java-spring-boot/target/classes/META-INF/sbom/application.cdx.json
+          if-no-files-found: warn
+
+  defects:
+    name: Seeded-defect detection
+    # Fails when a tool upgrade, rule change or code change alters what any layer catches, so the
+    # published results in examples/defects/RESULTS.md cannot silently go stale.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Install Gitleaks
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - run: python3 -I scripts/detect_defects.py --jobs 2 --check --gitleaks "$RUNNER_TEMP/gitleaks"

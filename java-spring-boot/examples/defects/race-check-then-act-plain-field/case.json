@@ -1,0 +1,15 @@
+{
+  "title": "Check-then-act on a singleton field",
+  "category": "reliability",
+  "taxonomy": "REL-RACE",
+  "description": "Same race on an unsynchronized int field of a singleton bean.",
+  "intended_owner": "reviewer",
+  "reviewer": "reliability-reviewer",
+  "evidence": "concurrency stress test or jcstress",
+  "on_target": [
+    "spotbugs:IS2_INCONSISTENT_SYNC",
+    "spotbugs:AT_NONATOMIC_OPERATIONS_ON_SHARED_VARIABLE"
+  ],
+  "expect": [],
+  "fix_expect": []
+}

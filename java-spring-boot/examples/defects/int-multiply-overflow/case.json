@@ -1,0 +1,17 @@
+{
+  "title": "int multiplication widened after overflow",
+  "category": "correctness",
+  "taxonomy": "COR-OVERFLOW",
+  "description": "int * int overflows before it is widened to long.",
+  "intended_owner": "static",
+  "reviewer": "spring-reviewer",
+  "evidence": "boundary test (LineItemsOverflowTest)",
+  "on_target": [
+    "spotbugs:ICAST_INTEGER_MULTIPLY_CAST_TO_LONG"
+  ],
+  "expect": [
+    "case-test:LineItemsOverflowTest.largeSubtotalDoesNotOverflow",
+    "spotbugs:ICAST_INTEGER_MULTIPLY_CAST_TO_LONG"
+  ],
+  "fix_expect": []
+}

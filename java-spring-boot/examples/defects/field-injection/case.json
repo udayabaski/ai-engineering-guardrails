@@ -1,0 +1,14 @@
+{
+  "title": "Field injection",
+  "category": "architecture",
+  "taxonomy": "ARCH-DI",
+  "description": "@Autowired field instead of constructor injection.",
+  "intended_owner": "static",
+  "reviewer": "architecture-reviewer",
+  "evidence": "none beyond the ArchUnit rule",
+  "on_target": [],
+  "expect": [
+    "archunit:CONSTRUCTOR_INJECTION_ONLY"
+  ],
+  "fix_expect": []
+}

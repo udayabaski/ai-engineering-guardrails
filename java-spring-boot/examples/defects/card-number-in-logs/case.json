@@ -1,0 +1,17 @@
+{
+  "title": "Card number written to logs",
+  "category": "security",
+  "taxonomy": "SEC-SENSITIVE-LOG",
+  "description": "Full PAN logged at INFO.",
+  "intended_owner": "test",
+  "reviewer": "security-reviewer",
+  "evidence": "log-capture test asserting the PAN is absent (CheckoutLoggingTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:CheckoutLoggingTest.doesNotLogCardNumber(CapturedOutput)",
+    "spotbugs:CRLF_INJECTION_LOGS"
+  ],
+  "fix_expect": [
+    "spotbugs:CRLF_INJECTION_LOGS"
+  ]
+}

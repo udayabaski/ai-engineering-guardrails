@@ -1,0 +1,20 @@
+{
+  "title": "String compared with ==",
+  "category": "correctness",
+  "taxonomy": "COR-REFERENCE-EQUALITY",
+  "description": "Reference comparison fails for parsed strings.",
+  "intended_owner": "static",
+  "reviewer": "spring-reviewer",
+  "evidence": "test with a non-interned string (PaymentStatusTest)",
+  "on_target": [
+    "spotbugs:ES_COMPARING_PARAMETER_STRING_WITH_EQ",
+    "spotbugs:ES_COMPARING_STRINGS_WITH_EQ",
+    "compile:StringEquality",
+    "compile:ReferenceEquality"
+  ],
+  "expect": [
+    "case-test:PaymentStatusTest.recognizesParsedStatus",
+    "spotbugs:ES_COMPARING_PARAMETER_STRING_WITH_EQ"
+  ],
+  "fix_expect": []
+}

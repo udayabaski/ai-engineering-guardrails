@@ -1,0 +1,15 @@
+{
+  "title": "Service depends on API DTO",
+  "category": "architecture",
+  "taxonomy": "ARCH-LAYERING",
+  "description": "Service layer imports a web request record.",
+  "intended_owner": "static",
+  "reviewer": "architecture-reviewer",
+  "evidence": "none beyond the ArchUnit rule",
+  "on_target": [],
+  "expect": [
+    "archunit:LAYERS_ARE_RESPECTED",
+    "archunit:SERVICES_MUST_NOT_DEPEND_ON_API"
+  ],
+  "fix_expect": []
+}
