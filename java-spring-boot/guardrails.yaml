@@ -1,0 +1,361 @@
+# Canonical guardrail registry for this stack (version 1).
+#
+# One place that states the engineering standard: the stack, the quality floor, which files are
+# protected and where, which assistant definitions must stay identical, and every policy with the
+# tools, tests and reviewers that enforce it. Version 1 does not generate configuration; instead
+# GuardrailsRegistryTest fails the build when the configuration drifts from this file:
+#
+#   - agents and skills that differ between Claude Code, Codex and Copilot
+#   - protected paths that differ between this file, the edit hook and CODEOWNERS
+#   - a coverage floor or SpotBugs setting that differs from pom.xml
+#   - a policy naming a rule that is not configured, is excluded, or (where a seeded case exists)
+#     did not actually catch that case
+#
+# Changing this file changes the definition of success: it needs code-owner review.
+version: 1
+
+stack:
+  language: java
+  java: 25
+  framework: spring-boot
+  build: maven
+
+quality:
+  coverage:
+    line: 80
+    branch: 70
+  spotbugs:
+    threshold: Low
+    effort: Max
+  # Error Prone checks that are errors by default; they must not be turned off or down.
+  errorprone_default_errors: [EqualsHashCode]
+
+# Definitions that exist once per assistant and must stay identical (body text for agents, whole
+# files for skills): .claude/, .codex/ and .github/ for agents; .claude/, .agents/ and .github/ for skills.
+assistants:
+  agents:
+    - security-reviewer
+    - performance-reviewer
+    - reliability-reviewer
+    - spring-reviewer
+    - architecture-reviewer
+    - test-reviewer
+    - operations-reviewer
+    - dependency-reviewer
+  skills:
+    - implement-feature
+    - quality-gate
+    - security-audit
+    - performance-audit
+    - database-change
+    - production-readiness
+
+# Which reviewers a change in each risk area needs (implement-feature, step 5).
+review:
+  required_for:
+    authentication: [security-reviewer]
+    authorization: [security-reviewer]
+    persistence: [spring-reviewer, reliability-reviewer]
+    concurrency: [reliability-reviewer]
+    public_api: [architecture-reviewer, test-reviewer]
+    performance: [performance-reviewer]
+    dependencies: [dependency-reviewer]
+    operations: [operations-reviewer]
+
+# Protected paths. A trailing "/" means a directory. hook: the edit hook (.claude/hooks/protect-gates.sh)
+# asks for approval. codeowners: .github/CODEOWNERS requires code-owner review.
+protected_paths:
+  - {path: pom.xml, hook: true, codeowners: true}
+  - {path: .mvn/, hook: true, codeowners: true}
+  - {path: mvnw, hook: true, codeowners: true}
+  - {path: mvnw.cmd, hook: true, codeowners: true}
+  - {path: config/, hook: true, codeowners: true}
+  - {path: guardrails.yaml, hook: true, codeowners: true}
+  - {path: .github/workflows/, hook: true, codeowners: true}
+  - {path: .github/rulesets/, hook: true, codeowners: true}
+  - {path: .github/CODEOWNERS, hook: true, codeowners: true}
+  - {path: .github/dependabot.yml, hook: true, codeowners: true}
+  - {path: AGENTS.md, hook: true, codeowners: true}
+  - {path: CLAUDE.md, hook: true, codeowners: true}
+  - {path: docs/policy.md, hook: true, codeowners: true}
+  - {path: docs/static-analysis-exclusions.md, hook: true, codeowners: true}
+  - {path: docs/agent-security.md, hook: true, codeowners: true}
+  - {path: docs/reviewers/, hook: true, codeowners: true}
+  - {path: .claude/settings.json, hook: true, codeowners: true}
+  - {path: .claude/hooks/, hook: true, codeowners: true}
+  - {path: .claude/agents/, hook: true, codeowners: true}
+  - {path: .claude/skills/, hook: true, codeowners: true}
+  - {path: .codex/, hook: true, codeowners: true}
+  - {path: .agents/, hook: true, codeowners: true}
+  - {path: .github/copilot-instructions.md, hook: true, codeowners: true}
+  - {path: .github/agents/, hook: true, codeowners: true}
+  - {path: .github/skills/, hook: true, codeowners: true}
+  - {path: .gitleaksignore, hook: true, codeowners: true}
+  - {path: .trivyignore, hook: true, codeowners: true}
+  - {path: .trivyignore.yaml, hook: true, codeowners: true}
+  - {path: .mcp.json, hook: true, codeowners: true}
+  # Architecture rules prompt on edit; all other tests only need review, so routine test work is not interrupted.
+  - {path: src/test/java/*/ArchitectureTest.java, hook: true, codeowners: false}
+  - {path: src/test/, hook: false, codeowners: true}
+
+# Present only in the framework repository; scripts/new-java-project.sh removes this section.
+framework_protected_paths:
+  - {path: scripts/, hook: true, codeowners: true}
+  - {path: examples/, hook: true, codeowners: true}
+  # The reference service is owned through the repository's root CODEOWNERS.
+  - {path: reference/*/pom.xml, hook: true, codeowners: false}
+  - {path: reference/*/config/, hook: true, codeowners: false}
+  - {path: reference/*/src/test/, hook: true, codeowners: false}
+
+# Policies. enforcement.static lists tool:rule ids (pmd, spotbugs, errorprone, archunit, gitleaks);
+# each must be configured and, where a seeded case is listed, must be among the findings measured on
+# that case. enforcement.test names a test in this project or "reviewer-required" (a negative test a
+# reviewer must ask for). cases: seeded cases in examples/defects/ that prove the enforcement.
+policies:
+  - id: PERF-001
+    name: Unnecessary boxing
+    taxonomy: PERF-BOXING
+    severity: low
+    enforcement:
+      static: [pmd:UnnecessaryBoxing, spotbugs:BX_UNBOXING_IMMEDIATELY_REBOXED]
+      reviewer: performance-reviewer
+      evidence: jmh BoxingBenchmark (a boxed accumulator passes every static tool)
+    cases: [redundant-boxing]
+
+  - id: PERF-002
+    name: Work repeated per iteration or call
+    taxonomy: PERF-REPEATED-WORK
+    severity: low
+    enforcement:
+      static: [spotbugs:SBSC_USE_STRINGBUFFER_CONCATENATION]
+      reviewer: performance-reviewer
+      evidence: jmh StringBuildingBenchmark, RegexBenchmark (regex compiled per call passes every static tool)
+    cases: [string-concat-in-loop]
+
+  - id: PERF-003
+    name: Eager log message construction
+    taxonomy: PERF-EAGER-LOG
+    severity: low
+    enforcement:
+      static: [pmd:GuardLogStatement]
+    cases: [eager-log-message]
+
+  - id: PERF-004
+    name: N+1 queries
+    taxonomy: PERF-N-PLUS-ONE
+    severity: medium
+    enforcement:
+      test: reviewer-required
+      reviewer: performance-reviewer
+      evidence: query-count test
+    cases: [n-plus-one-lookups]
+
+  - id: SEC-001
+    name: Object-level authorization
+    taxonomy: SEC-AUTHZ-OBJECT
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: security-reviewer
+      evidence: cross-user access test
+    cases: [idor-missing-ownership-check]
+
+  - id: SEC-002
+    name: Injection
+    taxonomy: SEC-INJECTION
+    severity: high
+    enforcement:
+      static: [spotbugs:SQL_INJECTION_JDBC, spotbugs:SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE]
+      reviewer: security-reviewer
+    cases: [sql-injection]
+
+  - id: SEC-003
+    name: Path traversal
+    taxonomy: SEC-PATH-TRAVERSAL
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: security-reviewer
+      evidence: "../ negative test (FindSecBugs misses Path.resolve)"
+    cases: [path-traversal]
+
+  - id: SEC-004
+    name: Weak randomness for security values
+    taxonomy: SEC-WEAK-RANDOM
+    severity: high
+    enforcement:
+      static: [spotbugs:PREDICTABLE_RANDOM]
+    cases: [insecure-random-token]
+
+  - id: SEC-005
+    name: Hardcoded secrets
+    taxonomy: SEC-SECRET
+    severity: critical
+    enforcement:
+      static: [gitleaks:stripe-access-token]
+    cases: [hardcoded-secret]
+
+  - id: SEC-006
+    name: Sensitive data in logs
+    taxonomy: SEC-SENSITIVE-LOG
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: security-reviewer
+      evidence: log-capture test
+    cases: [card-number-in-logs]
+
+  - id: OPS-001
+    name: Operational endpoints not exposed
+    taxonomy: OPS-EXPOSURE
+    severity: high
+    enforcement:
+      test: ActuatorExposureTest
+      reviewer: operations-reviewer
+    cases: [actuator-overexposure]
+
+  - id: COR-001
+    name: Null safety
+    taxonomy: COR-NULL
+    severity: medium
+    enforcement:
+      static: [errorprone:NullAway]
+    cases: [null-dereference]
+
+  - id: COR-002
+    name: Equality semantics
+    taxonomy: COR-EQUALITY-SEMANTICS
+    severity: medium
+    enforcement:
+      static: [errorprone:BigDecimalEquals, errorprone:EqualsHashCode]
+    cases: [bigdecimal-equals-scale, equals-without-hashcode]
+
+  - id: COR-003
+    name: Reference equality on values
+    taxonomy: COR-REFERENCE-EQUALITY
+    severity: medium
+    enforcement:
+      static: [spotbugs:ES_COMPARING_PARAMETER_STRING_WITH_EQ]
+    cases: [string-reference-equality]
+
+  - id: COR-004
+    name: Integer overflow before widening
+    taxonomy: COR-OVERFLOW
+    severity: medium
+    enforcement:
+      static: [spotbugs:ICAST_INTEGER_MULTIPLY_CAST_TO_LONG]
+    cases: [int-multiply-overflow]
+
+  - id: COR-005
+    name: Money in binary floating point
+    taxonomy: COR-MONEY-FLOAT
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: test-reviewer
+      evidence: exact-decimal test cases
+    cases: [money-as-double]
+
+  - id: COR-006
+    name: Collection modified while iterating
+    taxonomy: COR-COLLECTION-MUTATION
+    severity: medium
+    enforcement:
+      static: [errorprone:ModifyCollectionInEnhancedForLoop]
+    cases: [modify-list-while-iterating]
+
+  - id: COR-007
+    name: Exhaustive switches over closed types
+    taxonomy: COR-SWITCH-COVERAGE
+    severity: medium
+    enforcement:
+      static: [errorprone:MissingCasesInEnumSwitch]
+    cases: [non-exhaustive-enum-switch]
+
+  - id: REL-001
+    name: Errors are not swallowed
+    taxonomy: REL-SWALLOWED-ERROR
+    severity: medium
+    enforcement:
+      static: [pmd:EmptyCatchBlock]
+      test: reviewer-required
+      reviewer: reliability-reviewer
+      evidence: negative test (a catch that returns a default passes every static tool)
+    cases: [swallowed-exception-empty-catch, swallowed-exception-return-default]
+
+  - id: REL-002
+    name: Exception causes are preserved
+    taxonomy: REL-LOST-CAUSE
+    severity: low
+    enforcement:
+      static: [pmd:PreserveStackTrace]
+    cases: [lost-exception-cause]
+
+  - id: REL-003
+    name: Resources are closed
+    taxonomy: REL-RESOURCE-LEAK
+    severity: high
+    enforcement:
+      static: [spotbugs:OS_OPEN_STREAM, errorprone:StreamResourceLeak]
+    cases: [unclosed-reader, unclosed-files-lines]
+
+  - id: REL-004
+    name: Safe publication of shared state
+    taxonomy: REL-UNSAFE-PUBLICATION
+    severity: high
+    enforcement:
+      static: [spotbugs:DC_DOUBLECHECK]
+      reviewer: reliability-reviewer
+    cases: [double-checked-locking]
+
+  - id: REL-005
+    name: Check-then-act on shared state
+    taxonomy: REL-RACE
+    severity: high
+    enforcement:
+      static: [spotbugs:AT_OPERATION_SEQUENCE_ON_CONCURRENT_ABSTRACTION]
+      reviewer: reliability-reviewer
+      evidence: concurrency stress test (two variants pass every static tool)
+    cases: [race-check-then-act-concurrent-hashmap]
+
+  - id: REL-006
+    name: Bounded request input
+    taxonomy: REL-UNBOUNDED-INPUT
+    severity: medium
+    enforcement:
+      test: reviewer-required
+      reviewer: security-reviewer
+      evidence: oversized-request test
+    cases: [unbounded-request-list]
+
+  - id: ARCH-001
+    name: Constructor injection
+    taxonomy: ARCH-DI
+    severity: medium
+    enforcement:
+      static: [archunit:CONSTRUCTOR_INJECTION_ONLY]
+    cases: [field-injection]
+
+  - id: ARCH-002
+    name: Layer dependencies point inward
+    taxonomy: ARCH-LAYERING
+    severity: medium
+    enforcement:
+      static: [archunit:LAYERS_ARE_RESPECTED, archunit:SERVICES_MUST_NOT_DEPEND_ON_API]
+    cases: [service-depends-on-api]
+
+  - id: MAINT-001
+    name: Bounded method complexity
+    taxonomy: MAINT-COMPLEXITY
+    severity: low
+    enforcement:
+      static: [pmd:CognitiveComplexity]
+    cases: [deeply-nested-conditions]
+
+  - id: MAINT-002
+    name: Java naming conventions
+    taxonomy: MAINT-NAMING
+    severity: low
+    enforcement:
+      static: [pmd:MethodNamingConventions, pmd:FormalParameterNamingConventions, pmd:LocalVariableNamingConventions]
+    cases: [naming-conventions]
