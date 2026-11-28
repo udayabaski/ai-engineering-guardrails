@@ -1,0 +1,18 @@
+{
+  "title": "Unbox then rebox",
+  "category": "performance",
+  "taxonomy": "PERF-BOXING",
+  "description": "Integer.valueOf(value.intValue()) on an existing Integer.",
+  "intended_owner": "static",
+  "reviewer": "performance-reviewer",
+  "evidence": "none beyond the static finding",
+  "on_target": [
+    "pmd:UnnecessaryBoxing",
+    "spotbugs:BX_UNBOXING_IMMEDIATELY_REBOXED"
+  ],
+  "expect": [
+    "pmd:UnnecessaryBoxing",
+    "spotbugs:BX_UNBOXING_IMMEDIATELY_REBOXED"
+  ],
+  "fix_expect": []
+}

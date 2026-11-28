@@ -1,0 +1,14 @@
+{
+  "title": "Unbounded request list",
+  "category": "reliability",
+  "taxonomy": "REL-UNBOUNDED-INPUT",
+  "description": "No upper bound on a list request parameter.",
+  "intended_owner": "test",
+  "reviewer": "security-reviewer",
+  "evidence": "abuse-case test with an oversized request (StatsBoundsTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:StatsBoundsTest.rejectsOversizedRequest"
+  ],
+  "fix_expect": []
+}

@@ -1,0 +1,18 @@
+{
+  "title": "Predictable password-reset token",
+  "category": "security",
+  "taxonomy": "SEC-WEAK-RANDOM",
+  "description": "java.util.Random used for a security token.",
+  "intended_owner": "static",
+  "reviewer": "security-reviewer",
+  "evidence": "SecureRandom with at least 128 bits",
+  "on_target": [
+    "spotbugs:PREDICTABLE_RANDOM",
+    "spotbugs:DMI_RANDOM_USED_ONLY_ONCE"
+  ],
+  "expect": [
+    "spotbugs:DMI_RANDOM_USED_ONLY_ONCE",
+    "spotbugs:PREDICTABLE_RANDOM"
+  ],
+  "fix_expect": []
+}

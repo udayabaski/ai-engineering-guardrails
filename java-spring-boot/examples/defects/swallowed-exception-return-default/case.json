@@ -1,0 +1,16 @@
+{
+  "title": "Swallowed exception (return default)",
+  "category": "reliability",
+  "taxonomy": "REL-SWALLOWED-ERROR",
+  "description": "Same defect as the empty catch, written as `return 0` in the catch block.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "negative test (QuantityParserTest)",
+  "on_target": [
+    "pmd:EmptyCatchBlock"
+  ],
+  "expect": [
+    "case-test:QuantityParserTest.rejectsNonNumber"
+  ],
+  "fix_expect": []
+}

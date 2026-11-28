@@ -1,0 +1,16 @@
+{
+  "title": "Path traversal in file download",
+  "category": "security",
+  "taxonomy": "SEC-PATH-TRAVERSAL",
+  "description": "Request parameter resolved against a directory without normalizing and checking the result.",
+  "intended_owner": "static",
+  "reviewer": "security-reviewer",
+  "evidence": "`../` request returns 404 (ReceiptTraversalTest)",
+  "on_target": [
+    "spotbugs:PATH_TRAVERSAL_IN"
+  ],
+  "expect": [
+    "case-test:ReceiptTraversalTest.rejectsTraversal"
+  ],
+  "fix_expect": []
+}

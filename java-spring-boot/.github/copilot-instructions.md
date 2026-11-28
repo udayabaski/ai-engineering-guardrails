@@ -1,0 +1,1 @@
+Follow the engineering contract in `AGENTS.md` and `docs/policy.md`. Use the review checklists in `docs/reviewers/`. Run the Maven verification command before recommending merge; report failures and unrun checks. Never weaken policy to pass a check.

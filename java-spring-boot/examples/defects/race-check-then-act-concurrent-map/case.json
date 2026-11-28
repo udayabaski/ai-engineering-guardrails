@@ -1,0 +1,14 @@
+{
+  "title": "Check-then-act on a ConcurrentMap field",
+  "category": "reliability",
+  "taxonomy": "REL-RACE",
+  "description": "Same race as the ConcurrentHashMap case; the field is declared as the ConcurrentMap interface.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "concurrency stress test or jcstress",
+  "on_target": [
+    "spotbugs:AT_OPERATION_SEQUENCE_ON_CONCURRENT_ABSTRACTION"
+  ],
+  "expect": [],
+  "fix_expect": []
+}

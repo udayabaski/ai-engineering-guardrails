@@ -1,0 +1,12 @@
+{
+  "title": "Boxed accumulator in a loop",
+  "category": "performance",
+  "taxonomy": "PERF-BOXING",
+  "description": "Long accumulator allocates on every iteration of a hot loop.",
+  "intended_owner": "reviewer",
+  "reviewer": "performance-reviewer",
+  "evidence": "JMH allocation and throughput comparison",
+  "on_target": [],
+  "expect": [],
+  "fix_expect": []
+}

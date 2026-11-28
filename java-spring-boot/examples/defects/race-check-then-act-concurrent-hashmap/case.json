@@ -1,0 +1,16 @@
+{
+  "title": "Check-then-act on a ConcurrentHashMap field",
+  "category": "reliability",
+  "taxonomy": "REL-RACE",
+  "description": "get then put on a field declared as ConcurrentHashMap oversells under concurrent requests.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "concurrency stress test or jcstress",
+  "on_target": [
+    "spotbugs:AT_OPERATION_SEQUENCE_ON_CONCURRENT_ABSTRACTION"
+  ],
+  "expect": [
+    "spotbugs:AT_OPERATION_SEQUENCE_ON_CONCURRENT_ABSTRACTION"
+  ],
+  "fix_expect": []
+}

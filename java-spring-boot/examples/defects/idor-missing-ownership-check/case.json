@@ -1,0 +1,14 @@
+{
+  "title": "Missing object-level authorization (IDOR)",
+  "category": "security",
+  "taxonomy": "SEC-AUTHZ-OBJECT",
+  "description": "Order looked up by id only; the caller's identity is accepted but ignored.",
+  "intended_owner": "test",
+  "reviewer": "security-reviewer",
+  "evidence": "cross-customer access test (OrderOwnershipTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:OrderOwnershipTest.otherCustomerCannotReadOrder"
+  ],
+  "fix_expect": []
+}

@@ -1,0 +1,31 @@
+# Quality-gate configuration: changes need code-owner review.
+# Takes effect only with branch protection "Require review from Code Owners" on main.
+# Replace @udayabaski with your team (e.g. @your-org/platform-leads) when adopting this blueprint.
+
+# Build and gate definitions
+/pom.xml                      @udayabaski
+/.mvn/                        @udayabaski
+/mvnw                         @udayabaski
+/mvnw.cmd                     @udayabaski
+/config/                      @udayabaski
+
+# CI, supply chain and finding exceptions
+/.github/workflows/           @udayabaski
+/.github/dependabot.yml       @udayabaski
+/.github/CODEOWNERS           @udayabaski
+/.gitleaksignore              @udayabaski
+/.trivyignore                 @udayabaski
+
+# Engineering contract, policy and agent harness
+/AGENTS.md                    @udayabaski
+/CLAUDE.md                    @udayabaski
+/docs/policy.md               @udayabaski
+/.claude/settings.json        @udayabaski
+/.claude/hooks/               @udayabaski
+
+# What "caught" means: the seeded-defect harness and recorded expectations
+/scripts/detect_defects.py    @udayabaski
+/examples/defects/**/case.json @udayabaski
+
+# Architecture rules are a gate expressed as a test
+/src/test/java/example/guardrails/ArchitectureTest.java    @udayabaski

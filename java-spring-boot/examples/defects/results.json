@@ -1,0 +1,814 @@
+{
+  "cases": {
+    "actuator-overexposure": {
+      "title": "All Actuator endpoints exposed",
+      "category": "operations",
+      "taxonomy": "OPS-EXPOSURE",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "ActuatorExposureTest.healthDoesNotExposeComponentDetails",
+          "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[1]",
+          "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[2]",
+          "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[3]",
+          "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[5]",
+          "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[6]",
+          "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[7]",
+          "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[8]"
+        ],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "boxed-accumulator": {
+      "title": "Boxed accumulator in a loop",
+      "category": "performance",
+      "taxonomy": "PERF-BOXING",
+      "intended_owner": "reviewer",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "card-number-in-logs": {
+      "title": "Card number written to logs",
+      "category": "security",
+      "taxonomy": "SEC-SENSITIVE-LOG",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "CRLF_INJECTION_LOGS (CheckoutService.java:11)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "CheckoutLoggingTest.doesNotLogCardNumber(CapturedOutput)"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "CRLF_INJECTION_LOGS (CheckoutService.java:12)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "field-injection": {
+      "title": "Field injection",
+      "category": "architecture",
+      "taxonomy": "ARCH-DI",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [
+          "CONSTRUCTOR_INJECTION_ONLY"
+        ],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "hardcoded-secret": {
+      "title": "Hardcoded payment API key",
+      "category": "security",
+      "taxonomy": "SEC-SECRET",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "idor-missing-ownership-check": {
+      "title": "Missing object-level authorization (IDOR)",
+      "category": "security",
+      "taxonomy": "SEC-AUTHZ-OBJECT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "OrderOwnershipTest.otherCustomerCannotReadOrder"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "insecure-random-token": {
+      "title": "Predictable password-reset token",
+      "category": "security",
+      "taxonomy": "SEC-WEAK-RANDOM",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "DMI_RANDOM_USED_ONLY_ONCE (ResetTokens.java:8)",
+          "PREDICTABLE_RANDOM (ResetTokens.java:8)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "int-multiply-overflow": {
+      "title": "int multiplication widened after overflow",
+      "category": "correctness",
+      "taxonomy": "COR-OVERFLOW",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "ICAST_INTEGER_MULTIPLY_CAST_TO_LONG (LineItems.java:8)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "LineItemsOverflowTest.largeSubtotalDoesNotOverflow"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "money-as-double": {
+      "title": "Money parsed as double",
+      "category": "correctness",
+      "taxonomy": "COR-MONEY-FLOAT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "MoneyTest.convertsExactly(String, long)[1]",
+          "MoneyTest.convertsExactly(String, long)[2]",
+          "MoneyTest.convertsExactly(String, long)[3]"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "n-plus-one-lookups": {
+      "title": "N+1 catalog lookups",
+      "category": "performance",
+      "taxonomy": "PERF-N-PLUS-ONE",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "CartPricingRoundTripTest.pricesCartInOneRoundTrip"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "null-dereference": {
+      "title": "Unchecked Map.get dereference",
+      "category": "correctness",
+      "taxonomy": "COR-NULL",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [
+          "NullAway (CustomerDirectory.java:15)"
+        ],
+        "pmd": [
+          "not reached"
+        ],
+        "spotbugs": [
+          "not reached"
+        ],
+        "archunit": [
+          "not reached"
+        ],
+        "repo-tests": [
+          "not reached"
+        ],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not reached"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "path-traversal": {
+      "title": "Path traversal in file download",
+      "category": "security",
+      "taxonomy": "SEC-PATH-TRAVERSAL",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "ReceiptTraversalTest.rejectsTraversal"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "race-check-then-act-concurrent-hashmap": {
+      "title": "Check-then-act on a ConcurrentHashMap field",
+      "category": "reliability",
+      "taxonomy": "REL-RACE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "AT_OPERATION_SEQUENCE_ON_CONCURRENT_ABSTRACTION (Inventory.java:18)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "race-check-then-act-concurrent-map": {
+      "title": "Check-then-act on a ConcurrentMap field",
+      "category": "reliability",
+      "taxonomy": "REL-RACE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "race-check-then-act-plain-field": {
+      "title": "Check-then-act on a singleton field",
+      "category": "reliability",
+      "taxonomy": "REL-RACE",
+      "intended_owner": "reviewer",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "redundant-boxing": {
+      "title": "Unbox then rebox",
+      "category": "performance",
+      "taxonomy": "PERF-BOXING",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [
+          "UnnecessaryBoxing (Quantities.java:8)"
+        ],
+        "spotbugs": [
+          "BX_UNBOXING_IMMEDIATELY_REBOXED (Quantities.java:8)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "service-depends-on-api": {
+      "title": "Service depends on API DTO",
+      "category": "architecture",
+      "taxonomy": "ARCH-LAYERING",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [
+          "LAYERS_ARE_RESPECTED",
+          "SERVICES_MUST_NOT_DEPEND_ON_API"
+        ],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "sql-injection": {
+      "title": "SQL built by string concatenation",
+      "category": "security",
+      "taxonomy": "SEC-INJECTION",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "EI_EXPOSE_REP2 (OrderSearch.java:15)",
+          "SQL_INJECTION_JDBC (OrderSearch.java:21)",
+          "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE (OrderSearch.java:21)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "EI_EXPOSE_REP2 (OrderSearch.java:15)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "not run"
+        ]
+      }
+    },
+    "string-reference-equality": {
+      "title": "String compared with ==",
+      "category": "correctness",
+      "taxonomy": "COR-REFERENCE-EQUALITY",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "ES_COMPARING_PARAMETER_STRING_WITH_EQ (PaymentStatus.java:8)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "PaymentStatusTest.recognizesParsedStatus"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "swallowed-exception-empty-catch": {
+      "title": "Swallowed exception (empty catch)",
+      "category": "reliability",
+      "taxonomy": "REL-SWALLOWED-ERROR",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [
+          "EmptyCatchBlock (QuantityParser.java:11)"
+        ],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "QuantityParserTest.rejectsNonNumber"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "swallowed-exception-return-default": {
+      "title": "Swallowed exception (return default)",
+      "category": "reliability",
+      "taxonomy": "REL-SWALLOWED-ERROR",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "QuantityParserTest.rejectsNonNumber"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    },
+    "unbounded-request-list": {
+      "title": "Unbounded request list",
+      "category": "reliability",
+      "taxonomy": "REL-UNBOUNDED-INPUT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": [
+          "StatsBoundsTest.rejectsOversizedRequest"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [
+          "not run"
+        ],
+        "case-test": []
+      }
+    }
+  },
+  "layers": {
+    "compile": {
+      "detected": 1,
+      "only": 1,
+      "only_gate": 1,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 22
+    },
+    "pmd": {
+      "detected": 2,
+      "only": 0,
+      "only_gate": 1,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 22
+    },
+    "spotbugs": {
+      "detected": 6,
+      "only": 3,
+      "only_gate": 5,
+      "false_positives": 2,
+      "off_target": 2,
+      "ran": 22
+    },
+    "archunit": {
+      "detected": 2,
+      "only": 2,
+      "only_gate": 2,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 22
+    },
+    "repo-tests": {
+      "detected": 1,
+      "only": 1,
+      "only_gate": 1,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 22
+    },
+    "gitleaks": {
+      "detected": 0,
+      "only": 0,
+      "only_gate": 0,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 0
+    },
+    "case-test": {
+      "detected": 10,
+      "only": 7,
+      "only_gate": 0,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 11
+    }
+  },
+  "cost_seconds": {
+    "enforcer": 0.07,
+    "compile": 0.68,
+    "test-compile": 0.53,
+    "tests": 2.33,
+    "spotless": 0.23,
+    "pmd": 0.45,
+    "spotbugs": 1.48,
+    "jacoco": 0.08,
+    "sbom": 0.61,
+    "archunit": 0.38,
+    "gitleaks": null,
+    "verify_total": 7.6,
+    "compile_without_error_prone": 0.25,
+    "compile_with_error_prone": 0.65,
+    "repeats": 3
+  }
+}

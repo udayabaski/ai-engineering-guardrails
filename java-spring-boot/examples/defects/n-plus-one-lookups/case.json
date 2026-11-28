@@ -1,0 +1,14 @@
+{
+  "title": "N+1 catalog lookups",
+  "category": "performance",
+  "taxonomy": "PERF-N-PLUS-ONE",
+  "description": "One catalog round trip per cart line although a batch call exists.",
+  "intended_owner": "test",
+  "reviewer": "performance-reviewer",
+  "evidence": "round-trip / query-count test (CartPricingRoundTripTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:CartPricingRoundTripTest.pricesCartInOneRoundTrip"
+  ],
+  "fix_expect": []
+}

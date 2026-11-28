@@ -1,0 +1,16 @@
+{
+  "title": "Money parsed as double",
+  "category": "correctness",
+  "taxonomy": "COR-MONEY-FLOAT",
+  "description": "Binary floating point truncates 0.29 to 28 cents.",
+  "intended_owner": "test",
+  "reviewer": "spring-reviewer",
+  "evidence": "exact-conversion test (MoneyTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:MoneyTest.convertsExactly(String, long)[1]",
+    "case-test:MoneyTest.convertsExactly(String, long)[2]",
+    "case-test:MoneyTest.convertsExactly(String, long)[3]"
+  ],
+  "fix_expect": []
+}

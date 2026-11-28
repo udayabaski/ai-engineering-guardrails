@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Every exclusion needs a reason, an owner and human approval (see docs/policy.md).
+  SPRING_ENDPOINT: informational FindSecBugs detector that reports every Spring controller
+  method as an entry point. It is not a defect and fails any project with an endpoint at
+  threshold Low. Endpoints are covered by security review and tests.
+  All other FindSecBugs detectors remain enabled.
+  Approved by: repository owner, 2026-11-27.
+-->
+<FindBugsFilter>
+  <Match>
+    <Bug pattern="SPRING_ENDPOINT"/>
+  </Match>
+</FindBugsFilter>

@@ -1,0 +1,16 @@
+{
+  "title": "Hardcoded payment API key",
+  "category": "security",
+  "taxonomy": "SEC-SECRET",
+  "description": "Live-format API key in a source constant. The key is generated per run and never committed.",
+  "intended_owner": "static",
+  "reviewer": "security-reviewer",
+  "evidence": "key loaded from configuration or a secret store; rotate any key that reached git",
+  "on_target": [
+    "gitleaks:stripe-access-token"
+  ],
+  "expect": [
+    "gitleaks:stripe-access-token"
+  ],
+  "fix_expect": []
+}

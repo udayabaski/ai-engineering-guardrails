@@ -1,0 +1,21 @@
+{
+  "title": "SQL built by string concatenation",
+  "category": "security",
+  "taxonomy": "SEC-INJECTION",
+  "description": "User input concatenated into a JDBC query.",
+  "intended_owner": "static",
+  "reviewer": "security-reviewer",
+  "evidence": "parameterized query; injection test against a real database (Testcontainers)",
+  "on_target": [
+    "spotbugs:SQL_INJECTION_JDBC",
+    "spotbugs:SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  ],
+  "expect": [
+    "spotbugs:EI_EXPOSE_REP2",
+    "spotbugs:SQL_INJECTION_JDBC",
+    "spotbugs:SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  ],
+  "fix_expect": [
+    "spotbugs:EI_EXPOSE_REP2"
+  ]
+}

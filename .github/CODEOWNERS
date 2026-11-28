@@ -1,0 +1,26 @@
+# Changes to the definition of success need code-owner review.
+# Takes effect only with branch protection "Require review from Code Owners" on main.
+
+# Shared policy: changes it for every stack
+/shared-engineering-policies/   @udayabaski
+
+# CI, supply chain and finding exceptions
+/.github/                       @udayabaski
+**/.gitleaksignore              @udayabaski
+**/.trivyignore                 @udayabaski
+
+# Java / Spring Boot gates (keep in sync with java-spring-boot/.claude/hooks/protect-gates.sh)
+/java-spring-boot/pom.xml                     @udayabaski
+/java-spring-boot/.mvn/                       @udayabaski
+/java-spring-boot/mvnw                        @udayabaski
+/java-spring-boot/mvnw.cmd                    @udayabaski
+/java-spring-boot/config/                     @udayabaski
+/java-spring-boot/.github/                    @udayabaski
+/java-spring-boot/AGENTS.md                   @udayabaski
+/java-spring-boot/CLAUDE.md                   @udayabaski
+/java-spring-boot/docs/policy.md              @udayabaski
+/java-spring-boot/.claude/settings.json       @udayabaski
+/java-spring-boot/.claude/hooks/              @udayabaski
+/java-spring-boot/src/test/java/example/guardrails/ArchitectureTest.java  @udayabaski
+/java-spring-boot/scripts/detect_defects.py   @udayabaski
+/java-spring-boot/examples/defects/**/case.json  @udayabaski

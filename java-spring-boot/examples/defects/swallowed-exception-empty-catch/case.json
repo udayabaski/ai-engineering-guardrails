@@ -1,0 +1,17 @@
+{
+  "title": "Swallowed exception (empty catch)",
+  "category": "reliability",
+  "taxonomy": "REL-SWALLOWED-ERROR",
+  "description": "Invalid input silently becomes quantity 0.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "negative test (QuantityParserTest)",
+  "on_target": [
+    "pmd:EmptyCatchBlock"
+  ],
+  "expect": [
+    "case-test:QuantityParserTest.rejectsNonNumber",
+    "pmd:EmptyCatchBlock"
+  ],
+  "fix_expect": []
+}
