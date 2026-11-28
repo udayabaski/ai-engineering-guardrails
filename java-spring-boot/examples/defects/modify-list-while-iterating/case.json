@@ -1,0 +1,16 @@
+{
+  "title": "List modified while iterating",
+  "category": "correctness",
+  "taxonomy": "COR-COLLECTION-MUTATION",
+  "description": "Removes from a list inside an enhanced for loop: ConcurrentModificationException, or skipped elements.",
+  "intended_owner": "static",
+  "reviewer": "test-reviewer",
+  "evidence": "test with adjacent blank entries (TagListTest)",
+  "on_target": [
+    "compile:ModifyCollectionInEnhancedForLoop"
+  ],
+  "expect": [
+    "compile:ModifyCollectionInEnhancedForLoop"
+  ],
+  "fix_expect": []
+}

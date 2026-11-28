@@ -1,0 +1,17 @@
+{
+  "title": "Switch misses a new enum constant",
+  "category": "correctness",
+  "taxonomy": "COR-SWITCH-COVERAGE",
+  "description": "A statement switch without SAME_DAY falls through to a zero fee. The fix is an exhaustive switch expression, so the compiler rejects a missing constant.",
+  "intended_owner": "static",
+  "reviewer": "test-reviewer",
+  "evidence": "test for every constant (ShippingFeesTest)",
+  "on_target": [
+    "compile:MissingCasesInEnumSwitch",
+    "candidate:pmd:NonExhaustiveSwitch"
+  ],
+  "expect": [
+    "compile:MissingCasesInEnumSwitch"
+  ],
+  "fix_expect": []
+}

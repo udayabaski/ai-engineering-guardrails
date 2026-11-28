@@ -1,0 +1,17 @@
+{
+  "title": "String concatenation in a loop",
+  "category": "performance",
+  "taxonomy": "PERF-REPEATED-WORK",
+  "description": "Builds a CSV line with `+=` inside a loop: quadratic copying for long inputs.",
+  "intended_owner": "static",
+  "reviewer": "performance-reviewer",
+  "evidence": "allocation benchmark (JMH)",
+  "on_target": [
+    "spotbugs:SBSC_USE_STRINGBUFFER_CONCATENATION",
+    "candidate:pmd:UseStringBufferForStringAppends"
+  ],
+  "expect": [
+    "spotbugs:SBSC_USE_STRINGBUFFER_CONCATENATION"
+  ],
+  "fix_expect": []
+}

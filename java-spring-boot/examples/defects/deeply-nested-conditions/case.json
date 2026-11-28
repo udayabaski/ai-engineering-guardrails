@@ -1,0 +1,18 @@
+{
+  "title": "Deeply nested discount rules",
+  "category": "maintainability",
+  "taxonomy": "MAINT-COMPLEXITY",
+  "description": "Four levels of nested `if`/`else`; the flat version returns the same values.",
+  "intended_owner": "static",
+  "reviewer": "architecture-reviewer",
+  "evidence": "complexity threshold",
+  "on_target": [
+    "candidate:pmd:AvoidDeeplyNestedIfStmts",
+    "pmd:CognitiveComplexity",
+    "candidate:pmd:CyclomaticComplexity"
+  ],
+  "expect": [
+    "pmd:CognitiveComplexity"
+  ],
+  "fix_expect": []
+}

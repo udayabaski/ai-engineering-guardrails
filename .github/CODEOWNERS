@@ -32,7 +32,7 @@
 # Java tests, the seeded-defect harness, cases and expectations
 /java-spring-boot/src/test/                   @udayabaski
 /java-spring-boot/scripts/                    @udayabaski
-/java-spring-boot/examples/defects/           @udayabaski
+/java-spring-boot/examples/                    @udayabaski
 
 # Project generator: what every new project starts with
 /scripts/                                     @udayabaski

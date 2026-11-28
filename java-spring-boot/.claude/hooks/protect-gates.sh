@@ -28,7 +28,7 @@ case "$rel" in
     .github/copilot-instructions.md | .github/agents/* | .github/skills/* | \
     .gitleaksignore | .trivyignore | \
     src/test/java/*/ArchitectureTest.java | \
-    scripts/* | examples/defects/*)
+    scripts/* | examples/*)
     jq -n --arg path "$rel" '{
       hookSpecificOutput: {
         hookEventName: "PreToolUse",

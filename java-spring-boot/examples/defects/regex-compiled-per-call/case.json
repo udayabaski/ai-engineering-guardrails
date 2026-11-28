@@ -1,0 +1,12 @@
+{
+  "title": "Regular expression compiled on every call",
+  "category": "performance",
+  "taxonomy": "PERF-REPEATED-WORK",
+  "description": "`String.matches` compiles the pattern on every request instead of once.",
+  "intended_owner": "reviewer",
+  "reviewer": "performance-reviewer",
+  "evidence": "JMH benchmark of the validator",
+  "on_target": [],
+  "expect": [],
+  "fix_expect": []
+}

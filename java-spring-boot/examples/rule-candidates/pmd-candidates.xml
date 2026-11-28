@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Candidate PMD rules. NOT part of the gate: scripts/detect_defects.py adds them to PMD only inside
+  its throwaway copies (with candidates enabled) and reports them in CANDIDATES.md. Promote a rule into
+  config/pmd/ruleset.xml only when that report shows it catches a seeded defect with no false
+  positives on the corrected code and no noise on the clean application.
+-->
+<ruleset name="Candidates" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+  <description>Rules under evaluation.</description>
+
+  <!-- PMD's general-purpose starter set (about 200 rules). -->
+  <rule ref="rulesets/java/quickstart.xml"/>
+
+  <!-- Maintainability: complexity and nesting (default thresholds). -->
+  <rule ref="category/java/design.xml/CognitiveComplexity"/>
+  <rule ref="category/java/design.xml/CyclomaticComplexity"/>
+  <rule ref="category/java/design.xml/NcssCount"/>
+  <rule ref="category/java/design.xml/AvoidDeeplyNestedIfStmts"/>
+
+  <!-- Exception handling. -->
+  <rule ref="category/java/bestpractices.xml/PreserveStackTrace"/>
+  <rule ref="category/java/design.xml/AvoidCatchingGenericException"/>
+  <rule ref="category/java/design.xml/AvoidThrowingRawExceptionTypes"/>
+
+  <!-- Resources, logging, collections, switches. -->
+  <rule ref="category/java/errorprone.xml/CloseResource"/>
+  <rule ref="category/java/bestpractices.xml/UseTryWithResources"/>
+  <rule ref="category/java/bestpractices.xml/GuardLogStatement"/>
+  <rule ref="category/java/errorprone.xml/ReturnEmptyCollectionRatherThanNull"/>
+  <rule ref="category/java/bestpractices.xml/NonExhaustiveSwitch"/>
+
+  <!-- Performance. -->
+  <rule ref="category/java/performance.xml/UseStringBufferForStringAppends"/>
+
+  <!-- Concurrency. -->
+  <rule ref="category/java/multithreading.xml/DoubleCheckedLocking"/>
+  <rule ref="category/java/multithreading.xml/DoNotUseThreads"/>
+
+  <!-- Naming conventions. -->
+  <rule ref="category/java/codestyle.xml/ClassNamingConventions"/>
+  <rule ref="category/java/codestyle.xml/MethodNamingConventions"/>
+  <rule ref="category/java/codestyle.xml/FieldNamingConventions"/>
+  <rule ref="category/java/codestyle.xml/LocalVariableNamingConventions"/>
+  <rule ref="category/java/codestyle.xml/FormalParameterNamingConventions"/>
+
+  <!-- Deliberately noisy style rules, to measure what blanket enabling costs. -->
+  <rule ref="category/java/codestyle.xml/MethodArgumentCouldBeFinal"/>
+  <rule ref="category/java/codestyle.xml/LocalVariableCouldBeFinal"/>
+</ruleset>

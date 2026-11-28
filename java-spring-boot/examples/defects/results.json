@@ -57,6 +57,62 @@
         }
       }
     },
+    "bigdecimal-equals-scale": {
+      "title": "BigDecimal compared with equals",
+      "category": "correctness",
+      "taxonomy": "COR-EQUALITY-SEMANTICS",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [
+          "BigDecimalEquals (PriceRules.java:10)"
+        ],
+        "pmd": [
+          "not reached"
+        ],
+        "spotbugs": [
+          "not reached"
+        ],
+        "archunit": [
+          "not reached"
+        ],
+        "repo-tests": [
+          "not reached"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not reached"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "FINDINGS",
+          "pmd": "NOT_REACHED",
+          "spotbugs": "NOT_REACHED",
+          "archunit": "NOT_REACHED",
+          "repo-tests": "NOT_REACHED",
+          "gitleaks": "PASS",
+          "case-test": "NOT_REACHED"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
     "boxed-accumulator": {
       "title": "Boxed accumulator in a loop",
       "category": "performance",
@@ -148,6 +204,216 @@
           "compile": "PASS",
           "pmd": "PASS",
           "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
+    "deeply-nested-conditions": {
+      "title": "Deeply nested discount rules",
+      "category": "maintainability",
+      "taxonomy": "MAINT-COMPLEXITY",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [
+          "CognitiveComplexity (DiscountRules.java:11)"
+        ],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "FINDINGS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "double-checked-locking": {
+      "title": "Double-checked locking on a non-volatile field",
+      "category": "reliability",
+      "taxonomy": "REL-UNSAFE-PUBLICATION",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "DC_DOUBLECHECK (ExchangeRates.java:16)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "eager-log-message": {
+      "title": "Log message built eagerly",
+      "category": "performance",
+      "taxonomy": "PERF-EAGER-LOG",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [
+          "GuardLogStatement (BasketAudit.java:14)"
+        ],
+        "spotbugs": [
+          "CRLF_INJECTION_LOGS (BasketAudit.java:14)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "CRLF_INJECTION_LOGS (BasketAudit.java:14)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "FINDINGS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "equals-without-hashcode": {
+      "title": "equals without hashCode",
+      "category": "correctness",
+      "taxonomy": "COR-EQUALITY-SEMANTICS",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [
+          "EqualsHashCode (Sku.java:16)"
+        ],
+        "pmd": [
+          "not reached"
+        ],
+        "spotbugs": [
+          "not reached"
+        ],
+        "archunit": [
+          "not reached"
+        ],
+        "repo-tests": [
+          "not reached"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not reached"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "FINDINGS",
+          "pmd": "NOT_REACHED",
+          "spotbugs": "NOT_REACHED",
+          "archunit": "NOT_REACHED",
+          "repo-tests": "NOT_REACHED",
+          "gitleaks": "PASS",
+          "case-test": "NOT_REACHED"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
           "archunit": "PASS",
           "repo-tests": "PASS",
           "gitleaks": "PASS",
@@ -400,6 +666,110 @@
         }
       }
     },
+    "lost-exception-cause": {
+      "title": "Exception rethrown without its cause",
+      "category": "reliability",
+      "taxonomy": "REL-LOST-CAUSE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [
+          "PreserveStackTrace (Timestamps.java:14)"
+        ],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "TimestampsTest.keepsCause"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "FINDINGS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
+    "modify-list-while-iterating": {
+      "title": "List modified while iterating",
+      "category": "correctness",
+      "taxonomy": "COR-COLLECTION-MUTATION",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [
+          "ModifyCollectionInEnhancedForLoop (TagList.java:14)"
+        ],
+        "pmd": [
+          "not reached"
+        ],
+        "spotbugs": [
+          "not reached"
+        ],
+        "archunit": [
+          "not reached"
+        ],
+        "repo-tests": [
+          "not reached"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not reached"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "FINDINGS",
+          "pmd": "NOT_REACHED",
+          "spotbugs": "NOT_REACHED",
+          "archunit": "NOT_REACHED",
+          "repo-tests": "NOT_REACHED",
+          "gitleaks": "PASS",
+          "case-test": "NOT_REACHED"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
     "money-as-double": {
       "title": "Money parsed as double",
       "category": "correctness",
@@ -482,6 +852,114 @@
           "repo-tests": "PASS",
           "gitleaks": "PASS",
           "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
+    "naming-conventions": {
+      "title": "Names that break Java conventions",
+      "category": "maintainability",
+      "taxonomy": "MAINT-NAMING",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [
+          "FormalParameterNamingConventions (QuantityTotals.java:9)",
+          "LocalVariableNamingConventions (QuantityTotals.java:10)",
+          "MethodNamingConventions (QuantityTotals.java:9)"
+        ],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "FINDINGS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "non-exhaustive-enum-switch": {
+      "title": "Switch misses a new enum constant",
+      "category": "correctness",
+      "taxonomy": "COR-SWITCH-COVERAGE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [
+          "MissingCasesInEnumSwitch (ShippingFees.java:18)"
+        ],
+        "pmd": [
+          "not reached"
+        ],
+        "spotbugs": [
+          "not reached"
+        ],
+        "archunit": [
+          "not reached"
+        ],
+        "repo-tests": [
+          "not reached"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not reached"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "FINDINGS",
+          "pmd": "NOT_REACHED",
+          "spotbugs": "NOT_REACHED",
+          "archunit": "NOT_REACHED",
+          "repo-tests": "NOT_REACHED",
+          "gitleaks": "PASS",
+          "case-test": "NOT_REACHED"
         },
         "fix": {
           "compile": "PASS",
@@ -796,6 +1274,54 @@
         }
       }
     },
+    "regex-compiled-per-call": {
+      "title": "Regular expression compiled on every call",
+      "category": "performance",
+      "taxonomy": "PERF-REPEATED-WORK",
+      "intended_owner": "reviewer",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
     "service-depends-on-api": {
       "title": "Service depends on API DTO",
       "category": "architecture",
@@ -894,6 +1420,56 @@
           "compile": "PASS",
           "pmd": "PASS",
           "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "string-concat-in-loop": {
+      "title": "String concatenation in a loop",
+      "category": "performance",
+      "taxonomy": "PERF-REPEATED-WORK",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "SBSC_USE_STRINGBUFFER_CONCATENATION (CsvLine.java:15)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
           "archunit": "PASS",
           "repo-tests": "PASS",
           "gitleaks": "PASS",
@@ -1043,6 +1619,52 @@
         }
       }
     },
+    "swallowed-interrupt": {
+      "title": "Interrupt swallowed",
+      "category": "reliability",
+      "taxonomy": "REL-INTERRUPT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "RetryPauseTest.keepsInterruptFlag"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
     "unbounded-request-list": {
       "title": "Unbounded request list",
       "category": "reliability",
@@ -1088,32 +1710,140 @@
           "case-test": "PASS"
         }
       }
+    },
+    "unclosed-files-lines": {
+      "title": "Files.lines stream never closed",
+      "category": "reliability",
+      "taxonomy": "REL-RESOURCE-LEAK",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [
+          "StreamResourceLeak (LineCounter.java:13)"
+        ],
+        "pmd": [
+          "not reached"
+        ],
+        "spotbugs": [
+          "not reached"
+        ],
+        "archunit": [
+          "not reached"
+        ],
+        "repo-tests": [
+          "not reached"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "FINDINGS",
+          "pmd": "NOT_REACHED",
+          "spotbugs": "NOT_REACHED",
+          "archunit": "NOT_REACHED",
+          "repo-tests": "NOT_REACHED",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "unclosed-reader": {
+      "title": "Reader never closed",
+      "category": "reliability",
+      "taxonomy": "REL-RESOURCE-LEAK",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "OS_OPEN_STREAM (LineCounter.java:14)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
     }
   },
   "layers": {
     "compile": {
-      "detected": 1,
-      "only": 1,
-      "only_gate": 1,
+      "detected": 6,
+      "only": 6,
+      "only_gate": 6,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 22
+      "ran": 36
     },
     "pmd": {
-      "detected": 2,
-      "only": 0,
-      "only_gate": 1,
-      "false_positives": 0,
-      "off_target": 0,
-      "ran": 22
-    },
-    "spotbugs": {
       "detected": 6,
       "only": 3,
       "only_gate": 5,
-      "false_positives": 2,
-      "off_target": 2,
-      "ran": 22
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 36
+    },
+    "spotbugs": {
+      "detected": 9,
+      "only": 6,
+      "only_gate": 8,
+      "false_positives": 3,
+      "off_target": 3,
+      "ran": 36
     },
     "archunit": {
       "detected": 2,
@@ -1121,7 +1851,7 @@
       "only_gate": 2,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 22
+      "ran": 36
     },
     "repo-tests": {
       "detected": 1,
@@ -1129,7 +1859,7 @@
       "only_gate": 1,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 22
+      "ran": 36
     },
     "gitleaks": {
       "detected": 1,
@@ -1137,32 +1867,32 @@
       "only_gate": 1,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 22
+      "ran": 36
     },
     "case-test": {
-      "detected": 10,
-      "only": 7,
+      "detected": 12,
+      "only": 8,
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 10
+      "ran": 16
     }
   },
   "cost_seconds": {
-    "enforcer": 0.07,
-    "compile": 0.67,
-    "test-compile": 0.52,
-    "tests": 2.38,
-    "spotless": 0.23,
-    "pmd": 0.45,
-    "spotbugs": 1.58,
-    "jacoco": 0.1,
-    "sbom": 0.66,
-    "archunit": 0.39,
+    "enforcer": 0.06,
+    "compile": 0.64,
+    "test-compile": 0.49,
+    "tests": 2.27,
+    "spotless": 0.22,
+    "pmd": 0.47,
+    "spotbugs": 1.41,
+    "jacoco": 0.08,
+    "sbom": 0.59,
+    "archunit": 0.37,
     "gitleaks": 0.02,
-    "verify_total": 7.8,
-    "compile_without_error_prone": 0.28,
-    "compile_with_error_prone": 0.67,
+    "verify_total": 7.4,
+    "compile_without_error_prone": 0.26,
+    "compile_with_error_prone": 0.64,
     "repeats": 3
   }
 }

@@ -42,6 +42,14 @@ Usage:
   python3 -I scripts/detect_defects.py --cost 3 --write      # also measure gate cost (median of 3)
   python3 -I scripts/detect_defects.py --case sql-injection --keep
   python3 -I scripts/detect_defects.py --check --skip-gitleaks  # without gitleaks, deliberately
+  python3 -I scripts/detect_defects.py --jobs 4 --candidates --write  # also evaluate candidate rules
+
+--candidates evaluates rules that are not in the gate: the PMD rules in
+examples/rule-candidates/pmd-candidates.xml and Error Prone's WARNING-level checks (which compile
+but do not fail the build). They run inside the throwaway copy only, never change the gate layers,
+and are reported in examples/rule-candidates/CANDIDATES.md: which seeded defects each rule catches,
+how often it fires on the corrected code and on the clean sample application. A rule is promoted
+into the gate only with that evidence.
 
 --check and --write require gitleaks unless --skip-gitleaks says it is intentionally not run.
 """
@@ -89,6 +97,10 @@ MARKERS = (NOT_REACHED, NOT_RUN, NOT_APPLICABLE)
 MAVEN_TIMEOUT_S = 1200
 GITLEAKS_TIMEOUT_S = 300
 COMPILE_ERROR = re.compile(r"^\[ERROR\] (?P<file>/\S+\.java):\[(?P<line>\d+),\d+\] \[(?P<rule>\w+)\]")
+COMPILE_WARNING = re.compile(r"^\[WARNING\] (?P<file>/\S+\.java):\[(?P<line>\d+),\d+\] \[(?P<rule>\w+)\]")
+CANDIDATES_DIR = ROOT / "examples" / "rule-candidates"
+CANDIDATES_PMD = CANDIDATES_DIR / "pmd-candidates.xml"
+GATE_PMD_RULESET = ROOT / "config" / "pmd" / "ruleset.xml"
 PLACEHOLDER = re.compile(r"@@FAKE_STRIPE_KEY@@")
 MOJO = re.compile(r"^(?P<ts>\d\d:\d\d:\d\d\.\d{3}) \[INFO\] --- (?P<plugin>[\w.-]+):[\w.-]+:(?P<goal>[\w-]+) ")
 END = re.compile(r"^(?P<ts>\d\d:\d\d:\d\d\.\d{3}) \[INFO\] BUILD (SUCCESS|FAILURE)")
@@ -128,6 +140,7 @@ class Result:
     findings: dict[str, list[str]]  # layer -> sorted unique findings, or [a MARKERS entry]
     seconds: float
     mojo_seconds: dict[str, float] = field(default_factory=dict)
+    candidates: list[str] = field(default_factory=list)  # "pmd:Rule (File:line)", "errorprone:Rule (File:line)"
 
     def status(self, layer: str) -> str:
         found = self.findings[layer]
@@ -218,24 +231,41 @@ def run_maven(work: Path, goals: list[str], log: Path) -> tuple[int, str]:
     return proc.returncode, output
 
 
-def compile_findings(output: str, work: Path) -> list[str]:
+def compile_findings(output: str, work: Path, pattern: re.Pattern = COMPILE_ERROR,
+                     main_files: list[str] | None = None) -> list[str]:
+    """Error Prone/NullAway diagnostics; with main_files, only those in the injected main sources."""
+    wanted = None if main_files is None else {str((work / "src" / "main" / "java" / f).resolve()) for f in main_files}
     found = set()
     for line in output.splitlines():
-        match = COMPILE_ERROR.match(line.split(" ", 1)[1] if line[:1].isdigit() else line)
+        match = pattern.match(line.split(" ", 1)[1] if line[:1].isdigit() else line)
         if match:
-            rel = Path(match["file"]).resolve().relative_to(work.resolve())
-            found.add(f'{match["rule"]} ({rel.name}:{match["line"]})')
+            path = Path(match["file"]).resolve()
+            if wanted is not None and str(path) not in wanted:
+                continue
+            found.add(f'{match["rule"]} ({path.name}:{match["line"]})')
     return sorted(found)
 
 
-def pmd_findings(work: Path, main_files: list[str]) -> list[str]:
+def gate_pmd_rules() -> set[str]:
+    return set(re.findall(r'<rule ref="[^"]*/(\w+)"', GATE_PMD_RULESET.read_text(encoding="utf-8")))
+
+
+def enable_candidates(work: Path) -> None:
+    """Inside the throwaway copy only: add the candidate PMD rules to the ruleset PMD runs."""
+    ruleset = work / "config" / "pmd" / "ruleset.xml"
+    text = ruleset.read_text(encoding="utf-8")
+    ruleset.write_text(text.replace("</ruleset>", f'  <rule ref="{CANDIDATES_PMD}"/>\n</ruleset>'), encoding="utf-8")
+
+
+def pmd_findings(work: Path, main_files: list[str] | None) -> list[str]:
+    """PMD violations; with main_files, only those in the injected main sources."""
     report = work / "target" / "pmd.xml"
     if not report.is_file():
         raise ToolError("ERROR", f"PMD report {report} is missing: PMD did not run or failed")
-    wanted = {str((work / "src" / "main" / "java" / f).resolve()) for f in main_files}
+    wanted = None if main_files is None else {str((work / "src" / "main" / "java" / f).resolve()) for f in main_files}
     found = set()
     for file_el in ET.parse(report).getroot().iter():
-        if file_el.tag.endswith("file") and str(Path(file_el.get("name", "")).resolve()) in wanted:
+        if file_el.tag.endswith("file") and (wanted is None or str(Path(file_el.get("name", "")).resolve()) in wanted):
             for violation in file_el:
                 found.add(f'{violation.get("rule")} ({Path(file_el.get("name")).name}:{violation.get("beginline")})')
     return sorted(found)
@@ -295,8 +325,12 @@ def gitleaks_findings(gitleaks: str | None, work: Path, main_files: list[str]) -
     return sorted(found)
 
 
-def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool) -> Result:
-    """variant is "defect" or "fix"; case None runs the clean repository."""
+def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool, candidates: bool = False) -> Result:
+    """variant is "defect" or "fix"; case None runs the clean repository.
+
+    With candidates, candidate rules are reported separately: for a case only in the injected main
+    sources, for the clean repository in every main source (the noise a rule adds to correct code).
+    """
     started = time.monotonic()
     label = f"{case.name}-{variant}" if case else "baseline"
     work = Path(tempfile.mkdtemp(prefix=f"defect-{label}-"))
@@ -304,6 +338,8 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool) 
     failed = False
     try:
         copy_repository(work)
+        if candidates:
+            enable_candidates(work)
         main_files: list[str] = []
         tests = case.test_classes if case else []
         if case and variant == "defect":
@@ -326,7 +362,9 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool) 
         elif exit_code != 0:
             raise ToolError("ERROR", f"Maven exited {exit_code} after compiling: a gate plugin failed; see {log}")
         else:
-            findings["pmd"] = pmd_findings(work, main_files)
+            gate_rules = gate_pmd_rules()
+            pmd_all = pmd_findings(work, main_files)
+            findings["pmd"] = [f for f in pmd_all if f.split(" (", 1)[0] in gate_rules]
             findings["spotbugs"] = spotbugs_findings(work, main_files)
             failures = surefire_failures(work, [f"example.guardrails.{ARCH_TEST}", *tests])
             findings["archunit"] = sorted({n for c, n in failures if c.rsplit(".", 1)[-1] == ARCH_TEST})
@@ -336,7 +374,13 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool) 
             if not tests:
                 findings["case-test"] = [NOT_APPLICABLE]
         findings["gitleaks"] = gitleaks_findings(gitleaks, work, main_files)
-        return Result(findings, time.monotonic() - started, mojo_durations(output))
+        candidate_findings: list[str] = []
+        if candidates and findings["pmd"] != [NOT_REACHED]:
+            scope = main_files if case else None
+            candidate_findings = sorted(
+                [f"pmd:{f}" for f in pmd_findings(work, scope) if f.split(" (", 1)[0] not in gate_pmd_rules()]
+                + [f"errorprone:{f}" for f in compile_findings(output, work, COMPILE_WARNING, scope)])
+        return Result(findings, time.monotonic() - started, mojo_durations(output), candidate_findings)
     except ToolError as exc:
         failed = True
         raise ToolError(exc.status, f"{label}: {exc} (kept {work})") from exc
@@ -494,7 +538,8 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
     static_hit = [c for c in cases if set(det[c.name]) & set(DETERMINISTIC)]
     test_only = [c for c in cases if det[c.name] == ["case-test"]]
     unmeasured = [c for c in cases if not det[c.name] and any(
-        results[c.name]["defect"].findings[t.split(":", 1)[0]] == [NOT_RUN] for t in c.meta.get("on_target", []))]
+        results[c.name]["defect"].findings[t.split(":", 1)[0]] == [NOT_RUN]
+        for t in c.meta.get("on_target", []) if t.split(":", 1)[0] in LAYERS)]
     missed = [c for c in cases if not det[c.name] and c not in unmeasured]
     lines = [
         "# Seeded-defect detection results",
@@ -514,7 +559,7 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
         + (", ".join(c.meta["title"] for c in missed) or "none")
         + ". They need specialist judgment backed by a measurement (JMH, concurrency stress test).",
         *([f"- **Not measured here** (the owning tool did not run): "
-           + ", ".join(f'{c.meta["title"]} ({", ".join(c.meta["on_target"])})' for c in unmeasured) + "."]
+           + ", ".join(f'{c.meta["title"]} ({", ".join(t for t in c.meta["on_target"] if t.split(":", 1)[0] in LAYERS)})' for c in unmeasured) + "."]
           if unmeasured else []),
         f"- **False positives on the corrected code:** "
         + (", ".join(f"{LAYER_TITLES[l]} on {len(s['false_positives'])}" for l, s in stats.items() if s["false_positives"])
@@ -613,6 +658,104 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
     (CASES_DIR / "results.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
+def candidate_key(finding: str) -> str:
+    return finding.split(" (", 1)[0]
+
+
+def write_candidates(cases: list[Case], results: dict[str, dict[str, Result]], baseline: Result | None) -> None:
+    """Per candidate rule: on-target catches, off-target hits, false positives, noise on the clean app."""
+    caught_by_gate = {c.name for c in cases if set(caught_by(c, results[c.name]["defect"])) & set(DETERMINISTIC)}
+    stats: dict[str, dict[str, list[str]]] = {}
+
+    def entry(key: str) -> dict[str, list[str]]:
+        return stats.setdefault(key, {"on_target": [], "off_target": [], "false_positives": [], "baseline": []})
+
+    for c in cases:
+        for key in sorted({candidate_key(f) for f in results[c.name]["defect"].candidates}):
+            bucket = "on_target" if f"candidate:{key}" in c.meta.get("on_target", []) else "off_target"
+            entry(key)[bucket].append(c.name)
+        for key in sorted({candidate_key(f) for f in results[c.name]["fix"].candidates}):
+            entry(key)["false_positives"].append(c.name)
+    for f in (baseline.candidates if baseline else []):
+        entry(candidate_key(f))["baseline"].append(f.split(" (", 1)[1].rstrip(")"))
+
+    def verdict(s: dict[str, list[str]]) -> str:
+        noisy = s["false_positives"] or s["baseline"]
+        new_catches = [n for n in s["on_target"] if n not in caught_by_gate]
+        if new_catches and not noisy:
+            return "**promote**"
+        if s["on_target"] and not noisy:
+            return "redundant: a gate already catches it"
+        if s["on_target"]:
+            return "catches, but fires on correct code"
+        return "noise" if noisy or s["off_target"] else "no signal"
+
+    def titles(names: list[str]) -> str:
+        by_name = {c.name: c.meta["title"] for c in cases}
+        return "<br>".join(f"[{by_name[n]}](../defects/{n}/)" for n in names) or "–"
+
+    order = sorted(stats, key=lambda k: (-len(stats[k]["on_target"]), len(stats[k]["false_positives"]) + len(stats[k]["baseline"]), k))
+    promote = [k for k in order if verdict(stats[k]) == "**promote**"]
+    lines = [
+        "# Candidate rule evaluation",
+        "",
+        "Generated by `python3 -I scripts/detect_defects.py --candidates --write`. Do not edit by hand.",
+        "",
+        f"Tools: {tool_versions()}. Candidates: the PMD rules in [`pmd-candidates.xml`](pmd-candidates.xml) "
+        "(PMD's quickstart set plus complexity, logging, resource and concurrency rules) and Error Prone's "
+        "WARNING-level checks. None of them is in the gate; they run only in the harness's throwaway copies.",
+        "",
+        "A rule is worth promoting into the gate only if it catches a seeded defect (_on target_) and stays "
+        "silent on the corrected code (_false positives_) and on the clean sample application (_noise_). "
+        "Each false positive or noise hit is a correct change the rule would block. _New catch_: on-target "
+        "defects that no current gate catches. A clean rule without a new catch is _redundant_: adding it would "
+        "give a concern a second gating owner (layer model, rule 4).",
+        "",
+        f"**{len(promote)} of {len(stats)} rules that fired qualify:** " + (", ".join(f"`{k}`" for k in promote) or "none") + ".",
+        "",
+        "| Rule | On target | New catch | Off target | False positives (fix) | Noise (clean app) | Verdict |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for k in order:
+        s = stats[k]
+        new = [n for n in s["on_target"] if n not in caught_by_gate]
+        lines.append(f'| `{k}` | {titles(s["on_target"])} | {len(new)} | {len(s["off_target"])} | '
+                     f'{len(s["false_positives"])} | {len(s["baseline"])} | {verdict(s)} |')
+    raised = re.findall(r"-Xep:(\w+):ERROR", (ROOT / "pom.xml").read_text(encoding="utf-8"))
+    gate = [("pmd", r) for r in sorted(gate_pmd_rules())] + [("compile", r) for r in raised if r != "NullAway"]
+    lines += [
+        "",
+        "## Rules already in the gate",
+        "",
+        "Promoted rules are measured as gate findings, so their evidence stays visible here: the PMD rules in "
+        "`config/pmd/ruleset.xml` and the Error Prone checks raised to ERROR in `pom.xml`.",
+        "",
+        "| Rule | On target | False positives (fix) |",
+        "|---|---|---|",
+    ]
+    for layer, rule in gate:
+        hits = [c.name for c in cases if rule in rules(results[c.name]["defect"].findings[layer])
+                and is_on_target(c, layer, rule)]
+        fps = [c.name for c in cases if rule in rules(results[c.name]["fix"].findings[layer])]
+        source = "pmd" if layer == "pmd" else "errorprone"
+        lines.append(f"| `{source}:{rule}` | {titles(hits)} | {len(fps)} |")
+    lines += ["", "## Hits per case", "", "| Case | Defect variant | Fix variant |", "|---|---|---|"]
+    for c in cases:
+        d, f = results[c.name]["defect"].candidates, results[c.name]["fix"].candidates
+        if d or f:
+            lines.append(f'| [{c.meta["title"]}](../defects/{c.name}/) | {"<br>".join(f"`{x}`" for x in d) or "–"} | '
+                         f'{"<br>".join(f"`{x}`" for x in f) or "–"} |')
+    lines += ["", "## Noise on the clean sample application", "", "| Rule | Location |", "|---|---|"]
+    lines += [f"| `{candidate_key(f)}` | {f.split(' (', 1)[1].rstrip(')')} |" for f in (baseline.candidates if baseline else [])] or ["| none | |"]
+    lines.append("")
+    CANDIDATES_DIR.mkdir(parents=True, exist_ok=True)
+    (CANDIDATES_DIR / "CANDIDATES.md").write_text("\n".join(lines), encoding="utf-8")
+    (CANDIDATES_DIR / "results.json").write_text(json.dumps(
+        {"rules": stats, "baseline": baseline.candidates if baseline else [],
+         "cases": {c.name: {v: results[c.name][v].candidates for v in ("defect", "fix")} for c in cases}},
+        indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--case", action="append", help="run only this case (repeatable)")
@@ -623,12 +766,16 @@ def main() -> int:
                         help="measure gate cost with N sequential clean runs (default: skip)")
     parser.add_argument("--gitleaks", default=os.environ.get("GITLEAKS") or shutil.which("gitleaks"),
                         help="path to the gitleaks binary (default: $GITLEAKS or PATH)")
+    parser.add_argument("--candidates", action="store_true",
+                        help="also evaluate candidate rules (examples/rule-candidates/); never changes the gate layers")
     parser.add_argument("--skip-gitleaks", action="store_true",
                         help="deliberately skip the gitleaks layer (reported as NOT_RUN)")
     parser.add_argument("--skip-baseline", action="store_true", help="skip the clean-repository run")
     parser.add_argument("--keep", action="store_true", help="keep temporary directories for debugging")
     args = parser.parse_args()
 
+    if args.candidates and args.skip_baseline:
+        parser.error("--candidates needs the baseline run to measure noise on the clean application")
     if args.write and args.case:
         parser.error("--write needs a full run; do not combine it with --case")
     cases = load_cases(args.case)
@@ -643,10 +790,11 @@ def main() -> int:
     else:
         print("gitleaks not found: the gitleaks layer is reported as NOT_RUN", file=sys.stderr)
 
+    baseline = None
     if not args.skip_baseline:
         print("baseline (clean repository) ...", file=sys.stderr, flush=True)
         try:
-            baseline = run_case(None, "defect", args.gitleaks, args.keep)
+            baseline = run_case(None, "defect", args.gitleaks, args.keep, args.candidates)
         except ToolError as exc:
             print(f"{exc.status}: {exc}", file=sys.stderr)
             return 3
@@ -658,7 +806,7 @@ def main() -> int:
 
     jobs = [(c, v) for c in cases for v in ("defect", "fix")]
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        futures = [(c, v, pool.submit(run_case, c, v, args.gitleaks, args.keep)) for c, v in jobs]
+        futures = [(c, v, pool.submit(run_case, c, v, args.gitleaks, args.keep, args.candidates)) for c, v in jobs]
         results: dict[str, dict[str, Result]] = {c.name: {} for c in cases}
         tool_errors = []
         for case, variant, future in futures:
@@ -670,6 +818,8 @@ def main() -> int:
                 continue
             summary = "; ".join(f"{l}={','.join(sorted(rules(result.findings[l]))) or '-'}" for l in LAYERS
                                 if rules(result.findings[l])) or "nothing reported"
+            if args.candidates and result.candidates:
+                summary += f"  [candidates: {', '.join(sorted({candidate_key(f) for f in result.candidates}))}]"
             print(f"{case.name} [{variant}] {result.seconds:.0f}s  {summary}", file=sys.stderr, flush=True)
 
     if tool_errors:
@@ -690,6 +840,9 @@ def main() -> int:
             cost = json.loads((CASES_DIR / "results.json").read_text(encoding="utf-8")).get("cost_seconds")
         write_results(cases, results, gitleaks_version, cost)
         print(f"wrote {CASES_DIR / 'RESULTS.md'} and results.json", file=sys.stderr)
+        if args.candidates:
+            write_candidates(cases, results, baseline)
+            print(f"wrote {CANDIDATES_DIR / 'CANDIDATES.md'}", file=sys.stderr)
     return 1 if failed else 0
 
 

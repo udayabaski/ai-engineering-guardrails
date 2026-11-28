@@ -1,0 +1,14 @@
+{
+  "title": "Interrupt swallowed",
+  "category": "reliability",
+  "taxonomy": "REL-INTERRUPT",
+  "description": "Catches InterruptedException and returns, clearing the interrupt flag, so shutdown cannot stop the retry loop.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "test that the interrupt flag survives (RetryPauseTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:RetryPauseTest.keepsInterruptFlag"
+  ],
+  "fix_expect": []
+}

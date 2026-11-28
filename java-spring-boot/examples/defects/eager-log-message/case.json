@@ -1,0 +1,19 @@
+{
+  "title": "Log message built eagerly",
+  "category": "performance",
+  "taxonomy": "PERF-EAGER-LOG",
+  "description": "Concatenates the whole basket into a debug message even when debug logging is off.",
+  "intended_owner": "static",
+  "reviewer": "performance-reviewer",
+  "evidence": "parameterized logging; benchmark at INFO level",
+  "on_target": [
+    "pmd:GuardLogStatement"
+  ],
+  "expect": [
+    "pmd:GuardLogStatement",
+    "spotbugs:CRLF_INJECTION_LOGS"
+  ],
+  "fix_expect": [
+    "spotbugs:CRLF_INJECTION_LOGS"
+  ]
+}

@@ -101,6 +101,10 @@
       </plugin>
 
       <!-- Compile-time bug detection (Error Prone) and null safety (NullAway + JSpecify).
+           Four WARNING-level checks are raised to ERROR because the candidate evaluation
+           (examples/rule-candidates/CANDIDATES.md) shows each catches a seeded defect no other gate
+           catches, without false positives: BigDecimalEquals, MissingCasesInEnumSwitch,
+           ModifyCollectionInEnhancedForLoop, StreamResourceLeak.
            JDK internals are exported to the compiler in .mvn/jvm.config. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -109,7 +113,7 @@
           <compilerArgs>
             <arg>-XDcompilePolicy=simple</arg>
             <arg>--should-stop=ifError=FLOW</arg>
-            <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -Xep:NullAway:ERROR -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true</arg>
+            <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -Xep:NullAway:ERROR -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true -Xep:BigDecimalEquals:ERROR -Xep:MissingCasesInEnumSwitch:ERROR -Xep:ModifyCollectionInEnhancedForLoop:ERROR -Xep:StreamResourceLeak:ERROR</arg>
           </compilerArgs>
           <annotationProcessorPaths>
             <path>
