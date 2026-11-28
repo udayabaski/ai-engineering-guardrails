@@ -1,0 +1,11 @@
+# Accepted vulnerability risks (docs/policy.md, "Vulnerability policy"). Each entry needs a code-owner
+# approval in review. Trivy stops ignoring an entry after expired_at, so an accepted risk resurfaces
+# and must be decided again; never set a date more than 90 days ahead.
+#
+# vulnerabilities:
+#   - id: CVE-2026-00000
+#     statement: >-
+#       Why the risk is acceptable or mitigated (e.g. the vulnerable code path is not reachable,
+#       a WAF rule blocks it). Owner: @team. Ticket: SEC-123.
+#     expired_at: 2027-01-31
+vulnerabilities: []

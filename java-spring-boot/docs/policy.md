@@ -42,6 +42,21 @@ Each rule has exactly one gating owner. Other tools may report the same issue, b
 - **Add when the project needs it:** Testcontainers (first database or broker), JMH (first measured hot path; levels and run rules in [performance.md](performance.md)), Gatling or k6 (first deployed service), Trivy image scan (first container image), OpenTelemetry (first collector), JFR (built into the JDK: `-XX:StartFlightRecording`).
 - **Not used:** Checkstyle (overlaps Spotless and PMD). SonarQube is optional for organizations that already run it as a dashboard; it must not become a second gate.
 
+## Vulnerability policy
+Trivy scans the SBOM on every pull request, on `main` and daily. Every HIGH and CRITICAL finding, fixed or not, is reported in the job summary and in code scanning.
+
+| Finding | Decision | Deadline |
+|---|---|---|
+| HIGH or CRITICAL with a fix | Blocks the merge until the dependency is updated | Before merge |
+| CRITICAL without a fix | Mitigate (remove or isolate the code path, configuration, WAF rule), or accept the risk with an entry in `.trivyignore.yaml`, or block the release | Decision within 7 days |
+| HIGH without a fix | Same choices | Decision within 30 days |
+| Known exploited (CISA KEV) or reachable from an endpoint without a mitigation | Blocks the release | Immediately |
+
+A risk acceptance in `.trivyignore.yaml` needs the vulnerability id, a statement (why the risk is acceptable or how it is mitigated, owner, ticket) and an `expired_at` no more than 90 days ahead; it needs code-owner approval. Trivy stops honoring an expired entry, so the decision resurfaces. Never lower the scanned severity or add `--ignore-unfixed` to the report.
+
+## AI agent security
+The development environment is a separate security boundary from the application. Its controls (sandbox, network allowlist, command policy, MCP policy, secret isolation, read-only reviewers, dependency approval, audit trail, budgets, approval boundaries) are described with their strength and limits in [agent-security.md](agent-security.md); `AgentSecurityPolicyTest` keeps the configuration from being weakened.
+
 ## Exclusions and suppressions
 Every exclusion and suppression is listed in [`static-analysis-exclusions.md`](static-analysis-exclusions.md) with its rule, scope, justification, regression tests and approval. Only a human approves one; the same applies to suppression annotations and comments and to any static-analysis configuration change. SpotBugs stays at threshold Low. `SuppressionRegistryTest` fails the build on an unregistered source suppression.
 

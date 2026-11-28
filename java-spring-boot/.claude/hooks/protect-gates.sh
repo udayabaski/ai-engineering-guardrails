@@ -27,7 +27,7 @@ case "$rel" in
     .claude/settings.json | .claude/hooks/* | .claude/agents/* | .claude/skills/* | \
     .codex/* | .agents/* | \
     .github/copilot-instructions.md | .github/agents/* | .github/skills/* | \
-    .gitleaksignore | .trivyignore | \
+    .gitleaksignore | .trivyignore | .trivyignore.yaml | .mcp.json | docs/agent-security.md | \
     src/test/java/*/ArchitectureTest.java | \
     scripts/* | examples/*)
     jq -n --arg path "$rel" '{

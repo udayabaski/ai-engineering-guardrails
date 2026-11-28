@@ -8,6 +8,8 @@
 /.github/                       @udayabaski
 **/.gitleaksignore              @udayabaski
 **/.trivyignore                 @udayabaski
+**/.trivyignore.yaml            @udayabaski
+**/.mcp.json                    @udayabaski
 
 # Java / Spring Boot gates (keep in sync with java-spring-boot/.claude/hooks/protect-gates.sh)
 /java-spring-boot/pom.xml                     @udayabaski
@@ -20,6 +22,7 @@
 /java-spring-boot/CLAUDE.md                   @udayabaski
 /java-spring-boot/docs/policy.md              @udayabaski
 /java-spring-boot/docs/static-analysis-exclusions.md @udayabaski
+/java-spring-boot/docs/agent-security.md       @udayabaski
 /java-spring-boot/reference/*/pom.xml          @udayabaski
 /java-spring-boot/reference/*/config/          @udayabaski
 /java-spring-boot/reference/*/src/test/        @udayabaski

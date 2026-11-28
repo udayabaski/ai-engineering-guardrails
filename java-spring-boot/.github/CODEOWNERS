@@ -16,6 +16,9 @@
 /.github/rulesets/            @udayabaski
 /.gitleaksignore              @udayabaski
 /.trivyignore                 @udayabaski
+/.trivyignore.yaml            @udayabaski
+/.mcp.json                    @udayabaski
+/docs/agent-security.md       @udayabaski
 
 # Engineering contract, policy and agent harness
 /AGENTS.md                    @udayabaski
