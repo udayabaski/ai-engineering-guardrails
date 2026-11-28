@@ -30,8 +30,9 @@ if grep -Eq '(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|z|da)?sh\b' <<
   decide deny "Piping a download into a shell runs unreviewed code."
 fi
 
-# Quality-gate files changed through the shell (keep in sync with protect-gates.sh).
-protected='(pom\.xml|\.mvn/|mvnw|config/|\.github/|\.claude/|\.codex/|\.agents/|AGENTS\.md|CLAUDE\.md|docs/policy\.md|docs/static-analysis-exclusions\.md|docs/reviewers/|ArchitectureTest|\.gitleaksignore|\.trivyignore|examples/|scripts/)'
+# Quality-gate files changed through the shell. GuardrailsRegistryTest fails if a path protected in
+# guardrails.yaml is missing here.
+protected='(pom\.xml|reference/[^/ ]+/src/test/|\.mvn/|mvnw|config/|guardrails\.yaml|docs/agent-security\.md|\.mcp\.json|\.github/|\.claude/|\.codex/|\.agents/|AGENTS\.md|CLAUDE\.md|docs/policy\.md|docs/static-analysis-exclusions\.md|docs/reviewers/|ArchitectureTest|\.gitleaksignore|\.trivyignore|examples/|scripts/)'
 writes='(>|>>|\btee\b|\bsed\b[^|]*-i|\bperl\b[^|]*-[a-z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bchmod\b|git[[:space:]]+(checkout|restore)[[:space:]])'
 if grep -Eq "$writes" <<<"$cmd" && grep -Eq "$protected" <<<"$cmd"; then
   decide ask "This command may change a quality-gate file through the shell (docs/policy.md). Changing it needs human approval; never edit it to make a failing check pass."

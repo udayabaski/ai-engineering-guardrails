@@ -91,6 +91,7 @@ perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/\*\)/)/' .claude/hooks/prote
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS
 perl -pi -e 's/, plus `scripts\/` and `examples\/` \(seeded defects and candidate rules\)\././' docs/policy.md
 perl -0pi -e 's/## Adding a static-analysis rule\n.*?(?=## Merge policy)//s' docs/policy.md
+perl -0pi -e 's/\n# Present only in the framework repository.*?\n(?=\n# Policies\.)//s' guardrails.yaml
 
 # 3. Rename the Java package: move each old package directory aside, remove only the parents it
 #    leaves empty, then move it to the new path. Safe when the packages share a prefix
