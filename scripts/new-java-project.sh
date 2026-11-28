@@ -60,13 +60,20 @@ java_id='[a-z_][a-z0-9_]*'
 
 echo "Creating $artifact ($group:$artifact, package $package) in $dir"
 
-# 1. Copy the blueprint: tracked files only (no target/, no IDE files). Falls back to a plain copy
-#    when this repository is not a git checkout, e.g. a downloaded archive.
-mkdir -p "$dir"
-dir=$(cd "$dir" && pwd)
-if git -C "$blueprint" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  (cd "$blueprint" && git ls-files -z --cached --others --exclude-standard | xargs -0 tar -cf - --) | tar -xf - -C "$dir"
+# 1. Copy the blueprint from the last commit (git archive), so every project starts from a reviewed
+#    revision: no uncommitted edits, untracked files, target/ or IDE files. Falls back to a plain
+#    copy when this repository is not a git checkout, e.g. a downloaded archive.
+if git -C "$repo_root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  revision=$(git -C "$repo_root" rev-parse --short HEAD)
+  [[ -z "$(git -C "$repo_root" status --porcelain -- java-spring-boot)" ]] ||
+    echo "warning: java-spring-boot/ has uncommitted changes; they are NOT copied (using commit $revision)" >&2
+  mkdir -p "$dir"
+  dir=$(cd "$dir" && pwd)
+  git -C "$repo_root" archive --format=tar HEAD:java-spring-boot | tar -xf - -C "$dir"
+  echo "Blueprint: commit $revision"
 else
+  mkdir -p "$dir"
+  dir=$(cd "$dir" && pwd)
   cp -R "$blueprint/." "$dir/"
   rm -rf "$dir/target"
 fi
@@ -74,18 +81,28 @@ cd "$dir"
 
 # 2. Remove what only the framework repository needs: the seeded-defect experiment.
 rm -rf examples scripts docs/experiment.md
-perl -0pi -e 's/ \| \\\n\s*scripts\/detect_defects\.py \| examples\/defects\/\*\/case\.json\)/)/' .claude/hooks/protect-gates.sh
+perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/defects\/\*\)/)/' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS
-perl -pi -e 's/, `ArchitectureTest`, `scripts\/detect_defects\.py` and `examples\/defects\/\*\/case\.json`\./ and `ArchitectureTest`./' docs/policy.md
+perl -pi -e 's/, plus `scripts\/` and `examples\/defects\/`\././' docs/policy.md
 
-# 3. Rename the Java package: move the sources, then rewrite package names in Java files.
+# 3. Rename the Java package: move each old package directory aside, remove only the parents it
+#    leaves empty, then move it to the new path. Safe when the packages share a prefix
+#    (example.guardrails -> example.orders) or nest (example.guardrails -> example.guardrails.core).
 old_path=${old_package//.//}
 new_path=${package//.//}
-for root in src/main/java src/test/java; do
-  mkdir -p "$root/$new_path"
-  (cd "$root/$old_path" && tar -cf - .) | (cd "$root/$new_path" && tar -xf -)
-  rm -rf "${root:?}/${old_path%%/*}"
-done
+if [[ "$package" != "$old_package" ]]; then
+  staging=$(mktemp -d)
+  for root in src/main/java src/test/java; do
+    [[ -d "$root/$old_path" ]] || die "$root/$old_path not found in the blueprint"
+    mv "$root/$old_path" "$staging/package"
+    parent=$(dirname "$root/$old_path")
+    while [[ "$parent" != "$root" ]] && rmdir "$parent" 2>/dev/null; do parent=$(dirname "$parent"); done
+    [[ ! -e "$root/$new_path" ]] || die "$root/$new_path already exists in the blueprint"
+    mkdir -p "$(dirname "$root/$new_path")"
+    mv "$staging/package" "$root/$new_path"
+  done
+  rmdir "$staging"
+fi
 # Values reach perl through the environment, so characters such as @ and $ are never interpolated.
 find src -name '*.java' -print0 | OLD="$old_package" NEW="$package" xargs -0 perl -pi -e 's/\b\Q$ENV{OLD}\E\b/$ENV{NEW}/g'
 
@@ -133,6 +150,14 @@ patterns. Replace it with your own code; keep at least one controller and servic
 architecture rules and the coverage gate have code to check.
 EOF
 
+# Renamed packages change line lengths, so reformat: Spotless is part of the gate.
+if command -v java >/dev/null; then
+  echo "Formatting renamed sources (./mvnw spotless:apply) ..."
+  ./mvnw -B -q spotless:apply || die "spotless:apply failed; run it in $dir and check the output"
+else
+  echo "warning: java not found; run ./mvnw spotless:apply in $dir before the first build" >&2
+fi
+
 # 6. Git.
 if $init_git; then
   git init -q
@@ -161,8 +186,8 @@ EOF
 cat <<EOF
   Replace the sample PriceController/PriceService with your own code.
   Push to a new GitHub repository, then in its settings:
-    - protect main: require the Quality gates, Security scans and CodeQL checks
-      and "Require review from Code Owners"
+    - protect main with the rulesets in .github/rulesets/:
+      for f in .github/rulesets/*.json; do gh api -X POST repos/OWNER/REPO/rulesets --input "\$f"; done
     - enable secret scanning with push protection, and code scanning
   Start your AI assistant inside the project folder.
 EOF

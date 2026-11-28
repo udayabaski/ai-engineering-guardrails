@@ -13,6 +13,7 @@
 /.github/workflows/           @udayabaski
 /.github/dependabot.yml       @udayabaski
 /.github/CODEOWNERS           @udayabaski
+/.github/rulesets/            @udayabaski
 /.gitleaksignore              @udayabaski
 /.trivyignore                 @udayabaski
 
@@ -23,9 +24,19 @@
 /.claude/settings.json        @udayabaski
 /.claude/hooks/               @udayabaski
 
-# What "caught" means: the seeded-defect harness and recorded expectations
-/scripts/detect_defects.py    @udayabaski
-/examples/defects/**/case.json @udayabaski
+# Reviewer agents, skills and assistant instructions: weakening one changes what gets reviewed
+/docs/reviewers/              @udayabaski
+/.claude/agents/              @udayabaski
+/.claude/skills/              @udayabaski
+/.codex/                      @udayabaski
+/.agents/                     @udayabaski
+/.github/agents/              @udayabaski
+/.github/skills/              @udayabaski
+/.github/copilot-instructions.md @udayabaski
 
-# Architecture rules are a gate expressed as a test
-/src/test/java/example/guardrails/ArchitectureTest.java    @udayabaski
+# What "caught" means: the seeded-defect harness, cases and recorded expectations
+/scripts/                     @udayabaski
+/examples/defects/            @udayabaski
+
+# Tests are gates too (ArchitectureTest, guard tests, coverage); a weakened test is a weakened gate
+/src/test/                    @udayabaski

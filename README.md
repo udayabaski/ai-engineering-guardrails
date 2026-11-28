@@ -38,10 +38,10 @@ This is a reference blueprint. Each control below is in one of three states. **O
 |---|---|---|
 | Quality gate: Error Prone, NullAway, PMD, SpotBugs + FindSecBugs, ArchUnit, JUnit + JaCoCo, Spotless, Enforcer, CycloneDX SBOM | Operational | `./mvnw -B clean verify` fails on any finding; runs in CI on every PR |
 | Secret scanning (Gitleaks), vulnerable dependencies (Trivy), data-flow security (CodeQL) | Operational (CI only) | `security.yml` and `codeql.yml` on every PR, push to `main` and on a schedule |
-| Seeded-defect measurement: 22 cases, false positives, per-tool cost | Operational | `detect_defects.py --check` runs in CI and fails when results drift: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md) |
+| Seeded-defect measurement: 22 cases, false positives, per-tool cost | Operational | Deterministic gates catch 12 of 22, reviewer-required tests 7 more, 3 pass everything: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md). `detect_defects.py --check` runs in CI and fails when results drift or a tool fails to run |
 | Project generator | Operational | [`scripts/new-java-project.sh`](scripts/new-java-project.sh); generated projects pass the gate |
 | Gate-file protection: Claude Code hook + CODEOWNERS | Operational | Edits to gate files trigger a prompt; CODEOWNERS needs a branch rule to take effect |
-| Required checks and code-owner review on `main` | Repository setting | Enable branch protection or a ruleset in each repository; it is not part of the files you copy |
+| Required checks and code-owner review on `main` | Repository setting | Rulesets ship in `.github/rulesets/`; apply them once per repository with `gh api` (see [policy](java-spring-boot/docs/policy.md#protecting-the-gates)) |
 | Instructions, 8 reviewer agents, 6 skills for Claude Code, Codex and Copilot | Provided, not validated | Definitions ship for all three assistants; whether each one loads and follows them is not tested |
 | Edit hooks for Codex and Copilot | Planned | Only Claude Code has hooks |
 | AI reviewer effectiveness (recall, test yield, false positives, token cost) | Planned | Protocol defined in [measurement-protocol.md](shared-engineering-policies/measurement-protocol.md), not yet run |
@@ -82,7 +82,7 @@ Read-only: they can read and search code but cannot edit it. Each finding includ
 
 | Hook | When | What it does |
 |---|---|---|
-| `protect-gates.sh` | Before the AI edits a file | Edits to quality-gate files become a permission prompt with a reason |
+| `protect-gates.sh` | Before the AI edits a file | Edits to quality gates, reviewer agents, skills and instructions become a permission prompt with a reason |
 | `format-java.sh` | After the AI edits a Java file | Formats the file with Spotless immediately |
 
 ## Quality-gate plugins and tools
@@ -122,7 +122,7 @@ scripts/new-java-project.sh --group com.acme --artifact order-service \
 
 This creates `../order-service`, a standalone project with every guardrail in place, and runs its quality gate. The script:
 
-1. Copies the `java-spring-boot` blueprint (tracked files only).
+1. Copies the `java-spring-boot` blueprint from the last commit (`git archive`), so uncommitted or untracked files never leak into a new project.
 2. Removes what only this repository needs: the seeded-defect cases and their harness.
 3. Renames the Java package (`com.acme.orderservice` by default) and the Maven `groupId` and `artifactId`.
 4. Sets `spring.application.name` and the code owners in `.github/CODEOWNERS`.
@@ -142,7 +142,8 @@ This creates `../order-service`, a standalone project with every guardrail in pl
 ### Then
 1. **Replace the sample endpoint** (`api/PriceController`, `service/PriceService`) with your own code. Keep at least one controller and one service, so the architecture rules and the coverage gate have code to check.
 2. **Push to a new GitHub repository, and in its settings:**
-   - Protect `main`: require the `Quality gates`, `Security scans` and `CodeQL` checks, and "Require review from Code Owners".
+   - Protect `main` with the rulesets the project ships in `.github/rulesets/` (required checks, pull requests, code-owner review):
+     `for f in .github/rulesets/*.json; do gh api -X POST repos/OWNER/REPO/rulesets --input "$f"; done`
    - Turn on secret scanning with push protection, and code scanning.
 3. **Start your assistant inside the project folder** so it loads the instructions, agents, skills and hooks. Then ask it to use the skills, for example "use implement-feature to add an endpoint that cancels an order".
 

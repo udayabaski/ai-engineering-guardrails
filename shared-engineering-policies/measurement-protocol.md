@@ -61,6 +61,13 @@ a gate change and needs human approval.
 For each case, give the reviewer named in `case.json` only the diff (defect variant, then fix
 variant) and the repository. Repeat at least 5 times per variant with a fixed model, version and prompt.
 
+**Blind the reviewer.** Run it in a copy of the repository that contains the case's code only, with no
+`examples/defects/`, `case.json`, `fix/` variant, case test, `RESULTS.md` or `results.json`. Otherwise
+the reviewer can read the answer instead of finding the defect. What is being measured is the whole
+chain: an unknown defect, a reviewer that finds it, a test it asks for, and that test failing on the
+defect and passing on the fix. The seeded-defect harness above only shows the last step, with a
+prewritten test.
+
 | Metric | Definition |
 |---|---|
 | Recall | Fraction of runs in which the reviewer identifies the seeded defect *and* names evidence equivalent to `evidence` |

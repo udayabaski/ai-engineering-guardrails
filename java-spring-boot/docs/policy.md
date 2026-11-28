@@ -50,11 +50,22 @@ Agents must not change the definition of success to achieve success. Gate config
 
 | Level | Mechanism | What it does | Limitation |
 |---|---|---|---|
-| Agent session | `.claude/hooks/protect-gates.sh` (PreToolUse) | Edits to gate files become a permission prompt with a reason | Guardrail only: shell commands can still write files; other clients need their own equivalent |
+| Agent session | `.claude/hooks/protect-gates.sh` (PreToolUse) | Edits to gate, reviewer, skill and instruction files become a permission prompt with a reason | Guardrail only: shell commands can still write files; other clients need their own equivalent |
 | Repository | `.github/CODEOWNERS` | Changes to gate files need code-owner review | Effective only with the branch-protection setting below |
-| Branch | Branch protection on `main` | Required checks and "Require review from Code Owners"; no direct pushes, no force pushes | A sole maintainer cannot approve their own PR; use a second reviewer or a documented admin bypass |
+| Branch | Rulesets on `main` (`.github/rulesets/`) | Required checks, pull requests, code-owner review with stale approvals dismissed; no direct pushes, force pushes or deletion | A repository setting: apply it once per repository (below) |
 
-Protected paths: `pom.xml`, `.mvn/`, `mvnw*`, `config/`, `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `.trivyignore`, `AGENTS.md`, `CLAUDE.md`, `docs/policy.md`, `.claude/settings.json`, `.claude/hooks/`, `ArchitectureTest`, `scripts/detect_defects.py` and `examples/defects/*/case.json`. Keep the hook and CODEOWNERS lists in sync.
+Apply the two rulesets in `.github/rulesets/` once per repository (GitHub CLI, admin rights):
+
+```sh
+for f in .github/rulesets/*.json; do gh api -X POST "repos/OWNER/REPO/rulesets" --input "$f"; done
+```
+
+- `main-required-checks.json`: every change goes through a pull request; the CI checks must pass on an up-to-date branch; no force push or deletion. Nobody can bypass it, admins included.
+- `main-code-owner-review.json`: one code-owner approval, dismissed when new commits are pushed. Repository admins may bypass it, through a pull request only, because a sole maintainer cannot approve their own pull request. Remove the bypass once a second code owner exists.
+
+The required check names must match the CI job names; a renamed job leaves the ruleset waiting for a check that never reports.
+
+Protected paths (hook prompt and CODEOWNERS): `pom.xml`, `.mvn/`, `mvnw*`, `config/`, `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `.trivyignore`, `AGENTS.md`, `CLAUDE.md`, `docs/policy.md`, `.claude/settings.json`, `.claude/hooks/`, `ArchitectureTest` and the reviewer, skill and instruction definitions (`docs/reviewers/`, `.claude/agents/`, `.claude/skills/`, `.codex/`, `.agents/`, `.github/agents/`, `.github/skills/`, `.github/copilot-instructions.md`), plus `scripts/` and `examples/defects/`. CODEOWNERS also covers all of `src/test/`: a weakened test is a weakened gate, but ordinary test edits should not interrupt the agent with a prompt. Keep the hook and CODEOWNERS lists in sync.
 
 ## Feedback loop
 | Gate | When | Checks |
