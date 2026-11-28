@@ -51,7 +51,9 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | End-to-end A/B/C/D experiment | Planned | Protocol defined, not yet run |
 | Reference order service: Spring Security (ownership, tenants), transactions, idempotency, PostgreSQL + Flyway, Kafka outbox and idempotent consumer, Redis cache, bounded async, timeouts, observability | Operational | [`reference/order-service`](java-spring-boot/reference/order-service/): a guard test or static rule for each Spring Boot rule, proven by 20 seeded cases; integration tests on real containers (Testcontainers) |
 | Static-analysis exclusion registry: every exclusion and suppression approved by a human, with scope, justification and regression tests | Operational | [`static-analysis-exclusions.md`](java-spring-boot/docs/static-analysis-exclusions.md); `SuppressionRegistryTest` fails on an unregistered suppression |
-| JMH benchmarks, mutation testing (PIT) | Planned | Add when the project has a hot path or a coverage plateau |
+| Performance validation, levels 1–3: static rules, JMH microbenchmarks (time, bytes/op, GC), JFR and async-profiler procedures | Operational | [`benchmarks/`](java-spring-boot/benchmarks/) with 7 scenarios and measured [results](java-spring-boot/benchmarks/results/RESULTS.md); [performance framework](java-spring-boot/docs/performance.md) |
+| Performance validation, level 4: load tests (Gatling or k6) against the order service: N+1 vs batch fetching, payload size, pool sizing | Planned | Scenarios defined in [docs/performance.md](java-spring-boot/docs/performance.md) |
+| Mutation testing (PIT) | Planned | Add when the coverage floor stops telling you whether tests can fail |
 | Adoption profiles (Essential / Standard / Enterprise installer) | Planned | Today: generate a new project, or copy pieces by hand |
 | Python / FastAPI, TypeScript / Node.js, Go | Planned | Folders and a candidate tool mapping only |
 
@@ -126,7 +128,7 @@ scripts/new-java-project.sh --group com.acme --artifact order-service \
 This creates `../order-service`, a standalone project with every guardrail in place, and runs its quality gate. The script:
 
 1. Copies the `java-spring-boot` blueprint from the last commit (`git archive`), so uncommitted or untracked files never leak into a new project.
-2. Removes what only this framework repository needs: `examples/` (the seeded-defect cases and candidate-rule evaluation), `scripts/` (the harness that runs them) and `reference/` (the reference order service). Your project keeps every gate, test, agent, skill, hook and CI workflow, and does not run the seeded-defect experiment.
+2. Removes what only this framework repository needs: `examples/` (the seeded-defect cases and candidate-rule evaluation), `scripts/` (the harness that runs them), `reference/` (the reference order service) and `benchmarks/` (the JMH benchmarks; copy the module to add your own). Your project keeps every gate, test, agent, skill, hook and CI workflow, and does not run the seeded-defect experiment.
 3. Renames the Java package (`com.acme.orderservice` by default) and the Maven `groupId` and `artifactId`.
 4. Sets `spring.application.name` and the code owners in `.github/CODEOWNERS`.
 5. Writes a project `README.md`, and keeps the full guardrail reference as `docs/guardrails.md`.
@@ -156,7 +158,7 @@ This creates `../order-service`, a standalone project with every guardrail in pl
 ```sh
 cp -R ai-engineering-guardrails/java-spring-boot order-service
 cd order-service
-rm -rf examples scripts reference docs/experiment.md
+rm -rf examples scripts reference benchmarks docs/experiment.md
 git init
 ```
 - `pom.xml`: change `groupId`, `artifactId` and `version`.
@@ -174,6 +176,7 @@ ai-engineering-guardrails/
 ├── scripts/new-java-project.sh    creates a new project from the Java blueprint
 ├── shared-engineering-policies/   layer model, defect taxonomy, measurement protocol (all stacks)
 ├── java-spring-boot/              the Java template: app, gates, agents, skills, hooks, CI
+│   ├── benchmarks/                JMH microbenchmarks and measured results
 │   └── reference/order-service/   advanced reference service (security, data, messaging, cache)
 ├── python-fastapi/                planned
 ├── typescript-nodejs/             planned

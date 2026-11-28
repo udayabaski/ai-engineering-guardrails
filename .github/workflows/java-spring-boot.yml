@@ -117,3 +117,25 @@ jobs:
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
       - run: python3 -I scripts/detect_defects.py --project reference/order-service --jobs 1 --check --gitleaks "$RUNNER_TEMP/gitleaks"
+
+  benchmarks:
+    name: Benchmarks build and smoke run
+    # Builds the JMH module and runs every benchmark once, briefly, so none of them silently breaks.
+    # Timings from shared runners are noise: published numbers come from docs/performance.md runs.
+    # Not a required check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: java-spring-boot/benchmarks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: ../mvnw -B verify
+      - run: java -jar target/benchmarks.jar -f 1 -wi 0 -i 1 -r 200ms -foe true
