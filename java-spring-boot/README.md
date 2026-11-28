@@ -1,7 +1,7 @@
 # Spring Boot AI Guardrails (starter)
 Part of [ai-engineering-guardrails](../README.md): the reference stack, measured against the [shared layer model](../shared-engineering-policies/layer-model.md).
 
-A Java 25 / Spring Boot 4.0 / Maven reference for evidence-based AI-assisted engineering. It applies the same checks to human and AI code. This is a starter, not a production-ready certification.
+A Java 25 / Spring Boot 4.2 / Maven reference (Java 21 also tested; see [docs/adoption.md](docs/adoption.md)) for evidence-based AI-assisted engineering. It applies the same checks to human and AI code. This is a starter, not a production-ready certification.
 
 ## Quick start
 Install JDK 25. Maven is not required: `./mvnw` (or `mvnw.cmd` on Windows) downloads the pinned, checksum-verified Maven 3.9.16 on first use. (To target Java 21 instead, change `java.version` in `pom.xml` and `java-version` in the three workflows.) From this directory:
@@ -18,7 +18,7 @@ The first command formats files. The second runs Maven Enforcer, Error Prone and
 Adapters are example definitions and must be tested with your installed client; tool names, discovery and orchestration vary. Read-only reviewer intent is not a security boundary; configure runtime permissions. All three skill copies contain the same instructions. Update them together.
 
 ## Adopt in an existing project
-Merge POM plugins, `.mvn/jvm.config` (needed by Error Prone), PMD rules and the SpotBugs filter into your existing build (do not replace its parent or dependency management). Add `@NullMarked` package by package so NullAway can be adopted incrementally. Copy the contract, policy and relevant adapter files; adapt package-specific ArchUnit tests. Start with a baseline, triage findings and require CI checks on protected branches. Workflows pin actions to full commit SHAs and verify tool downloads by checksum; Dependabot proposes updates. Choose a license before a public release.
+Use baseline mode: `tools/baseline/create.sh` records today's SpotBugs and PMD findings and coverage as tracked debt, so the gate fails only on new findings; `--prune` removes fixed debt and `BaselineDebtTest` keeps it from growing. Profiles (essential, standard, enterprise), the tested Java and Spring Boot versions, and the manual steps are in [docs/adoption.md](docs/adoption.md). Workflows pin actions to full commit SHAs and verify tool downloads by checksum; Dependabot proposes updates. Choose a license before a public release.
 
 ## Architecture
 > Use AI for engineering judgment. Use deterministic tools for enforcement. Use tests and measurements for evidence.

@@ -36,6 +36,7 @@ jobs:
       - name: Scan git history
         run: ./gitleaks git --redact --verbose --exit-code 1 .
 
+  # guardrails:standard:begin
   dependencies:
     name: Vulnerable dependencies (Trivy on SBOM)
     permissions:
@@ -83,3 +84,4 @@ jobs:
         run: >
           ./trivy sbom --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml
           target/classes/META-INF/sbom/application.cdx.json
+  # guardrails:standard:end

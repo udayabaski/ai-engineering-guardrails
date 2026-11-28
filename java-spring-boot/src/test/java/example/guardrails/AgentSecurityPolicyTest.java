@@ -92,6 +92,9 @@ class AgentSecurityPolicyTest {
         .contains("sandbox_mode = \"workspace-write\"")
         .contains("network_access = false")
         .doesNotContain("danger-full-access");
+    if (!Files.isDirectory(Path.of(".codex/agents"))) {
+      return; // Essential profile: no reviewer agents
+    }
     try (var agents = Files.list(Path.of(".codex/agents"))) {
       for (Path agent : agents.toList()) {
         assertThat(Files.readString(agent))

@@ -28,6 +28,10 @@
     <!-- Coverage gate. Raise as the baseline improves; never lower it to make a build pass. -->
     <coverage.line.minimum>0.80</coverage.line.minimum>
     <coverage.branch.minimum>0.70</coverage.branch.minimum>
+    <!-- Enterprise: mutation testing (./mvnw -B verify -Pmutation). Raise as tests improve; never lower it. -->
+    <pitest.version>1.30.2</pitest.version>
+    <pitest-junit5.version>1.2.3</pitest-junit5.version>
+    <mutation.minimum>70</mutation.minimum>
   </properties>
 
   <dependencies>
@@ -59,12 +63,14 @@
       <artifactId>jackson-dataformat-yaml</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- guardrails:standard:begin -->
     <dependency>
       <groupId>com.tngtech.archunit</groupId>
       <artifactId>archunit-junit5</artifactId>
       <version>${archunit.version}</version>
       <scope>test</scope>
     </dependency>
+    <!-- guardrails:standard:end -->
   </dependencies>
 
   <build>
@@ -106,6 +112,7 @@
         </executions>
       </plugin>
 
+      <!-- guardrails:standard:begin -->
       <!-- Compile-time bug detection (Error Prone) and null safety (NullAway + JSpecify).
            Four WARNING-level checks are raised to ERROR because the candidate evaluation
            (examples/rule-candidates/CANDIDATES.md) shows each catches a seeded defect no other gate
@@ -135,6 +142,7 @@
           </annotationProcessorPaths>
         </configuration>
       </plugin>
+      <!-- guardrails:standard:end -->
 
       <!-- JDK 21+ warns on (and a future JDK will block) dynamic agent loading; attach Mockito's agent explicitly. -->
       <plugin>
@@ -248,4 +256,71 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- Baseline mode for existing projects (docs/adoption.md, tools/baseline/create.sh). Active when
+         config/baseline/ exists: SpotBugs and PMD ignore the findings recorded there and fail on new
+         ones; BaselineDebtTest keeps the recorded debt from growing. -->
+    <profile>
+      <id>baseline</id>
+      <activation>
+        <file><exists>${basedir}/config/baseline/spotbugs-baseline.xml</exists></file>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-maven-plugin</artifactId>
+            <configuration>
+              <excludeBugsFile>${project.basedir}/config/baseline/spotbugs-baseline.xml</excludeBugsFile>
+            </configuration>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-pmd-plugin</artifactId>
+            <configuration>
+              <excludeFromFailureFile>${project.basedir}/config/baseline/pmd-baseline.properties</excludeFromFailureFile>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <!-- guardrails:enterprise:begin -->
+    <!-- Mutation testing (PIT): changes the code in small ways and requires a test to fail for each
+         change. Coverage shows that code ran; mutation testing shows that tests can fail. Opt-in
+         because it is slower: ./mvnw -B verify -Pmutation -->
+    <profile>
+      <id>mutation</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.pitest</groupId>
+            <artifactId>pitest-maven</artifactId>
+            <version>${pitest.version}</version>
+            <dependencies>
+              <dependency>
+                <groupId>org.pitest</groupId>
+                <artifactId>pitest-junit5-plugin</artifactId>
+                <version>${pitest-junit5.version}</version>
+              </dependency>
+            </dependencies>
+            <configuration>
+              <targetClasses><param>example.guardrails.*</param></targetClasses>
+              <targetTests><param>example.guardrails.*</param></targetTests>
+              <mutationThreshold>${mutation.minimum}</mutationThreshold>
+              <timestampedReports>false</timestampedReports>
+              <outputFormats><param>HTML</param><param>XML</param></outputFormats>
+            </configuration>
+            <executions>
+              <execution>
+                <phase>verify</phase>
+                <goals><goal>mutationCoverage</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <!-- guardrails:enterprise:end -->
+  </profiles>
 </project>

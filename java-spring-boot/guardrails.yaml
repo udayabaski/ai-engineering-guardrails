@@ -24,6 +24,8 @@ quality:
   coverage:
     line: 80
     branch: 70
+  # Enterprise profile: PIT mutation score (./mvnw verify -Pmutation)
+  mutation: 70
   spotbugs:
     threshold: Low
     effort: Max

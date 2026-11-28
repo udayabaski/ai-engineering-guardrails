@@ -163,6 +163,13 @@ class GuardrailsRegistryTest {
             "<threshold>" + REGISTRY.at("/quality/spotbugs/threshold").asString() + "</threshold>");
     soft.assertThat(pom)
         .contains("<effort>" + REGISTRY.at("/quality/spotbugs/effort").asString() + "</effort>");
+    if (pom.contains("<mutation.minimum>")) {
+      soft.assertThat(pom)
+          .contains(
+              "<mutation.minimum>"
+                  + REGISTRY.at("/quality/mutation").asInt()
+                  + "</mutation.minimum>");
+    }
     soft.assertAll();
   }
 
