@@ -33,8 +33,19 @@ agree.
 | `ARCH-DI` | Dependency obtained in a way the architecture forbids | static | Architecture rules as tests | Architecture rule |
 | `ARCH-LAYERING` | Dependency points the wrong way across layers | static | Architecture rules as tests | Architecture rule |
 | `OPS-EXPOSURE` | Operational endpoints or diagnostics exposed publicly | test | Configuration, not code | Exposure guard test |
+| `PERF-REPEATED-WORK` | Work repeated per call or iteration that could be done once (string building in a loop, regex compiled per call) | static or reviewer | Some forms are known patterns; others are ordinary API calls | Benchmark, or allocation profile |
+| `PERF-EAGER-LOG` | Log message built even when the level is disabled | static | Concatenation inside a log call is a known pattern | Parameterized or lazy logging; benchmark at production log level |
+| `COR-EQUALITY-SEMANTICS` | Equality that compares the wrong thing (scale-sensitive decimals, `equals` without `hashCode`) | static | Known API contracts | Test with equal values of different representation; hash-based collection test |
+| `COR-COLLECTION-MUTATION` | Collection modified while it is iterated | static | Known loop pattern | Test with adjacent matching elements |
+| `COR-SWITCH-COVERAGE` | A branch over a closed set silently ignores a value (a new enum constant falls through) | static | Exhaustiveness is checkable for closed types | Exhaustive switch expression; test for every value |
+| `REL-RESOURCE-LEAK` | File, stream, socket or connection not closed on every path | static | Obligation analysis for known resource types | try-with-resources; leak test under load |
+| `REL-LOST-CAUSE` | Exception rethrown without its cause | static | Known rethrow pattern | Test asserting the cause is preserved |
+| `REL-INTERRUPT` | Thread interruption swallowed instead of restored or propagated | test | Catching `InterruptedException` is legal; what matters is the flag afterwards | Test that the interrupt flag survives the call |
+| `REL-UNSAFE-PUBLICATION` | Shared object published without a happens-before edge (double-checked locking on a non-volatile field) | static or reviewer | Known idiom; other forms need memory-model reasoning | Holder idiom or `volatile`; jcstress |
+| `MAINT-COMPLEXITY` | Method too complex or deeply nested to review and test confidently | static | Complexity metrics, once a threshold is chosen | Complexity threshold; refactoring with characterization tests |
+| `MAINT-NAMING` | Names that break the language's conventions | static | Naming rules are syntactic | Naming rule |
 
 ## Adding a class
 Add a row before you add the first case that needs it. Use a prefix from `SEC`, `PERF`, `COR`,
-`REL`, `ARCH`, `OPS` or `SUPPLY`. Keep the class stack-neutral: if it only makes sense in one
+`REL`, `ARCH`, `MAINT`, `OPS` or `SUPPLY`. Keep the class stack-neutral: if it only makes sense in one
 language, it is a case of an existing class, not a new class.

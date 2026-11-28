@@ -10,7 +10,10 @@
     "spotbugs:ES_COMPARING_PARAMETER_STRING_WITH_EQ",
     "spotbugs:ES_COMPARING_STRINGS_WITH_EQ",
     "compile:StringEquality",
-    "compile:ReferenceEquality"
+    "compile:ReferenceEquality",
+    "candidate:errorprone:ReferenceEquality",
+    "candidate:pmd:CompareObjectsWithEquals",
+    "candidate:pmd:UseEqualsToCompareStrings"
   ],
   "expect": [
     "case-test:PaymentStatusTest.recognizesParsedStatus",

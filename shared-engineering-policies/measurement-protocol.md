@@ -29,7 +29,7 @@ earlier one would have stopped the build.
 
 | Field | Meaning |
 |---|---|
-| `title`, `category`, `description` | Human-readable; `category` is security, performance, correctness, reliability, architecture or operations |
+| `title`, `category`, `description` | Human-readable; `category` is security, performance, correctness, reliability, architecture, maintainability or operations |
 | `taxonomy` | Id from [defect-taxonomy.md](defect-taxonomy.md); validated by the harness |
 | `intended_owner` | `static`, `test` or `reviewer`: the hypothesis before measuring |
 | `reviewer`, `evidence` | Which specialist should catch it, and the test/measurement that closes it |
@@ -49,6 +49,14 @@ a gate change and needs human approval.
 | Off-target | Defect variants with findings unrelated to the defect | Signal-to-noise |
 | False positives | Fix variants the layer still reports | Each blocks a correct change or needs a documented exclusion |
 | Cost | Median wall-clock seconds on the clean repository, measured sequentially | Developer-loop and CI cost |
+
+### Candidate rules
+A stack may evaluate rules that are not in its gate. The harness enables them only inside its
+throwaway copies, reports them separately from the gate layers, and measures each one three ways:
+on-target hits on defect variants, hits on fix variants (false positives), and hits on the clean
+sample application (noise). A rule is promoted only if it catches a defect that no current gate
+catches and has neither false positives nor noise. A clean rule that only duplicates an existing
+gate stays out, so each concern keeps exactly one gating owner. Promoting a rule is a gate change.
 
 ### Writing good cases
 - Write the defect the way an assistant plausibly writes it, not the way a tool's documentation shows it.

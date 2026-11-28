@@ -1,0 +1,17 @@
+{
+  "title": "Exception rethrown without its cause",
+  "category": "reliability",
+  "taxonomy": "REL-LOST-CAUSE",
+  "description": "Wraps a parse failure but keeps only its message; the stack trace that explains it is lost.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "test asserting the cause (TimestampsTest)",
+  "on_target": [
+    "pmd:PreserveStackTrace"
+  ],
+  "expect": [
+    "case-test:TimestampsTest.keepsCause",
+    "pmd:PreserveStackTrace"
+  ],
+  "fix_expect": []
+}

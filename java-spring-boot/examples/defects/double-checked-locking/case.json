@@ -1,0 +1,19 @@
+{
+  "title": "Double-checked locking on a non-volatile field",
+  "category": "reliability",
+  "taxonomy": "REL-UNSAFE-PUBLICATION",
+  "description": "Lazily builds a mutable map and publishes it without `volatile`; another thread can see it partially filled.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "holder idiom; jcstress",
+  "on_target": [
+    "spotbugs:DC_DOUBLECHECK",
+    "spotbugs:DC_PARTIALLY_CONSTRUCTED",
+    "candidate:pmd:DoubleCheckedLocking",
+    "candidate:errorprone:DoubleCheckedLocking"
+  ],
+  "expect": [
+    "spotbugs:DC_DOUBLECHECK"
+  ],
+  "fix_expect": []
+}

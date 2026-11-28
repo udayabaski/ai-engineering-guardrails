@@ -7,7 +7,9 @@
   "reviewer": "spring-reviewer",
   "evidence": "boundary test (LineItemsOverflowTest)",
   "on_target": [
-    "spotbugs:ICAST_INTEGER_MULTIPLY_CAST_TO_LONG"
+    "spotbugs:ICAST_INTEGER_MULTIPLY_CAST_TO_LONG",
+    "candidate:errorprone:IntLongMath",
+    "candidate:errorprone:NarrowCalculation"
   ],
   "expect": [
     "case-test:LineItemsOverflowTest.largeSubtotalDoesNotOverflow",

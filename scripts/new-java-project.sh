@@ -81,9 +81,10 @@ cd "$dir"
 
 # 2. Remove what only the framework repository needs: the seeded-defect experiment.
 rm -rf examples scripts docs/experiment.md
-perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/defects\/\*\)/)/' .claude/hooks/protect-gates.sh
+perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/\*\)/)/' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS
-perl -pi -e 's/, plus `scripts\/` and `examples\/defects\/`\././' docs/policy.md
+perl -pi -e 's/, plus `scripts\/` and `examples\/` \(seeded defects and candidate rules\)\././' docs/policy.md
+perl -0pi -e 's/## Adding a static-analysis rule\n.*?(?=## Merge policy)//s' docs/policy.md
 
 # 3. Rename the Java package: move each old package directory aside, remove only the parents it
 #    leaves empty, then move it to the new path. Safe when the packages share a prefix

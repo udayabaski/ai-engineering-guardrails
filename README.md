@@ -38,10 +38,11 @@ This is a reference blueprint. Each control below is in one of three states. **O
 |---|---|---|
 | Quality gate: Error Prone, NullAway, PMD, SpotBugs + FindSecBugs, ArchUnit, JUnit + JaCoCo, Spotless, Enforcer, CycloneDX SBOM | Operational | `./mvnw -B clean verify` fails on any finding; runs in CI on every PR |
 | Secret scanning (Gitleaks), vulnerable dependencies (Trivy), data-flow security (CodeQL) | Operational (CI only) | `security.yml` and `codeql.yml` on every PR, push to `main` and on a schedule |
-| Seeded-defect measurement: 22 cases, false positives, per-tool cost | Operational | Deterministic gates catch 12 of 22, reviewer-required tests 7 more, 3 pass everything: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md). `detect_defects.py --check` runs in CI and fails when results drift or a tool fails to run |
+| Seeded-defect measurement: 36 cases, false positives, per-tool cost | Operational | Deterministic gates catch 24 of 36, reviewer-required tests 8 more, 4 pass everything: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md). `detect_defects.py --check` runs in CI and fails when results drift or a tool fails to run |
 | Project generator | Operational | [`scripts/new-java-project.sh`](scripts/new-java-project.sh); generated projects pass the gate |
 | Gate-file protection: Claude Code hook + CODEOWNERS | Operational | Edits to gate files trigger a prompt; CODEOWNERS needs a branch rule to take effect |
 | Required checks and code-owner review on `main` | Repository setting | Rulesets ship in `.github/rulesets/`; apply them once per repository with `gh api` (see [policy](java-spring-boot/docs/policy.md#protecting-the-gates)) |
+| Candidate-rule evaluation: a rule enters the gate only if it catches a seeded defect with no false positives | Operational | [CANDIDATES.md](java-spring-boot/examples/rule-candidates/CANDIDATES.md): of PMD quickstart (~200 rules), 20 targeted rules and every Error Prone warning, 10 were promoted |
 | Instructions, 8 reviewer agents, 6 skills for Claude Code, Codex and Copilot | Provided, not validated | Definitions ship for all three assistants; whether each one loads and follows them is not tested |
 | Edit hooks for Codex and Copilot | Planned | Only Claude Code has hooks |
 | AI reviewer effectiveness (recall, test yield, false positives, token cost) | Planned | Protocol defined in [measurement-protocol.md](shared-engineering-policies/measurement-protocol.md), not yet run |
@@ -89,9 +90,9 @@ Read-only: they can read and search code but cannot edit it. Each finding includ
 
 | Tool | Catches |
 |---|---|
-| Error Prone + NullAway | Compile-time bug patterns and null-safety errors |
+| Error Prone + NullAway | Compile-time bug patterns and null-safety errors, plus four checks raised to errors by measurement: `BigDecimal.equals`, missing enum cases, modifying a collection while iterating, unclosed `Files.lines` streams |
 | SpotBugs + FindSecBugs | Bytecode-level bugs and security patterns (SQL injection, weak random) |
-| PMD | Source-level smells (empty catch, unnecessary boxing) |
+| PMD | 9 measured rules: empty catch, unnecessary boxing, complexity, lost exception causes, eager logging, naming |
 | ArchUnit | Architecture rules: layers, constructor injection, no `System.out` |
 | JUnit 5 + JaCoCo | Behavior tests and a coverage floor (80% line, 70% branch) |
 | Spotless (Google Java Format) | Formatting |

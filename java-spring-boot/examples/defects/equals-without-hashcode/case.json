@@ -1,0 +1,18 @@
+{
+  "title": "equals without hashCode",
+  "category": "correctness",
+  "taxonomy": "COR-EQUALITY-SEMANTICS",
+  "description": "Overrides `equals` but not `hashCode`, so equal SKUs are different keys in a HashSet. The fix is a record.",
+  "intended_owner": "static",
+  "reviewer": "test-reviewer",
+  "evidence": "hash-based collection test (SkuTest)",
+  "on_target": [
+    "compile:EqualsHashCode",
+    "spotbugs:HE_EQUALS_USE_HASHCODE",
+    "candidate:pmd:OverrideBothEqualsAndHashcode"
+  ],
+  "expect": [
+    "compile:EqualsHashCode"
+  ],
+  "fix_expect": []
+}

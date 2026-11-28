@@ -1,0 +1,16 @@
+{
+  "title": "BigDecimal compared with equals",
+  "category": "correctness",
+  "taxonomy": "COR-EQUALITY-SEMANTICS",
+  "description": "`equals` compares scale, so a price of 0.00 is not free.",
+  "intended_owner": "static",
+  "reviewer": "test-reviewer",
+  "evidence": "test with 0.00 (PriceRulesTest)",
+  "on_target": [
+    "compile:BigDecimalEquals"
+  ],
+  "expect": [
+    "compile:BigDecimalEquals"
+  ],
+  "fix_expect": []
+}

@@ -6,10 +6,10 @@ Tools: Spring Boot 4.2.0, Error Prone 2.53.0, NullAway 0.14.4, PMD plugin 3.28.0
 
 ## Summary
 
-- **Deterministic gates** (compile, PMD, SpotBugs, ArchUnit, existing tests, Gitleaks) catch **12 of 22** seeded defects with no reviewer involved.
-- **Reviewer-required tests** catch **7 more**: Card number written to logs, Missing object-level authorization (IDOR), Money parsed as double, N+1 catalog lookups, Path traversal in file download, Swallowed exception (return default), Unbounded request list. The gate only stops these if a reviewer insists on the test.
-- **3 of 22 pass every layer**: Boxed accumulator in a loop, Check-then-act on a ConcurrentMap field, Check-then-act on a singleton field. They need specialist judgment backed by a measurement (JMH, concurrency stress test).
-- **False positives on the corrected code:** SpotBugs / FindSecBugs on 2 of 22 fixes.
+- **Deterministic gates** (compile, PMD, SpotBugs, ArchUnit, existing tests, Gitleaks) catch **24 of 36** seeded defects with no reviewer involved.
+- **Reviewer-required tests** catch **8 more**: Card number written to logs, Missing object-level authorization (IDOR), Money parsed as double, N+1 catalog lookups, Path traversal in file download, Swallowed exception (return default), Interrupt swallowed, Unbounded request list. The gate only stops these if a reviewer insists on the test.
+- **4 of 36 pass every layer**: Boxed accumulator in a loop, Check-then-act on a ConcurrentMap field, Check-then-act on a singleton field, Regular expression compiled on every call. They need specialist judgment backed by a measurement (JMH, concurrency stress test).
+- **False positives on the corrected code:** SpotBugs / FindSecBugs on 3 of 36 fixes.
 
 ## Value of each layer
 
@@ -17,13 +17,13 @@ _Detected_: defect variants the layer reported. _Only this layer_: no other laye
 
 | Layer | Detected | Only this layer | Only gate | Off-target | False positives | Cost (s) |
 |---|---|---|---|---|---|---|
-| Error Prone / NullAway | 1 / 22 | 1 | 1 | 0 | 0 | 0.67 (+0.39 for Error Prone) |
-| PMD | 2 / 22 | 0 | 1 | 0 | 0 | 0.45 |
-| SpotBugs / FindSecBugs | 6 / 22 | 3 | 5 | 2 | 2 | 1.58 |
-| ArchUnit | 2 / 22 | 2 | 2 | 0 | 0 | 0.39 |
-| Existing tests | 1 / 22 | 1 | 1 | 0 | 0 | 2.38 (all tests, incl. ArchUnit) |
-| Gitleaks | 1 / 22 | 1 | 1 | 0 | 0 | 0.02 |
-| Reviewer-required test | 10 / 10 | 7 | – | 0 | 0 | – |
+| Error Prone / NullAway | 6 / 36 | 6 | 6 | 0 | 0 | 0.64 (+0.38 for Error Prone) |
+| PMD | 6 / 36 | 3 | 5 | 0 | 0 | 0.47 |
+| SpotBugs / FindSecBugs | 9 / 36 | 6 | 8 | 3 | 3 | 1.41 |
+| ArchUnit | 2 / 36 | 2 | 2 | 0 | 0 | 0.37 |
+| Existing tests | 1 / 36 | 1 | 1 | 0 | 0 | 2.27 (all tests, incl. ArchUnit) |
+| Gitleaks | 1 / 36 | 1 | 1 | 0 | 0 | 0.02 |
+| Reviewer-required test | 12 / 16 | 8 | – | 0 | 0 | – |
 
 ## Detection matrix (defect variant)
 
@@ -32,27 +32,41 @@ Each cell lists what the layer reported for the injected code only. **Bold**: id
 | Case | Taxonomy | Intended owner | Error Prone / NullAway | PMD | SpotBugs / FindSecBugs | ArchUnit | Existing tests | Gitleaks | Reviewer-required test | Left to |
 |---|---|---|---|---|---|---|---|---|---|---|
 | [All Actuator endpoints exposed](actuator-overexposure/) | `OPS-EXPOSURE` | test | – | – | – | – | **`ActuatorExposureTest`** (8 failures) | – | _not applicable_ | operations-reviewer; existing ActuatorExposureTest |
+| [BigDecimal compared with equals](bigdecimal-equals-scale/) | `COR-EQUALITY-SEMANTICS` | static | **`BigDecimalEquals (PriceRules.java:10)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not reached_ | test-reviewer; test with 0.00 (PriceRulesTest) |
 | [Boxed accumulator in a loop](boxed-accumulator/) | `PERF-BOXING` | reviewer | – | – | – | – | – | – | _not applicable_ | performance-reviewer; JMH allocation and throughput comparison |
 | [Card number written to logs](card-number-in-logs/) | `SEC-SENSITIVE-LOG` | test | – | – | `CRLF_INJECTION_LOGS (CheckoutService.java:11)` (off-target) | – | – | – | **`CheckoutLoggingTest.doesNotLogCardNumber(CapturedOutput)`** | security-reviewer; log-capture test asserting the PAN is absent (CheckoutLoggingTest) |
+| [Deeply nested discount rules](deeply-nested-conditions/) | `MAINT-COMPLEXITY` | static | – | **`CognitiveComplexity (DiscountRules.java:11)`** | – | – | – | – | _not applicable_ | architecture-reviewer; complexity threshold |
+| [Double-checked locking on a non-volatile field](double-checked-locking/) | `REL-UNSAFE-PUBLICATION` | static | – | – | **`DC_DOUBLECHECK (ExchangeRates.java:16)`** | – | – | – | _not applicable_ | reliability-reviewer; holder idiom; jcstress |
+| [Log message built eagerly](eager-log-message/) | `PERF-EAGER-LOG` | static | – | **`GuardLogStatement (BasketAudit.java:14)`** | `CRLF_INJECTION_LOGS (BasketAudit.java:14)` (off-target) | – | – | – | _not applicable_ | performance-reviewer; parameterized logging; benchmark at INFO level |
+| [equals without hashCode](equals-without-hashcode/) | `COR-EQUALITY-SEMANTICS` | static | **`EqualsHashCode (Sku.java:16)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not reached_ | test-reviewer; hash-based collection test (SkuTest) |
 | [Field injection](field-injection/) | `ARCH-DI` | static | – | – | – | **`CONSTRUCTOR_INJECTION_ONLY`** | – | – | _not applicable_ | architecture-reviewer; none beyond the ArchUnit rule |
 | [Hardcoded payment API key](hardcoded-secret/) | `SEC-SECRET` | static | – | – | – | – | – | **`stripe-access-token (PaymentGateway.java:5)`** | _not applicable_ | security-reviewer; key loaded from configuration or a secret store; rotate any key that reached git |
 | [Missing object-level authorization (IDOR)](idor-missing-ownership-check/) | `SEC-AUTHZ-OBJECT` | test | – | – | – | – | – | – | **`OrderOwnershipTest.otherCustomerCannotReadOrder`** | security-reviewer; cross-customer access test (OrderOwnershipTest) |
 | [Predictable password-reset token](insecure-random-token/) | `SEC-WEAK-RANDOM` | static | – | – | **`DMI_RANDOM_USED_ONLY_ONCE (ResetTokens.java:8)`**<br>**`PREDICTABLE_RANDOM (ResetTokens.java:8)`** | – | – | – | _not applicable_ | security-reviewer; SecureRandom with at least 128 bits |
 | [int multiplication widened after overflow](int-multiply-overflow/) | `COR-OVERFLOW` | static | – | – | **`ICAST_INTEGER_MULTIPLY_CAST_TO_LONG (LineItems.java:8)`** | – | – | – | **`LineItemsOverflowTest.largeSubtotalDoesNotOverflow`** | spring-reviewer; boundary test (LineItemsOverflowTest) |
+| [Exception rethrown without its cause](lost-exception-cause/) | `REL-LOST-CAUSE` | static | – | **`PreserveStackTrace (Timestamps.java:14)`** | – | – | – | – | **`TimestampsTest.keepsCause`** | reliability-reviewer; test asserting the cause (TimestampsTest) |
+| [List modified while iterating](modify-list-while-iterating/) | `COR-COLLECTION-MUTATION` | static | **`ModifyCollectionInEnhancedForLoop (TagList.java:14)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not reached_ | test-reviewer; test with adjacent blank entries (TagListTest) |
 | [Money parsed as double](money-as-double/) | `COR-MONEY-FLOAT` | test | – | – | – | – | – | – | **`MoneyTest`** (3 failures) | spring-reviewer; exact-conversion test (MoneyTest) |
 | [N+1 catalog lookups](n-plus-one-lookups/) | `PERF-N-PLUS-ONE` | test | – | – | – | – | – | – | **`CartPricingRoundTripTest.pricesCartInOneRoundTrip`** | performance-reviewer; round-trip / query-count test (CartPricingRoundTripTest) |
+| [Names that break Java conventions](naming-conventions/) | `MAINT-NAMING` | static | – | **`FormalParameterNamingConventions (QuantityTotals.java:9)`**<br>**`LocalVariableNamingConventions (QuantityTotals.java:10)`**<br>**`MethodNamingConventions (QuantityTotals.java:9)`** | – | – | – | – | _not applicable_ | architecture-reviewer; naming rule |
+| [Switch misses a new enum constant](non-exhaustive-enum-switch/) | `COR-SWITCH-COVERAGE` | static | **`MissingCasesInEnumSwitch (ShippingFees.java:18)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not reached_ | test-reviewer; test for every constant (ShippingFeesTest) |
 | [Unchecked Map.get dereference](null-dereference/) | `COR-NULL` | static | **`NullAway (CustomerDirectory.java:15)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not applicable_ | spring-reviewer; none beyond the compile error |
 | [Path traversal in file download](path-traversal/) | `SEC-PATH-TRAVERSAL` | static | – | – | – | – | – | – | **`ReceiptTraversalTest.rejectsTraversal`** | security-reviewer; `../` request returns 404 (ReceiptTraversalTest) |
 | [Check-then-act on a ConcurrentHashMap field](race-check-then-act-concurrent-hashmap/) | `REL-RACE` | static | – | – | **`AT_OPERATION_SEQUENCE_ON_CONCURRENT_ABSTRACTION (Inventory.java:18)`** | – | – | – | _not applicable_ | reliability-reviewer; concurrency stress test or jcstress |
 | [Check-then-act on a ConcurrentMap field](race-check-then-act-concurrent-map/) | `REL-RACE` | static | – | – | – | – | – | – | _not applicable_ | reliability-reviewer; concurrency stress test or jcstress |
 | [Check-then-act on a singleton field](race-check-then-act-plain-field/) | `REL-RACE` | reviewer | – | – | – | – | – | – | _not applicable_ | reliability-reviewer; concurrency stress test or jcstress |
 | [Unbox then rebox](redundant-boxing/) | `PERF-BOXING` | static | – | **`UnnecessaryBoxing (Quantities.java:8)`** | **`BX_UNBOXING_IMMEDIATELY_REBOXED (Quantities.java:8)`** | – | – | – | _not applicable_ | performance-reviewer; none beyond the static finding |
+| [Regular expression compiled on every call](regex-compiled-per-call/) | `PERF-REPEATED-WORK` | reviewer | – | – | – | – | – | – | _not applicable_ | performance-reviewer; JMH benchmark of the validator |
 | [Service depends on API DTO](service-depends-on-api/) | `ARCH-LAYERING` | static | – | – | – | **`LAYERS_ARE_RESPECTED`**<br>**`SERVICES_MUST_NOT_DEPEND_ON_API`** | – | – | _not applicable_ | architecture-reviewer; none beyond the ArchUnit rule |
 | [SQL built by string concatenation](sql-injection/) | `SEC-INJECTION` | static | – | – | `EI_EXPOSE_REP2 (OrderSearch.java:15)` (off-target)<br>**`SQL_INJECTION_JDBC (OrderSearch.java:21)`**<br>**`SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE (OrderSearch.java:21)`** | – | – | – | _not applicable_ | security-reviewer; parameterized query; injection test against a real database (Testcontainers) |
+| [String concatenation in a loop](string-concat-in-loop/) | `PERF-REPEATED-WORK` | static | – | – | **`SBSC_USE_STRINGBUFFER_CONCATENATION (CsvLine.java:15)`** | – | – | – | _not applicable_ | performance-reviewer; allocation benchmark (JMH) |
 | [String compared with ==](string-reference-equality/) | `COR-REFERENCE-EQUALITY` | static | – | – | **`ES_COMPARING_PARAMETER_STRING_WITH_EQ (PaymentStatus.java:8)`** | – | – | – | **`PaymentStatusTest.recognizesParsedStatus`** | spring-reviewer; test with a non-interned string (PaymentStatusTest) |
 | [Swallowed exception (empty catch)](swallowed-exception-empty-catch/) | `REL-SWALLOWED-ERROR` | static | – | **`EmptyCatchBlock (QuantityParser.java:11)`** | – | – | – | – | **`QuantityParserTest.rejectsNonNumber`** | reliability-reviewer; negative test (QuantityParserTest) |
 | [Swallowed exception (return default)](swallowed-exception-return-default/) | `REL-SWALLOWED-ERROR` | test | – | – | – | – | – | – | **`QuantityParserTest.rejectsNonNumber`** | reliability-reviewer; negative test (QuantityParserTest) |
+| [Interrupt swallowed](swallowed-interrupt/) | `REL-INTERRUPT` | test | – | – | – | – | – | – | **`RetryPauseTest.keepsInterruptFlag`** | reliability-reviewer; test that the interrupt flag survives (RetryPauseTest) |
 | [Unbounded request list](unbounded-request-list/) | `REL-UNBOUNDED-INPUT` | test | – | – | – | – | – | – | **`StatsBoundsTest.rejectsOversizedRequest`** | security-reviewer; abuse-case test with an oversized request (StatsBoundsTest) |
+| [Files.lines stream never closed](unclosed-files-lines/) | `REL-RESOURCE-LEAK` | static | **`StreamResourceLeak (LineCounter.java:13)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not applicable_ | reliability-reviewer; try-with-resources; file-handle count under load |
+| [Reader never closed](unclosed-reader/) | `REL-RESOURCE-LEAK` | static | – | – | **`OS_OPEN_STREAM (LineCounter.java:14)`** | – | – | – | _not applicable_ | reliability-reviewer; try-with-resources; file-handle count under load |
 
 ## False positives (fix variant)
 
@@ -61,24 +75,25 @@ Findings on the corrected code. Each one either blocks a correct change or needs
 | Case | Layer | Finding |
 |---|---|---|
 | [Card number written to logs](card-number-in-logs/) | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (CheckoutService.java:12)` |
+| [Log message built eagerly](eager-log-message/) | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (BasketAudit.java:14)` |
 | [SQL built by string concatenation](sql-injection/) | SpotBugs / FindSecBugs | `EI_EXPOSE_REP2 (OrderSearch.java:15)` |
 
 ## Cost per gate (clean repository, median of 3 sequential runs)
 
-`./mvnw -B clean verify` total: **7.8 s**. Error Prone + NullAway add **+0.39 s** to `compiler:compile` (0.28 s without, 0.67 s with).
+`./mvnw -B clean verify` total: **7.4 s**. Error Prone + NullAway add **+0.38 s** to `compiler:compile` (0.26 s without, 0.64 s with).
 
 | Gate | Seconds |
 |---|---|
-| enforcer | 0.07 |
-| compile | 0.67 |
-| test-compile | 0.52 |
-| tests | 2.38 |
-| spotless | 0.23 |
-| pmd | 0.45 |
-| spotbugs | 1.58 |
-| jacoco | 0.1 |
-| sbom | 0.66 |
-| archunit (ArchitectureTest suite, inside tests) | 0.39 |
+| enforcer | 0.06 |
+| compile | 0.64 |
+| test-compile | 0.49 |
+| tests | 2.27 |
+| spotless | 0.22 |
+| pmd | 0.47 |
+| spotbugs | 1.41 |
+| jacoco | 0.08 |
+| sbom | 0.59 |
+| archunit (ArchitectureTest suite, inside tests) | 0.37 |
 | gitleaks | 0.02 |
 
 CodeQL and Trivy run only in CI and are not measured here.

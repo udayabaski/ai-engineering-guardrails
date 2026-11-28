@@ -20,9 +20,9 @@ Each rule has exactly one gating owner. Other tools may report the same issue, b
 |---|---|---|---|
 | Layout and formatting | Spotless + Google Java Format | `verify` | None. Checkstyle is intentionally not used. |
 | Java, Maven and plugin versions; dependency convergence | Maven Enforcer | `validate` | None |
-| Compile-time bug patterns | Error Prone (ERROR-level checks) | `compile` | SpotBugs may report similar bugs |
+| Compile-time bug patterns | Error Prone: ERROR-level checks, plus `BigDecimalEquals`, `MissingCasesInEnumSwitch`, `ModifyCollectionInEnhancedForLoop` and `StreamResourceLeak` raised to ERROR | `compile` | SpotBugs may report similar bugs; other WARNING-level checks are advisory |
 | Null safety | NullAway, JSpecify mode, `@NullMarked` packages | `compile` | SpotBugs `NP_*` detectors are advisory |
-| Naming, smells and inefficient source patterns | PMD (`config/pmd/ruleset.xml`) | `verify` | None |
+| Naming, complexity, lost exception causes, eager logging, smells | PMD (`config/pmd/ruleset.xml`, 9 rules) | `verify` | None |
 | Bytecode-level bugs | SpotBugs | `verify` | None |
 | Security bug patterns | FindSecBugs | `verify` | CodeQL may report the same sink |
 | Security data flow and taint | CodeQL `security-extended` | `codeql.yml` | FindSecBugs |
@@ -41,6 +41,17 @@ Each rule has exactly one gating owner. Other tools may report the same issue, b
 - **Opt-in, not configured yet (add a Maven profile when adopted):** PIT mutation testing, OpenRewrite (`rewrite:dryRun`), OWASP Dependency-Check (needs an NVD API key; use it only if it replaces Trivy as the vulnerability owner).
 - **Add when the project needs it:** Testcontainers (first database or broker), JMH (first measured hot path), Gatling or k6 (first deployed service), Trivy image scan (first container image), OpenTelemetry (first collector), JFR (built into the JDK: `-XX:StartFlightRecording`).
 - **Not used:** Checkstyle (overlaps Spotless and PMD). SonarQube is optional for organizations that already run it as a dashboard; it must not become a second gate.
+
+## Adding a static-analysis rule
+Do not turn on rule sets wholesale. A rule enters the gate only with measured evidence:
+
+1. Add a seeded case for the defect it should catch: the defect variant, its fix, and a test if behavior is affected.
+2. Add the rule to `examples/rule-candidates/pmd-candidates.xml` (PMD), or rely on Error Prone's WARNING-level checks, which are always evaluated.
+3. Run `python3 -I scripts/detect_defects.py --jobs 4 --candidates --write` and read `examples/rule-candidates/CANDIDATES.md`.
+4. Promote only a rule with the verdict **promote**: it catches a seeded defect no current gate catches, with no false positive on any corrected variant and no noise on the clean application. A clean rule that only repeats an existing gate is *redundant* and stays out (one gating owner per concern).
+5. Promote it in `config/pmd/ruleset.xml` or as `-Xep:<Check>:ERROR` in `pom.xml`, naming the case that justifies it, and record the new expectations in the case.
+
+The first evaluation ran PMD's quickstart set (about 200 rules) plus 20 targeted rules, and every Error Prone warning, against 36 cases. Eleven rules qualified and ten were promoted; PMD's `NonExhaustiveSwitch` stays out because Error Prone's `MissingCasesInEnumSwitch` owns the same defect at compile time. Most of the rest never fired, and the style rules fired on almost every correct file: `MethodArgumentCouldBeFinal` reported 32 of 36 corrected variants.
 
 ## Merge policy
 All checks in `quality.yml`, `security.yml` and `codeql.yml` are required in branch protection; prevent agents from self-approving policy changes. Coverage minimums live in `pom.xml` and may only rise; set performance thresholds after establishing a baseline. Fail closed on missing required evidence.
@@ -65,7 +76,7 @@ for f in .github/rulesets/*.json; do gh api -X POST "repos/OWNER/REPO/rulesets" 
 
 The required check names must match the CI job names; a renamed job leaves the ruleset waiting for a check that never reports.
 
-Protected paths (hook prompt and CODEOWNERS): `pom.xml`, `.mvn/`, `mvnw*`, `config/`, `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `.trivyignore`, `AGENTS.md`, `CLAUDE.md`, `docs/policy.md`, `.claude/settings.json`, `.claude/hooks/`, `ArchitectureTest` and the reviewer, skill and instruction definitions (`docs/reviewers/`, `.claude/agents/`, `.claude/skills/`, `.codex/`, `.agents/`, `.github/agents/`, `.github/skills/`, `.github/copilot-instructions.md`), plus `scripts/` and `examples/defects/`. CODEOWNERS also covers all of `src/test/`: a weakened test is a weakened gate, but ordinary test edits should not interrupt the agent with a prompt. Keep the hook and CODEOWNERS lists in sync.
+Protected paths (hook prompt and CODEOWNERS): `pom.xml`, `.mvn/`, `mvnw*`, `config/`, `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `.trivyignore`, `AGENTS.md`, `CLAUDE.md`, `docs/policy.md`, `.claude/settings.json`, `.claude/hooks/`, `ArchitectureTest` and the reviewer, skill and instruction definitions (`docs/reviewers/`, `.claude/agents/`, `.claude/skills/`, `.codex/`, `.agents/`, `.github/agents/`, `.github/skills/`, `.github/copilot-instructions.md`), plus `scripts/` and `examples/` (seeded defects and candidate rules). CODEOWNERS also covers all of `src/test/`: a weakened test is a weakened gate, but ordinary test edits should not interrupt the agent with a prompt. Keep the hook and CODEOWNERS lists in sync.
 
 ## Feedback loop
 | Gate | When | Checks |

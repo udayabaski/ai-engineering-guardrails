@@ -34,9 +34,9 @@
 /.github/skills/              @udayabaski
 /.github/copilot-instructions.md @udayabaski
 
-# What "caught" means: the seeded-defect harness, cases and recorded expectations
+# What "caught" means: the seeded-defect harness, cases, expectations and candidate rules
 /scripts/                     @udayabaski
-/examples/defects/            @udayabaski
+/examples/                     @udayabaski
 
 # Tests are gates too (ArchitectureTest, guard tests, coverage); a weakened test is a weakened gate
 /src/test/                    @udayabaski

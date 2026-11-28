@@ -1,0 +1,21 @@
+{
+  "title": "Names that break Java conventions",
+  "category": "maintainability",
+  "taxonomy": "MAINT-NAMING",
+  "description": "snake_case method and parameter, capitalized local variable.",
+  "intended_owner": "static",
+  "reviewer": "architecture-reviewer",
+  "evidence": "naming rule",
+  "on_target": [
+    "pmd:MethodNamingConventions",
+    "pmd:FormalParameterNamingConventions",
+    "pmd:LocalVariableNamingConventions",
+    "candidate:errorprone:IdentifierName"
+  ],
+  "expect": [
+    "pmd:FormalParameterNamingConventions",
+    "pmd:LocalVariableNamingConventions",
+    "pmd:MethodNamingConventions"
+  ],
+  "fix_expect": []
+}

@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ruleset name="Guardrails baseline" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
-  <description>Focused baseline; expand after reviewing false positives.</description>
-  <rule ref="category/java/codestyle.xml/UnnecessaryBoxing"/>
-  <rule ref="category/java/performance.xml/AvoidInstantiatingObjectsInLoops"/>
-  <rule ref="category/java/errorprone.xml/EmptyCatchBlock"/>
+  <description>
+    Focused baseline. A rule is added only when examples/rule-candidates/CANDIDATES.md shows it catches
+    a seeded defect no other gate catches, with no false positives on the corrected code and no noise
+    on the clean application. Each rule names the case that justifies it.
+  </description>
+  <rule ref="category/java/codestyle.xml/UnnecessaryBoxing"/>                     <!-- redundant-boxing -->
+  <rule ref="category/java/performance.xml/AvoidInstantiatingObjectsInLoops"/>   <!-- redundant-boxing -->
+  <rule ref="category/java/errorprone.xml/EmptyCatchBlock"/>                     <!-- swallowed-exception-empty-catch -->
+  <rule ref="category/java/design.xml/CognitiveComplexity"/>                     <!-- deeply-nested-conditions -->
+  <rule ref="category/java/bestpractices.xml/PreserveStackTrace"/>               <!-- lost-exception-cause -->
+  <rule ref="category/java/bestpractices.xml/GuardLogStatement"/>                <!-- eager-log-message -->
+  <rule ref="category/java/codestyle.xml/MethodNamingConventions"/>              <!-- naming-conventions -->
+  <rule ref="category/java/codestyle.xml/FormalParameterNamingConventions"/>     <!-- naming-conventions -->
+  <rule ref="category/java/codestyle.xml/LocalVariableNamingConventions"/>       <!-- naming-conventions -->
 </ruleset>

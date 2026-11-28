@@ -1,0 +1,18 @@
+{
+  "title": "Reader never closed",
+  "category": "reliability",
+  "taxonomy": "REL-RESOURCE-LEAK",
+  "description": "Opens a `BufferedReader` and never closes it; each call leaks a file handle.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "try-with-resources; file-handle count under load",
+  "on_target": [
+    "spotbugs:OBL_UNSATISFIED_OBLIGATION",
+    "spotbugs:OS_OPEN_STREAM",
+    "candidate:pmd:CloseResource"
+  ],
+  "expect": [
+    "spotbugs:OS_OPEN_STREAM"
+  ],
+  "fix_expect": []
+}
