@@ -1,0 +1,15 @@
+{
+  "title": "Order readable by another customer",
+  "category": "security",
+  "taxonomy": "SEC-AUTHZ-OBJECT",
+  "description": "get() checks the tenant but not the customer: any customer of the tenant can read any order by id.",
+  "intended_owner": "test",
+  "reviewer": "security-reviewer",
+  "evidence": "cross-customer test (OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

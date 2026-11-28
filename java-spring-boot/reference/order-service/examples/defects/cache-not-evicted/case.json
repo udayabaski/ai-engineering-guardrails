@@ -1,0 +1,15 @@
+{
+  "title": "Cache not evicted on cancel",
+  "category": "correctness",
+  "taxonomy": "COR-STALE-CACHE",
+  "description": "cancel() updates the database but leaves the cached order, so reads keep returning PLACED for up to the cache TTL.",
+  "intended_owner": "test",
+  "reviewer": "spring-reviewer",
+  "evidence": "read-after-write test (OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

@@ -1,0 +1,15 @@
+{
+  "title": "Order readable across tenants",
+  "category": "security",
+  "taxonomy": "SEC-TENANT-ISOLATION",
+  "description": "Loads the order by id only; the tenant filter is missing, so another tenant's staff can read it.",
+  "intended_owner": "test",
+  "reviewer": "security-reviewer",
+  "evidence": "cross-tenant test (OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

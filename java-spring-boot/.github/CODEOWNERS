@@ -21,6 +21,7 @@
 /AGENTS.md                    @udayabaski
 /CLAUDE.md                    @udayabaski
 /docs/policy.md               @udayabaski
+/docs/static-analysis-exclusions.md @udayabaski
 /.claude/settings.json        @udayabaski
 /.claude/hooks/               @udayabaski
 

@@ -1,0 +1,1097 @@
+{
+  "cases": {
+    "async-self-invocation": {
+      "title": "@Async method called from its own class",
+      "category": "reliability",
+      "taxonomy": "REL-BOUNDARY-BYPASSED",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [
+          "PROXY_METHODS_ARE_NOT_SELF_INVOKED"
+        ],
+        "repo-tests": [
+          "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "FINDINGS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "cache-not-evicted": {
+      "title": "Cache not evicted on cancel",
+      "category": "correctness",
+      "taxonomy": "COR-STALE-CACHE",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "checked-exception-no-rollback": {
+      "title": "Checked exception does not roll back",
+      "category": "reliability",
+      "taxonomy": "REL-TX-ROLLBACK",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "InventoryImportTest.aMalformedLineImportsNothing"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "connection-leak": {
+      "title": "JDBC connection never closed",
+      "category": "reliability",
+      "taxonomy": "REL-RESOURCE-LEAK",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "EI_EXPOSE_REP2 (OrderReport.java:18)",
+          "OBL_UNSATISFIED_OBLIGATION (OrderReport.java:25)",
+          "OBL_UNSATISFIED_OBLIGATION (OrderReport.java:28)",
+          "ODR_OPEN_DATABASE_RESOURCE (OrderReport.java:23)",
+          "ODR_OPEN_DATABASE_RESOURCE (OrderReport.java:25)"
+        ],
+        "archunit": [],
+        "repo-tests": [
+          "InventoryImportTest.aMalformedLineImportsNothing",
+          "InventoryImportTest.importsAndRestocks",
+          "InventoryImportTest.negativeOrIncompleteLinesAreRejected",
+          "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
+          "OrderApiTest.unknownProductIsRejected",
+          "OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly",
+          "OrderNotifierTest.aFailingNotificationDoesNotFailTheOrder",
+          "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit",
+          "OrderQueryCountTest.aPageOfOrdersWithLinesTakesAtMostThreeStatements",
+          "OutboxPublisherTest.placedOrderEventIsPublished",
+          "PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "cross-tenant-read": {
+      "title": "Order readable across tenants",
+      "category": "security",
+      "taxonomy": "SEC-TENANT-ISOLATION",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "entity-exposed-by-api": {
+      "title": "JPA entity returned by the API",
+      "category": "security",
+      "taxonomy": "SEC-DATA-EXPOSURE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "ENTITY_LEAK (OrderController.java:53)"
+        ],
+        "archunit": [
+          "API_DOES_NOT_EXPOSE_ENTITIES",
+          "LAYERS_ARE_RESPECTED"
+        ],
+        "repo-tests": [
+          "OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder",
+          "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
+          "OrderApiTest.responsesDoNotExposeInternalFields",
+          "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "FINDINGS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "exclusion-ei-caller-collection": {
+      "title": "Stores a caller's list (EX-2 negative test)",
+      "category": "correctness",
+      "taxonomy": "COR-SHARED-MUTABLE-STATE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "EI_EXPOSE_REP2 (DiscountCodes.java:10)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "exclusion-ei-unlisted-framework-type": {
+      "title": "Stores a caller's Spring map (EX-2 negative test)",
+      "category": "correctness",
+      "taxonomy": "COR-SHARED-MUTABLE-STATE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "EI_EXPOSE_REP2 (RequestTags.java:10)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "exclusion-throws-outside-security": {
+      "title": "Declares throws Exception (EX-3 negative test)",
+      "category": "reliability",
+      "taxonomy": "REL-GENERIC-EXCEPTION",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION (CatalogLoader.java:13)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "high-cardinality-metric": {
+      "title": "Metric tagged with the order id",
+      "category": "operations",
+      "taxonomy": "OPS-HIGH-CARDINALITY",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "missing-http-timeouts": {
+      "title": "HTTP client without timeouts",
+      "category": "reliability",
+      "taxonomy": "REL-MISSING-TIMEOUT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "NotificationClientTest.slowServiceTimesOutQuickly"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "missing-ownership-check": {
+      "title": "Order readable by another customer",
+      "category": "security",
+      "taxonomy": "SEC-AUTHZ-OBJECT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "missing-page-size-cap": {
+      "title": "Page size not capped",
+      "category": "reliability",
+      "taxonomy": "REL-UNBOUNDED-INPUT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "OrderApiTest.listsArePagedAndCapped"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "n-plus-one-order-list": {
+      "title": "N+1 queries when listing orders",
+      "category": "performance",
+      "taxonomy": "PERF-N-PLUS-ONE",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "OrderQueryCountTest.aPageOfOrdersWithLinesTakesAtMostThreeStatements"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "non-idempotent-consumer": {
+      "title": "Payment consumer not idempotent",
+      "category": "reliability",
+      "taxonomy": "REL-DUPLICATE-PROCESSING",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "URF_UNREAD_FIELD (PaymentService.java:31)"
+        ],
+        "archunit": [],
+        "repo-tests": [
+          "PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "shutdown-drops-async-work": {
+      "title": "Shutdown does not wait for async work",
+      "category": "reliability",
+      "taxonomy": "REL-UNSAFE-SHUTDOWN",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "transactional-self-invocation": {
+      "title": "@Transactional method called from its own class",
+      "category": "reliability",
+      "taxonomy": "REL-BOUNDARY-BYPASSED",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [
+          "PROXY_METHODS_ARE_NOT_SELF_INVOKED"
+        ],
+        "repo-tests": [
+          "OrderApiTest.aFailedItemReservesNothing",
+          "OrderApiTest.replayingTheSameKeyReturnsTheSameOrderAndReservesOnce",
+          "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "FINDINGS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "unbounded-task-queue": {
+      "title": "Async executor with an unbounded queue",
+      "category": "reliability",
+      "taxonomy": "REL-UNBOUNDED-RESOURCE",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "TaskExecutionConfigTest.executorIsBounded"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "unsafe-migration": {
+      "title": "NOT NULL column without default",
+      "category": "operations",
+      "taxonomy": "OPS-UNSAFE-MIGRATION",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "MigrationSafetyTest.migrationsApplyToAPopulatedDatabase"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "unvalidated-configuration": {
+      "title": "Configuration properties not validated",
+      "category": "operations",
+      "taxonomy": "OPS-UNVALIDATED-CONFIG",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [
+          "OrdersPropertiesTest.invalidCurrencyIsRejectedAtStartup",
+          "OrdersPropertiesTest.missingTimeoutIsRejectedAtStartup",
+          "OrdersPropertiesTest.pageSizeOfZeroIsRejectedAtStartup"
+        ],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    }
+  },
+  "layers": {
+    "compile": {
+      "detected": 0,
+      "only": 0,
+      "only_gate": 0,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 20
+    },
+    "pmd": {
+      "detected": 0,
+      "only": 0,
+      "only_gate": 0,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 20
+    },
+    "spotbugs": {
+      "detected": 5,
+      "only": 3,
+      "only_gate": 3,
+      "false_positives": 0,
+      "off_target": 2,
+      "ran": 20
+    },
+    "archunit": {
+      "detected": 3,
+      "only": 0,
+      "only_gate": 0,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 20
+    },
+    "repo-tests": {
+      "detected": 17,
+      "only": 13,
+      "only_gate": 13,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 20
+    },
+    "gitleaks": {
+      "detected": 0,
+      "only": 0,
+      "only_gate": 0,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 20
+    },
+    "case-test": {
+      "detected": 0,
+      "only": 0,
+      "only_gate": 0,
+      "false_positives": 0,
+      "off_target": 0,
+      "ran": 0
+    }
+  },
+  "cost_seconds": null
+}

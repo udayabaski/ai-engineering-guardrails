@@ -1,0 +1,50 @@
+package example.orders.persistence;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+
+/** Remembers which order a client's Idempotency-Key produced, and for which request. */
+@Entity
+@Table(name = "idempotency_keys")
+public class IdempotencyKeyEntity {
+  @Id private UUID id;
+
+  @Column(name = "tenant_id", nullable = false, updatable = false)
+  private String tenantId;
+
+  @Column(name = "idem_key", nullable = false, updatable = false)
+  private String key;
+
+  @Column(name = "request_hash", nullable = false, updatable = false)
+  private String requestHash;
+
+  @Column(name = "order_id", nullable = false, updatable = false)
+  private UUID orderId;
+
+  @Column(name = "created_at", nullable = false, updatable = false)
+  private Instant createdAt;
+
+  protected IdempotencyKeyEntity() {}
+
+  public IdempotencyKeyEntity(
+      UUID id, String tenantId, String key, String requestHash, UUID orderId, Instant createdAt) {
+    this.id = id;
+    this.tenantId = tenantId;
+    this.key = key;
+    this.requestHash = requestHash;
+    this.orderId = orderId;
+    this.createdAt = createdAt;
+  }
+
+  public String getRequestHash() {
+    return requestHash;
+  }
+
+  public UUID getOrderId() {
+    return orderId;
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "title": "Configuration properties not validated",
+  "category": "operations",
+  "taxonomy": "OPS-UNVALIDATED-CONFIG",
+  "description": "@Validated is missing: constraints on OrdersProperties are ignored, so max-page-size=0 or a missing timeout starts up and fails later.",
+  "intended_owner": "test",
+  "reviewer": "spring-reviewer",
+  "evidence": "startup test with invalid values (OrdersPropertiesTest)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:OrdersPropertiesTest.invalidCurrencyIsRejectedAtStartup",
+    "repo-tests:OrdersPropertiesTest.missingTimeoutIsRejectedAtStartup",
+    "repo-tests:OrdersPropertiesTest.pageSizeOfZeroIsRejectedAtStartup"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

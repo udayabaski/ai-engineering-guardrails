@@ -22,7 +22,8 @@ rel="${rel#./}"
 case "$rel" in
   pom.xml | .mvn/* | mvnw | mvnw.cmd | config/* | \
     .github/workflows/* | .github/rulesets/* | .github/CODEOWNERS | .github/dependabot.yml | \
-    AGENTS.md | CLAUDE.md | docs/policy.md | docs/reviewers/* | \
+    AGENTS.md | CLAUDE.md | docs/policy.md | docs/static-analysis-exclusions.md | docs/reviewers/* | \
+    reference/*/pom.xml | reference/*/config/* | reference/*/src/test/* | \
     .claude/settings.json | .claude/hooks/* | .claude/agents/* | .claude/skills/* | \
     .codex/* | .agents/* | \
     .github/copilot-instructions.md | .github/agents/* | .github/skills/* | \

@@ -1,0 +1,15 @@
+{
+  "title": "Shutdown does not wait for async work",
+  "category": "reliability",
+  "taxonomy": "REL-UNSAFE-SHUTDOWN",
+  "description": "await-termination=false: on shutdown the executor discards queued tasks (running ones are still awaited by Spring's lifecycle), so notifications waiting in the queue are lost.",
+  "intended_owner": "test",
+  "reviewer": "operations-reviewer",
+  "evidence": "lifecycle test with queued work (TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

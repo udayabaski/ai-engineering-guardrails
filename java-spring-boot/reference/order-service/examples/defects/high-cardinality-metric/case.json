@@ -1,0 +1,15 @@
+{
+  "title": "Metric tagged with the order id",
+  "category": "operations",
+  "taxonomy": "OPS-HIGH-CARDINALITY",
+  "description": "orders.placed gets an order-id tag: one time series per order, which grows without bound in the metrics backend.",
+  "intended_owner": "test",
+  "reviewer": "operations-reviewer",
+  "evidence": "tag-key test (OrderMetricsTest)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

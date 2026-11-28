@@ -1,0 +1,15 @@
+{
+  "title": "N+1 queries when listing orders",
+  "category": "performance",
+  "taxonomy": "PERF-N-PLUS-ONE",
+  "description": "Pages entities and maps each order's lazy lines, one query per order.",
+  "intended_owner": "test",
+  "reviewer": "performance-reviewer",
+  "evidence": "query-count test (OrderQueryCountTest)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:OrderQueryCountTest.aPageOfOrdersWithLinesTakesAtMostThreeStatements"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

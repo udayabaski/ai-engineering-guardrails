@@ -1,0 +1,17 @@
+{
+  "title": "Declares throws Exception (EX-3 negative test)",
+  "category": "reliability",
+  "taxonomy": "REL-GENERIC-EXCEPTION",
+  "description": "A service method declares throws Exception. Exclusion EX-3 covers only SecurityFilterChain methods taking HttpSecurity, so this must still be reported.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "SpotBugs THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION",
+  "on_target": [
+    "spotbugs:THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION"
+  ],
+  "expect": [
+    "spotbugs:THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

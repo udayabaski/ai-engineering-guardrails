@@ -1,0 +1,25 @@
+{
+  "title": "JPA entity returned by the API",
+  "category": "security",
+  "taxonomy": "SEC-DATA-EXPOSURE",
+  "description": "The controller returns the OrderEntity: tenant, customer and version leak, and serializing lazy lines fails outside a transaction.",
+  "intended_owner": "static",
+  "reviewer": "architecture-reviewer",
+  "evidence": "ArchUnit layer rule; serialization test (OrderApiTest.responsesDoNotExposeInternalFields)",
+  "on_target": [
+    "archunit:API_DOES_NOT_EXPOSE_ENTITIES",
+    "archunit:LAYERS_ARE_RESPECTED",
+    "spotbugs:ENTITY_LEAK"
+  ],
+  "expect": [
+    "archunit:API_DOES_NOT_EXPOSE_ENTITIES",
+    "archunit:LAYERS_ARE_RESPECTED",
+    "repo-tests:OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder",
+    "repo-tests:OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
+    "repo-tests:OrderApiTest.responsesDoNotExposeInternalFields",
+    "repo-tests:OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",
+    "spotbugs:ENTITY_LEAK"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

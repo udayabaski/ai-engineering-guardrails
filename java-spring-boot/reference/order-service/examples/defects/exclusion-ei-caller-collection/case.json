@@ -1,0 +1,17 @@
+{
+  "title": "Stores a caller's list (EX-2 negative test)",
+  "category": "correctness",
+  "taxonomy": "COR-SHARED-MUTABLE-STATE",
+  "description": "Keeps the caller's mutable list. EI_EXPOSE_REP2 must still be reported despite exclusion EX-2, which covers only three framework collaborator types.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "SpotBugs EI_EXPOSE_REP2",
+  "on_target": [
+    "spotbugs:EI_EXPOSE_REP2"
+  ],
+  "expect": [
+    "spotbugs:EI_EXPOSE_REP2"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

@@ -1,0 +1,16 @@
+{
+  "title": "Payment consumer not idempotent",
+  "category": "reliability",
+  "taxonomy": "REL-DUPLICATE-PROCESSING",
+  "description": "No processed-message check: a redelivered payment event records the payment twice.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "duplicate-delivery test (PaymentEventsTest)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce",
+    "spotbugs:URF_UNREAD_FIELD"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

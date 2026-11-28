@@ -1,0 +1,15 @@
+{
+  "title": "NOT NULL column without default",
+  "category": "operations",
+  "taxonomy": "OPS-UNSAFE-MIGRATION",
+  "description": "Adds a NOT NULL column without a default: passes on an empty database, fails on any database with orders.",
+  "intended_owner": "test",
+  "reviewer": "operations-reviewer",
+  "evidence": "migration test on a populated database (MigrationSafetyTest)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:MigrationSafetyTest.migrationsApplyToAPopulatedDatabase"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

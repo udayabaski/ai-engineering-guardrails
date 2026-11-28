@@ -1,0 +1,15 @@
+{
+  "title": "Checked exception does not roll back",
+  "category": "reliability",
+  "taxonomy": "REL-TX-ROLLBACK",
+  "description": "@Transactional without rollbackFor: Spring commits on a checked exception, so a failed import keeps the lines before the bad one.",
+  "intended_owner": "test",
+  "reviewer": "spring-reviewer",
+  "evidence": "rollback test (InventoryImportTest.aMalformedLineImportsNothing)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:InventoryImportTest.aMalformedLineImportsNothing"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

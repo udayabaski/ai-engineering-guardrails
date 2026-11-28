@@ -1,0 +1,63 @@
+# Order service (reference)
+
+A realistic Spring Boot service for the guardrails that a small sample application cannot show:
+security with ownership and tenant checks, transactions, idempotency, PostgreSQL with Flyway, Kafka
+with an outbox and an idempotent consumer, Redis caching, bounded async work, outbound timeouts and
+observability. The starter in [`../../`](../../) stays the lightweight template; this service is the
+worked example.
+
+It is held to the same gate as the starter: it uses the starter's PMD ruleset and SpotBugs
+exclusions (`../../config`) and its Maven wrapper.
+
+```sh
+cd java-spring-boot/reference/order-service
+../../mvnw -B clean verify      # needs Docker: integration tests start PostgreSQL, Kafka and Redis
+```
+
+## API
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| `POST` | `/orders` | customer | Requires an `Idempotency-Key` header. Reserves stock for every item or none |
+| `GET` | `/orders/{id}` | owner, or staff of the tenant | Another customer's or tenant's order is a 404, so ids do not leak |
+| `GET` | `/orders?page=&size=` | customer (own orders), staff (tenant) | The server caps `size` at `orders.max-page-size` |
+| `POST` | `/orders/{id}/cancel` | owner or staff | Releases stock; the cache is evicted after commit |
+| `GET` | `/orders/stats` | staff | Counts per status |
+| `POST` | `/admin/inventory` | staff | `text/csv` lines `sku,price,available`; all or nothing |
+
+Authentication is a JWT (resource server): `sub` is the user, the `tenant` claim the tenant, the
+`roles` claim `CUSTOMER` or `STAFF`. `src/main/resources/dev-jwt-public.pem` is a development key
+only; production sets `JWT_PUBLIC_KEY_LOCATION`.
+
+## Spring Boot rules and what enforces them
+
+Each rule has a guard test or a static rule in this service, and a seeded case in
+[`examples/defects/`](examples/defects/) that proves the guard fails on the defect and passes on the
+fix.
+
+| Rule | Enforced by | Seeded case |
+|---|---|---|
+| `@Transactional` and `@Async` methods are not called from their own class | ArchUnit `PROXY_METHODS_ARE_NOT_SELF_INVOKED`; `OrderApiTest.aFailedItemReservesNothing`; `OrderNotifierTest` | `transactional-self-invocation`, `async-self-invocation` |
+| A failure rolls back everything, including on checked exceptions | `InventoryImportTest.aMalformedLineImportsNothing` | `checked-exception-no-rollback` |
+| No N+1 queries | `OrderQueryCountTest` (Hibernate statistics) | `n-plus-one-order-list` |
+| Pagination is capped on the server | `OrderApiTest.listsArePagedAndCapped` | `missing-page-size-cap` |
+| Migrations apply to a populated database | `MigrationSafetyTest` (Flyway, real PostgreSQL) | `unsafe-migration` |
+| Object-level authorization | `OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder` | `missing-ownership-check` |
+| Tenant isolation | `OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder` | `cross-tenant-read` |
+| Entities never leave the service layer | ArchUnit `API_DOES_NOT_EXPOSE_ENTITIES`; FindSecBugs `ENTITY_LEAK`; serialization test | `entity-exposed-by-api` |
+| Configuration is validated at startup | `OrdersPropertiesTest` | `unvalidated-configuration` |
+| Async executor is bounded | `TaskExecutionConfigTest.executorIsBounded` | `unbounded-task-queue` |
+| Shutdown finishes running and queued async work | `TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork` | `shutdown-drops-async-work` |
+| Outbound HTTP has connect and read timeouts | `NotificationClientTest.slowServiceTimesOutQuickly` | `missing-http-timeouts` |
+| Cache is invalidated on change, after commit | `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately` | `cache-not-evicted` |
+| Consumers are idempotent | `PaymentEventsTest` (real Kafka, duplicate delivery) | `non-idempotent-consumer` |
+| Connections are always returned to the pool | `OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool`; SpotBugs `ODR_OPEN_DATABASE_RESOURCE` | `connection-leak` |
+| Metric tags have bounded values | `OrderMetricsTest` | `high-cardinality-metric` |
+| Logs cannot be forged | `StructuredLoggingSafetyTest` (ECS JSON escapes CR/LF) | – |
+| Approved SpotBugs exclusions stay narrow | the three `exclusion-*` cases | `exclusion-ei-caller-collection`, `exclusion-ei-unlisted-framework-type`, `exclusion-throws-outside-security` |
+
+Not covered: blocking calls in reactive pipelines (BlockHound). This service is servlet-based, so
+the rule does not apply.
+
+Run the cases: `python3 -I scripts/detect_defects.py --project reference/order-service --jobs 1 --write`
+from `java-spring-boot/` (needs Docker).

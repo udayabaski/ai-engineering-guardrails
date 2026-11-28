@@ -35,6 +35,7 @@ earlier one would have stopped the build.
 | `reviewer`, `evidence` | Which specialist should catch it, and the test/measurement that closes it |
 | `on_target` | `layer:rule` ids that identify *this* defect. Other static findings are reported as off-target noise and do not count as detection |
 | `expect`, `fix_expect` | Recorded `layer:rule` findings for each variant; `--check` fails when the measured findings differ |
+| `fix_is_source` | Optional. The fix variant is the production code; the harness refuses to run if a fix file differs from the source it replaces |
 
 `expect` is recorded **from a measured run**, never written by hand to match a hope. Changing it is
 a gate change and needs human approval.
