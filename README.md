@@ -88,37 +88,64 @@ Read-only: they can read and search code but cannot edit it. Each finding includ
 
 ## Set up a new project (Java / Spring Boot)
 
-**Prerequisites:** JDK 25 and Git. Maven is not needed, because `./mvnw` downloads a pinned, checksum-verified version.
+**Prerequisites:** JDK 25, Git and Perl (preinstalled on macOS and most Linux). Maven is not needed, because `./mvnw` downloads a pinned, checksum-verified version.
 
-1. **Copy the template**
-   ```sh
-   git clone https://github.com/udayabaski/ai-engineering-guardrails.git
-   cp -R ai-engineering-guardrails/java-spring-boot my-service
-   cd my-service
-   rm -rf examples scripts      # the seeded-defect harness is for this repository, not your service
-   git init
-   ```
-2. **Make it yours**
-   - `pom.xml`: change `groupId`, `artifactId` and `version`.
-   - Rename the `example.guardrails` package in `src/main/java` and `src/test/java`, and update `@AnalyzeClasses(packages = …)` in `ArchitectureTest.java`.
-   - `src/main/resources/application.properties`: set `spring.application.name`.
-   - `.github/CODEOWNERS`: replace the owner with your team.
-   - Replace the sample `PriceController` and `PriceService` with your own code.
-3. **Run the gate**
-   ```sh
-   ./mvnw spotless:apply
-   ./mvnw -B clean verify
-   ```
-4. **Turn on enforcement in GitHub** (repository settings):
-   - Branch protection on `main`: require the `Quality gates`, `Security scans` and `CodeQL` checks, and "Require review from Code Owners".
-   - Secret scanning with push protection, and code scanning.
-5. **Start your assistant inside the project folder** so it loads the instructions, agents, skills and hooks. Then ask it to use the skills, for example "use implement-feature to add …".
+### With the script (recommended)
+```sh
+git clone https://github.com/udayabaski/ai-engineering-guardrails.git
+cd ai-engineering-guardrails
+scripts/new-java-project.sh --group com.acme --artifact order-service \
+  --owner @acme/platform-leads --verify
+```
+
+This creates `../order-service`, a standalone project with every guardrail in place, and runs its quality gate. The script:
+
+1. Copies the `java-spring-boot` blueprint (tracked files only).
+2. Removes what only this repository needs: the seeded-defect cases and their harness.
+3. Renames the Java package (`com.acme.orderservice` by default) and the Maven `groupId` and `artifactId`.
+4. Sets `spring.application.name` and the code owners in `.github/CODEOWNERS`.
+5. Writes a project `README.md`, and keeps the full guardrail reference as `docs/guardrails.md`.
+6. Runs `git init`, and with `--verify` runs `./mvnw -B clean verify`.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--group` | Maven groupId, e.g. `com.acme` | required |
+| `--artifact` | Maven artifactId and project name, e.g. `order-service` | required |
+| `--package` | Java base package | `<group>.<artifact without dashes>` |
+| `--owner` | CODEOWNERS owner, e.g. `@acme/platform-leads` | `@your-org/your-team` placeholder |
+| `--dir` | Where to create the project | `../<artifact>` |
+| `--verify` | Run the quality gate when done | off |
+| `--no-git` | Skip `git init` | off |
+
+### Then
+1. **Replace the sample endpoint** (`api/PriceController`, `service/PriceService`) with your own code. Keep at least one controller and one service, so the architecture rules and the coverage gate have code to check.
+2. **Push to a new GitHub repository, and in its settings:**
+   - Protect `main`: require the `Quality gates`, `Security scans` and `CodeQL` checks, and "Require review from Code Owners".
+   - Turn on secret scanning with push protection, and code scanning.
+3. **Start your assistant inside the project folder** so it loads the instructions, agents, skills and hooks. Then ask it to use the skills, for example "use implement-feature to add an endpoint that cancels an order".
+
+<details>
+<summary>Manual setup, without the script</summary>
+
+```sh
+cp -R ai-engineering-guardrails/java-spring-boot order-service
+cd order-service
+rm -rf examples scripts docs/experiment.md
+git init
+```
+- `pom.xml`: change `groupId`, `artifactId` and `version`.
+- Rename the `example.guardrails` package in `src/main/java` and `src/test/java`, and update `@AnalyzeClasses(packages = …)` in `ArchitectureTest.java`.
+- `src/main/resources/application.properties`: set `spring.application.name`.
+- `.github/CODEOWNERS`: replace the owner with your team, delete the `scripts/` and `examples/` lines, and update the `ArchitectureTest` path.
+- Run `./mvnw spotless:apply` and then `./mvnw -B clean verify`.
+</details>
 
 Adding guardrails to an **existing** project instead? See [Adopt in an existing project](java-spring-boot/README.md#adopt-in-an-existing-project).
 
 ## Repository layout
 ```
 ai-engineering-guardrails/
+├── scripts/new-java-project.sh    creates a new project from the Java blueprint
 ├── shared-engineering-policies/   layer model, defect taxonomy, measurement protocol (all stacks)
 ├── java-spring-boot/              the Java template: app, gates, agents, skills, hooks, CI
 ├── python-fastapi/                planned
