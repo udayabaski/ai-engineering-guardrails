@@ -50,6 +50,8 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | Automatic risk-based reviewer routing | Planned | The `implement-feature` skill tells the assistant to request "the appropriate reviewers for high-risk changes"; the assistant chooses them |
 | End-to-end A/B/C/D experiment | Planned | Protocol defined, not yet run |
 | Reference order service: Spring Security (ownership, tenants), transactions, idempotency, PostgreSQL + Flyway, Kafka outbox and idempotent consumer, Redis cache, bounded async, timeouts, observability | Operational | [`reference/order-service`](java-spring-boot/reference/order-service/): a guard test or static rule for each Spring Boot rule, proven by 20 seeded cases; integration tests on real containers (Testcontainers) |
+| AI agent security: OS sandbox with a network allowlist, credential isolation, command and MCP policy, read-only reviewers, audit log, approval boundaries | Operational for Claude Code and Codex (configuration schema-validated and tested); Copilot via repository settings | [agent-security.md](java-spring-boot/docs/agent-security.md); `AgentSecurityPolicyTest` fails if the policy is weakened. The sandbox's runtime behavior depends on client and OS: check once per platform |
+| Vulnerability policy: every HIGH/CRITICAL reported (fixed and unfixed), fixable ones block, unfixed ones need a time-boxed decision | Operational | Trivy report and SARIF in code scanning; risk acceptances expire in `.trivyignore.yaml` |
 | Static-analysis exclusion registry: every exclusion and suppression approved by a human, with scope, justification and regression tests | Operational | [`static-analysis-exclusions.md`](java-spring-boot/docs/static-analysis-exclusions.md); `SuppressionRegistryTest` fails on an unregistered suppression |
 | Performance validation, levels 1–3: static rules, JMH microbenchmarks (time, bytes/op, GC), JFR and async-profiler procedures | Operational | [`benchmarks/`](java-spring-boot/benchmarks/) with 7 scenarios and measured [results](java-spring-boot/benchmarks/results/RESULTS.md); [performance framework](java-spring-boot/docs/performance.md) |
 | Performance validation, level 4: load tests (Gatling or k6) against the order service: N+1 vs batch fetching, payload size, pool sizing | Planned | Scenarios defined in [docs/performance.md](java-spring-boot/docs/performance.md) |
@@ -89,6 +91,8 @@ Read-only: they can read and search code but cannot edit it. Each finding includ
 |---|---|---|
 | `protect-gates.sh` | Before the AI edits a file | Edits to quality gates, reviewer agents, skills and instructions become a permission prompt with a reason |
 | `format-java.sh` | After the AI edits a Java file | Formats the file with Spotless immediately |
+| `guard-bash.sh` | Before the AI runs a shell command | Denies credential reads and `curl … \| sh`; asks before gate edits through the shell, skipped gates, git-hook changes or environment dumps |
+| `audit-log.sh` | After every tool call | Appends the tool and target, secrets redacted, to `.claude/audit/actions.jsonl` |
 
 ## Quality-gate plugins and tools
 
@@ -102,7 +106,7 @@ Read-only: they can read and search code but cannot edit it. Each finding includ
 | Spotless (Google Java Format) | Formatting |
 | Maven Enforcer | Java/Maven versions, pinned plugins, dependency convergence |
 | CycloneDX | Software bill of materials (SBOM) |
-| Gitleaks, Trivy, CodeQL *(CI)* | Hardcoded secrets, vulnerable dependencies, data-flow security issues |
+| Gitleaks, Trivy, CodeQL *(CI)* | Hardcoded secrets, vulnerable dependencies (all HIGH/CRITICAL reported; fixable ones block), data-flow security issues |
 | Dependabot *(GitHub)* | Weekly dependency and Actions updates |
 
 ## Where each piece lives

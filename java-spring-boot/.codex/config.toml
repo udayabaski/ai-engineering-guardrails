@@ -1,0 +1,14 @@
+# Codex project configuration (docs/agent-security.md). Applies when Codex trusts this project;
+# with an older Codex, copy these settings into ~/.codex/config.toml.
+# The coding agent may write only inside the workspace, has no network, and asks before anything
+# outside that. Reviewer agents in .codex/agents/ run read-only.
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+
+[sandbox_workspace_write]
+network_access = false
+
+# Credentials are not passed to commands the agent runs.
+[shell_environment_policy]
+inherit = "core"
+exclude = ["*TOKEN*", "*SECRET*", "*PASSWORD*", "*_KEY", "AWS_*", "GH_*", "GITHUB_*"]

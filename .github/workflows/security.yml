@@ -38,6 +38,9 @@ jobs:
 
   dependencies:
     name: Vulnerable dependencies (Trivy on SBOM, Java)
+    permissions:
+      contents: read
+      security-events: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -60,9 +63,26 @@ jobs:
           curl -fsSLo trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
           echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum --check --strict
           tar -xzf trivy.tar.gz trivy
-      - name: Scan SBOM
-        # Fails on HIGH/CRITICAL with a fix available. Accepted risks go in .trivyignore with an
-        # owner, reason and expiry (docs/policy.md), never by lowering the severity here.
+      # 1. Report every HIGH/CRITICAL, fixed or not: job summary plus SARIF in code scanning, so an
+      #    unfixed vulnerability is visible and tracked even though it cannot fail the build yet.
+      - name: Report all HIGH/CRITICAL vulnerabilities (including unfixed)
+        if: always()
+        run: |
+          ./trivy sbom --exit-code 0 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml \
+            --format table --output trivy-report.txt target/classes/META-INF/sbom/application.cdx.json
+          ./trivy sbom --exit-code 0 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml \
+            --format sarif --output trivy.sarif target/classes/META-INF/sbom/application.cdx.json
+          { echo '## Trivy: HIGH and CRITICAL (fixed and unfixed)'; echo '```'; cat trivy-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload to code scanning
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: java-spring-boot/trivy.sarif
+          category: trivy-dependencies
+      # 2. Gate: fail on HIGH/CRITICAL that have a fix. Unfixed ones follow the vulnerability policy
+      #    (docs/policy.md): mitigate, accept with an expiring entry in .trivyignore.yaml, or block
+      #    the release. Never lower the severity here.
+      - name: Gate on fixable HIGH/CRITICAL
         run: >
-          ./trivy sbom --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed
+          ./trivy sbom --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml
           target/classes/META-INF/sbom/application.cdx.json
