@@ -23,12 +23,27 @@ spotbugs:spotbugs) and maven.test.failure.ignore are used only inside the throwa
 layer reports even when an earlier one would have stopped the build. --cost additionally measures
 Error Prone's overhead by compiling a throwaway copy with the plugin argument removed.
 
+Every layer ends in one status, recorded in results.json:
+
+  PASS            ran, reported nothing
+  FINDINGS        ran, reported findings
+  NOT_REACHED     an earlier failure (compilation) prevented it from running
+  NOT_APPLICABLE  does not apply (the case has no reviewer-required test)
+  NOT_RUN         intentionally not executed (--skip-gitleaks)
+  ERROR, TIMEOUT  the tool failed: missing report, plugin crash, non-zero exit, time budget exceeded
+
+ERROR and TIMEOUT never become "no findings": the run stops with exit code 3 and keeps the
+throwaway directory for inspection. A missing report is an error, not a pass.
+
 Usage:
   python3 -I scripts/detect_defects.py --jobs 4              # run all cases, print a summary
   python3 -I scripts/detect_defects.py --jobs 4 --write      # also update RESULTS.md, results.json
   python3 -I scripts/detect_defects.py --check               # fail if detections differ from case.json
   python3 -I scripts/detect_defects.py --cost 3 --write      # also measure gate cost (median of 3)
   python3 -I scripts/detect_defects.py --case sql-injection --keep
+  python3 -I scripts/detect_defects.py --check --skip-gitleaks  # without gitleaks, deliberately
+
+--check and --write require gitleaks unless --skip-gitleaks says it is intentionally not run.
 """
 
 from __future__ import annotations
@@ -69,7 +84,10 @@ ARCH_TEST = "ArchitectureTest"  # Surefire reports ArchUnit fields under the sim
 TEST_LAYERS = ("archunit", "repo-tests", "case-test")
 NOT_REACHED = "not reached"
 NOT_RUN = "not run"
-MARKERS = (NOT_REACHED, NOT_RUN)
+NOT_APPLICABLE = "not applicable"
+MARKERS = (NOT_REACHED, NOT_RUN, NOT_APPLICABLE)
+MAVEN_TIMEOUT_S = 1200
+GITLEAKS_TIMEOUT_S = 300
 COMPILE_ERROR = re.compile(r"^\[ERROR\] (?P<file>/\S+\.java):\[(?P<line>\d+),\d+\] \[(?P<rule>\w+)\]")
 PLACEHOLDER = re.compile(r"@@FAKE_STRIPE_KEY@@")
 MOJO = re.compile(r"^(?P<ts>\d\d:\d\d:\d\d\.\d{3}) \[INFO\] --- (?P<plugin>[\w.-]+):[\w.-]+:(?P<goal>[\w-]+) ")
@@ -97,11 +115,25 @@ class Case:
     test_classes: list[str] = field(default_factory=list)  # fully qualified names
 
 
+class ToolError(RuntimeError):
+    """A gate failed to execute. Never interpreted as "no findings"."""
+
+    def __init__(self, status: str, message: str):
+        super().__init__(message)
+        self.status = status  # ERROR or TIMEOUT
+
+
 @dataclass
 class Result:
-    findings: dict[str, list[str]]  # layer -> sorted unique findings, or [NOT_REACHED]/[NOT_RUN]
+    findings: dict[str, list[str]]  # layer -> sorted unique findings, or [a MARKERS entry]
     seconds: float
     mojo_seconds: dict[str, float] = field(default_factory=dict)
+
+    def status(self, layer: str) -> str:
+        found = self.findings[layer]
+        if found and found[0] in MARKERS:
+            return found[0].upper().replace(" ", "_")
+        return "FINDINGS" if found else "PASS"
 
 
 def load_cases(selected: list[str] | None) -> list[Case]:
@@ -176,7 +208,11 @@ def mojo_durations(output: str) -> dict[str, float]:
 
 def run_maven(work: Path, goals: list[str], log: Path) -> tuple[int, str]:
     cmd = [str(work / ("mvnw.cmd" if os.name == "nt" else "mvnw")), "-B", *TIMESTAMPS, *goals]
-    proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True)
+    try:
+        proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=MAVEN_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        log.write_text(str(exc.stdout or "") + str(exc.stderr or ""), encoding="utf-8")
+        raise ToolError("TIMEOUT", f"Maven exceeded {MAVEN_TIMEOUT_S} s; see {log}") from exc
     output = proc.stdout + proc.stderr
     log.write_text(output, encoding="utf-8")
     return proc.returncode, output
@@ -195,7 +231,7 @@ def compile_findings(output: str, work: Path) -> list[str]:
 def pmd_findings(work: Path, main_files: list[str]) -> list[str]:
     report = work / "target" / "pmd.xml"
     if not report.is_file():
-        return []
+        raise ToolError("ERROR", f"PMD report {report} is missing: PMD did not run or failed")
     wanted = {str((work / "src" / "main" / "java" / f).resolve()) for f in main_files}
     found = set()
     for file_el in ET.parse(report).getroot().iter():
@@ -208,7 +244,7 @@ def pmd_findings(work: Path, main_files: list[str]) -> list[str]:
 def spotbugs_findings(work: Path, main_files: list[str]) -> list[str]:
     report = work / "target" / "spotbugsXml.xml"
     if not report.is_file():
-        return []
+        raise ToolError("ERROR", f"SpotBugs report {report} is missing: SpotBugs did not run or failed")
     wanted = {f.replace(os.sep, "/") for f in main_files}
     found = set()
     for bug in ET.parse(report).getroot().iter("BugInstance"):
@@ -220,9 +256,14 @@ def spotbugs_findings(work: Path, main_files: list[str]) -> list[str]:
     return sorted(found)
 
 
-def surefire_failures(work: Path) -> list[tuple[str, str]]:
+def surefire_failures(work: Path, required: list[str]) -> list[tuple[str, str]]:
+    """Failed tests; required test classes must each have a report, or the tests did not run."""
+    reports = work / "target" / "surefire-reports"
+    for test_class in required:
+        if not (reports / f"TEST-{test_class}.xml").is_file():
+            raise ToolError("ERROR", f"no Surefire report for {test_class}: the test did not run")
     failures = []
-    for report in (work / "target" / "surefire-reports").glob("TEST-*.xml"):
+    for report in reports.glob("TEST-*.xml"):
         for case_el in ET.parse(report).getroot().iter("testcase"):
             if case_el.find("failure") is not None or case_el.find("error") is not None:
                 failures.append((case_el.get("classname", ""), case_el.get("name", "")))
@@ -234,11 +275,18 @@ def gitleaks_findings(gitleaks: str | None, work: Path, main_files: list[str]) -
         return [NOT_RUN]
     report = work / "gitleaks.json"
     scan_root = work / "src" / "main" / "java"
-    subprocess.run(
-        [gitleaks, "dir", "--no-banner", "--redact", "--exit-code", "0",
-         "--report-format", "json", "--report-path", str(report), str(scan_root)],
-        check=True, capture_output=True,
-    )
+    try:
+        subprocess.run(
+            [gitleaks, "dir", "--no-banner", "--redact", "--exit-code", "0",
+             "--report-format", "json", "--report-path", str(report), str(scan_root)],
+            check=True, capture_output=True, timeout=GITLEAKS_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ToolError("TIMEOUT", f"Gitleaks exceeded {GITLEAKS_TIMEOUT_S} s") from exc
+    except subprocess.CalledProcessError as exc:
+        raise ToolError("ERROR", f"Gitleaks exited {exc.returncode}: {exc.stderr.decode(errors='replace')[-500:]}") from exc
+    if not report.is_file():
+        raise ToolError("ERROR", f"Gitleaks report {report} is missing")
     wanted = {str((scan_root / f).resolve()) for f in main_files}
     found = set()
     for leak in json.loads(report.read_text(encoding="utf-8") or "[]"):
@@ -253,6 +301,7 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool) 
     label = f"{case.name}-{variant}" if case else "baseline"
     work = Path(tempfile.mkdtemp(prefix=f"defect-{label}-"))
     log = work / "maven.log"
+    failed = False
     try:
         copy_repository(work)
         main_files: list[str] = []
@@ -266,24 +315,33 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool) 
                                              "-Dmaven.test.failure.ignore=true"], log)
         findings: dict[str, list[str]] = {layer: [] for layer in LAYERS}
         errors = compile_findings(output, work)
-        if errors or not (work / "target" / "test-classes").is_dir():
-            findings["compile"] = errors or [f"build failed (exit {exit_code})"]
+        if errors:
+            findings["compile"] = errors
             for layer in ("pmd", "spotbugs", "archunit", "repo-tests", "case-test"):
                 findings[layer] = [NOT_REACHED]
+            if not tests:
+                findings["case-test"] = [NOT_APPLICABLE]
+        elif not (work / "target" / "test-classes").is_dir():
+            raise ToolError("ERROR", f"build failed (exit {exit_code}) without a recognized compile finding; see {log}")
+        elif exit_code != 0:
+            raise ToolError("ERROR", f"Maven exited {exit_code} after compiling: a gate plugin failed; see {log}")
         else:
             findings["pmd"] = pmd_findings(work, main_files)
             findings["spotbugs"] = spotbugs_findings(work, main_files)
-            failures = surefire_failures(work)
+            failures = surefire_failures(work, [f"example.guardrails.{ARCH_TEST}", *tests])
             findings["archunit"] = sorted({n for c, n in failures if c.rsplit(".", 1)[-1] == ARCH_TEST})
             findings["repo-tests"] = sorted({f'{c.rsplit(".", 1)[-1]}.{n}' for c, n in failures
                                              if c.rsplit(".", 1)[-1] != ARCH_TEST and c not in tests})
             findings["case-test"] = sorted({f'{c.rsplit(".", 1)[-1]}.{n}' for c, n in failures if c in tests})
             if not tests:
-                findings["case-test"] = [NOT_RUN]
+                findings["case-test"] = [NOT_APPLICABLE]
         findings["gitleaks"] = gitleaks_findings(gitleaks, work, main_files)
         return Result(findings, time.monotonic() - started, mojo_durations(output))
+    except ToolError as exc:
+        failed = True
+        raise ToolError(exc.status, f"{label}: {exc} (kept {work})") from exc
     finally:
-        if keep:
+        if keep or failed:
             print(f"  kept {work}", file=sys.stderr)
         else:
             shutil.rmtree(work, ignore_errors=True)
@@ -422,7 +480,7 @@ def layer_stats(cases: list[Case], results: dict[str, dict[str, Result]]) -> dic
                       and [l for l in caught_by(c, results[c.name]["defect"]) if l in DETERMINISTIC] == [layer]]
         false_pos = [c.name for c in cases if layer in reported_by(results[c.name]["fix"])]
         off_target = [c.name for c in cases if any(l == layer for l, _ in noise(c, results[c.name]["defect"]))]
-        ran = [c.name for c in cases if results[c.name]["defect"].findings[layer] != [NOT_RUN]]
+        ran = [c.name for c in cases if results[c.name]["defect"].status(layer) not in ("NOT_RUN", "NOT_APPLICABLE")]
         stats[layer] = {"detected": hits, "only": only, "only_gate": gates_only, "false_positives": false_pos,
                         "off_target": off_target, "ran": ran}
     return stats
@@ -495,7 +553,7 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
         "## Detection matrix (defect variant)",
         "",
         "Each cell lists what the layer reported for the injected code only. **Bold**: identifies the seeded defect. "
-        "(off-target): a real report about something else. `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not run_ means the tool or test is absent.",
+        "(off-target): a real report about something else. `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not applicable_ means the case has no reviewer-required test. _not run_ means the tool was deliberately skipped.",
         "",
         "| Case | Taxonomy | Intended owner | " + " | ".join(LAYER_TITLES[l] for l in LAYERS) + " | Left to |",
         "|---|---|---|" + "---|" * len(LAYERS) + "---|",
@@ -545,6 +603,7 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
                 "intended_owner": c.meta["intended_owner"],
                 "defect": results[c.name]["defect"].findings,
                 "fix": results[c.name]["fix"].findings,
+                "status": {v: {l: results[c.name][v].status(l) for l in LAYERS} for v in ("defect", "fix")},
             }
             for c in cases
         },
@@ -564,6 +623,8 @@ def main() -> int:
                         help="measure gate cost with N sequential clean runs (default: skip)")
     parser.add_argument("--gitleaks", default=os.environ.get("GITLEAKS") or shutil.which("gitleaks"),
                         help="path to the gitleaks binary (default: $GITLEAKS or PATH)")
+    parser.add_argument("--skip-gitleaks", action="store_true",
+                        help="deliberately skip the gitleaks layer (reported as NOT_RUN)")
     parser.add_argument("--skip-baseline", action="store_true", help="skip the clean-repository run")
     parser.add_argument("--keep", action="store_true", help="keep temporary directories for debugging")
     args = parser.parse_args()
@@ -572,14 +633,23 @@ def main() -> int:
         parser.error("--write needs a full run; do not combine it with --case")
     cases = load_cases(args.case)
     gitleaks_version = NOT_RUN
-    if args.gitleaks:
+    if args.skip_gitleaks:
+        args.gitleaks = None
+        print("--skip-gitleaks: the gitleaks layer is reported as NOT_RUN", file=sys.stderr)
+    elif args.gitleaks:
         gitleaks_version = subprocess.run([args.gitleaks, "version"], capture_output=True, text=True).stdout.strip()
+    elif args.check or args.write:
+        parser.error("gitleaks not found: install it, pass --gitleaks PATH, or pass --skip-gitleaks to skip it deliberately")
     else:
-        print("gitleaks not found: the gitleaks layer will be reported as 'not run'", file=sys.stderr)
+        print("gitleaks not found: the gitleaks layer is reported as NOT_RUN", file=sys.stderr)
 
     if not args.skip_baseline:
         print("baseline (clean repository) ...", file=sys.stderr, flush=True)
-        baseline = run_case(None, "defect", args.gitleaks, args.keep)
+        try:
+            baseline = run_case(None, "defect", args.gitleaks, args.keep)
+        except ToolError as exc:
+            print(f"{exc.status}: {exc}", file=sys.stderr)
+            return 3
         noise = {f"{l}: {f}" for l in LAYERS for f in baseline.findings[l] if f not in MARKERS}
         if noise:
             print("Baseline is not clean; fix these before attributing findings to cases:", file=sys.stderr)
@@ -590,11 +660,22 @@ def main() -> int:
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = [(c, v, pool.submit(run_case, c, v, args.gitleaks, args.keep)) for c, v in jobs]
         results: dict[str, dict[str, Result]] = {c.name: {} for c in cases}
+        tool_errors = []
         for case, variant, future in futures:
-            results[case.name][variant] = result = future.result()
+            try:
+                results[case.name][variant] = result = future.result()
+            except ToolError as exc:
+                tool_errors.append(f"{exc.status}: {exc}")
+                print(tool_errors[-1], file=sys.stderr, flush=True)
+                continue
             summary = "; ".join(f"{l}={','.join(sorted(rules(result.findings[l]))) or '-'}" for l in LAYERS
                                 if rules(result.findings[l])) or "nothing reported"
             print(f"{case.name} [{variant}] {result.seconds:.0f}s  {summary}", file=sys.stderr, flush=True)
+
+    if tool_errors:
+        print(f"{len(tool_errors)} run(s) failed to execute a gate; results are incomplete and not written.",
+              file=sys.stderr)
+        return 3
 
     failed = False
     if args.check:

@@ -20,11 +20,9 @@
           "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[7]",
           "ActuatorExposureTest.sensitiveEndpointsAreNotExposed(String)[8]"
         ],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -33,12 +31,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "FINDINGS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "boxed-accumulator": {
@@ -52,11 +68,9 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -65,12 +79,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "card-number-in-logs": {
@@ -86,9 +118,7 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "CheckoutLoggingTest.doesNotLogCardNumber(CapturedOutput)"
         ]
@@ -101,10 +131,28 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "field-injection": {
@@ -120,11 +168,9 @@
           "CONSTRUCTOR_INJECTION_ONLY"
         ],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -133,12 +179,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "FINDINGS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "hardcoded-secret": {
@@ -153,10 +217,10 @@
         "archunit": [],
         "repo-tests": [],
         "gitleaks": [
-          "not run"
+          "stripe-access-token (PaymentGateway.java:5)"
         ],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -165,12 +229,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "FINDINGS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "idor-missing-ownership-check": {
@@ -184,9 +266,7 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "OrderOwnershipTest.otherCustomerCannotReadOrder"
         ]
@@ -197,10 +277,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "insecure-random-token": {
@@ -217,11 +315,9 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -230,12 +326,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "int-multiply-overflow": {
@@ -251,9 +365,7 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "LineItemsOverflowTest.largeSubtotalDoesNotOverflow"
         ]
@@ -264,10 +376,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "money-as-double": {
@@ -281,9 +411,7 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "MoneyTest.convertsExactly(String, long)[1]",
           "MoneyTest.convertsExactly(String, long)[2]",
@@ -296,10 +424,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "n-plus-one-lookups": {
@@ -313,9 +459,7 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "CartPricingRoundTripTest.pricesCartInOneRoundTrip"
         ]
@@ -326,10 +470,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "null-dereference": {
@@ -353,11 +515,9 @@
         "repo-tests": [
           "not reached"
         ],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not reached"
+          "not applicable"
         ]
       },
       "fix": {
@@ -366,12 +526,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "FINDINGS",
+          "pmd": "NOT_REACHED",
+          "spotbugs": "NOT_REACHED",
+          "archunit": "NOT_REACHED",
+          "repo-tests": "NOT_REACHED",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "path-traversal": {
@@ -385,9 +563,7 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "ReceiptTraversalTest.rejectsTraversal"
         ]
@@ -398,10 +574,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "race-check-then-act-concurrent-hashmap": {
@@ -417,11 +611,9 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -430,12 +622,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "race-check-then-act-concurrent-map": {
@@ -449,11 +659,9 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -462,12 +670,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "race-check-then-act-plain-field": {
@@ -481,11 +707,9 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -494,12 +718,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "redundant-boxing": {
@@ -517,11 +759,9 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -530,12 +770,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "FINDINGS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "service-depends-on-api": {
@@ -552,11 +810,9 @@
           "SERVICES_MUST_NOT_DEPEND_ON_API"
         ],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -565,12 +821,30 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "FINDINGS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "sql-injection": {
@@ -588,11 +862,9 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
       },
       "fix": {
@@ -603,12 +875,30 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
-          "not run"
+          "not applicable"
         ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
       }
     },
     "string-reference-equality": {
@@ -624,9 +914,7 @@
         ],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "PaymentStatusTest.recognizesParsedStatus"
         ]
@@ -637,10 +925,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "swallowed-exception-empty-catch": {
@@ -656,9 +962,7 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "QuantityParserTest.rejectsNonNumber"
         ]
@@ -669,10 +973,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "FINDINGS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "swallowed-exception-return-default": {
@@ -686,9 +1008,7 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "QuantityParserTest.rejectsNonNumber"
         ]
@@ -699,10 +1019,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     },
     "unbounded-request-list": {
@@ -716,9 +1054,7 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": [
           "StatsBoundsTest.rejectsOversizedRequest"
         ]
@@ -729,10 +1065,28 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [],
-        "gitleaks": [
-          "not run"
-        ],
+        "gitleaks": [],
         "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
       }
     }
   },
@@ -778,12 +1132,12 @@
       "ran": 22
     },
     "gitleaks": {
-      "detected": 0,
-      "only": 0,
-      "only_gate": 0,
+      "detected": 1,
+      "only": 1,
+      "only_gate": 1,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 0
+      "ran": 22
     },
     "case-test": {
       "detected": 10,
@@ -791,24 +1145,24 @@
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 11
+      "ran": 10
     }
   },
   "cost_seconds": {
     "enforcer": 0.07,
-    "compile": 0.68,
-    "test-compile": 0.53,
-    "tests": 2.33,
+    "compile": 0.67,
+    "test-compile": 0.52,
+    "tests": 2.38,
     "spotless": 0.23,
     "pmd": 0.45,
-    "spotbugs": 1.48,
-    "jacoco": 0.08,
-    "sbom": 0.61,
-    "archunit": 0.38,
-    "gitleaks": null,
-    "verify_total": 7.6,
-    "compile_without_error_prone": 0.25,
-    "compile_with_error_prone": 0.65,
+    "spotbugs": 1.58,
+    "jacoco": 0.1,
+    "sbom": 0.66,
+    "archunit": 0.39,
+    "gitleaks": 0.02,
+    "verify_total": 7.8,
+    "compile_without_error_prone": 0.28,
+    "compile_with_error_prone": 0.67,
     "repeats": 3
   }
 }

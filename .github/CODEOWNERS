@@ -21,6 +21,18 @@
 /java-spring-boot/docs/policy.md              @udayabaski
 /java-spring-boot/.claude/settings.json       @udayabaski
 /java-spring-boot/.claude/hooks/              @udayabaski
-/java-spring-boot/src/test/java/example/guardrails/ArchitectureTest.java  @udayabaski
-/java-spring-boot/scripts/detect_defects.py   @udayabaski
-/java-spring-boot/examples/defects/**/case.json  @udayabaski
+
+# Java reviewer agents, skills and assistant instructions
+/java-spring-boot/docs/reviewers/             @udayabaski
+/java-spring-boot/.claude/agents/             @udayabaski
+/java-spring-boot/.claude/skills/             @udayabaski
+/java-spring-boot/.codex/                     @udayabaski
+/java-spring-boot/.agents/                    @udayabaski
+
+# Java tests, the seeded-defect harness, cases and expectations
+/java-spring-boot/src/test/                   @udayabaski
+/java-spring-boot/scripts/                    @udayabaski
+/java-spring-boot/examples/defects/           @udayabaski
+
+# Project generator: what every new project starts with
+/scripts/                                     @udayabaski

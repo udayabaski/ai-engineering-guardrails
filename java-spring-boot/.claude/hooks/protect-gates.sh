@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# PreToolUse hook: require explicit human approval before an agent edits a quality-gate file.
+# PreToolUse hook: require explicit human approval before an agent edits a guardrail definition.
 #
 # Agents must not change the definition of success to achieve success. This hook turns edits to
-# gate configuration into a permission prompt with a reason. It is a guardrail, not a security
+# gate configuration, reviewer agents, skills and assistant instructions into a permission prompt
+# with a reason. Ordinary test edits are not prompted; CODEOWNERS review covers src/test/. It is a guardrail, not a security
 # boundary: shell commands can still write files. The enforced boundary is CODEOWNERS review plus
 # branch protection (see docs/policy.md).
 #
@@ -20,17 +21,19 @@ rel="${rel#./}"
 
 case "$rel" in
   pom.xml | .mvn/* | mvnw | mvnw.cmd | config/* | \
-    .github/workflows/* | .github/CODEOWNERS | .github/dependabot.yml | \
-    AGENTS.md | CLAUDE.md | docs/policy.md | \
-    .claude/settings.json | .claude/hooks/* | \
+    .github/workflows/* | .github/rulesets/* | .github/CODEOWNERS | .github/dependabot.yml | \
+    AGENTS.md | CLAUDE.md | docs/policy.md | docs/reviewers/* | \
+    .claude/settings.json | .claude/hooks/* | .claude/agents/* | .claude/skills/* | \
+    .codex/* | .agents/* | \
+    .github/copilot-instructions.md | .github/agents/* | .github/skills/* | \
     .gitleaksignore | .trivyignore | \
     src/test/java/*/ArchitectureTest.java | \
-    scripts/detect_defects.py | examples/defects/*/case.json)
+    scripts/* | examples/defects/*)
     jq -n --arg path "$rel" '{
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "ask",
-        permissionDecisionReason: ("\($path) is quality-gate configuration (docs/policy.md). Changing it needs human approval; never edit it to make a failing check pass.")
+        permissionDecisionReason: ("\($path) is a guardrail definition: a quality gate, reviewer, skill, instruction or experiment file (docs/policy.md). Changing it needs human approval; never edit it to make a failing check pass.")
       }
     }'
     ;;
