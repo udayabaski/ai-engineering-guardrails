@@ -1,0 +1,279 @@
+package example.guardrails.review;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import example.guardrails.review.Git.ChangedFile;
+import example.guardrails.review.ReviewGate.Decision;
+import example.guardrails.review.ReviewPlan.Plan;
+import example.guardrails.review.ReviewPlan.Risk;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+
+/** The review harness: classifier, schema, gate decisions, and binding to the exact diff. */
+class ReviewHarnessTest {
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final JsonNode REGISTRY = read("guardrails.yaml", true);
+  private static final JsonNode SCHEMA = read("docs/review-result.schema.json", false);
+  private static final Set<String> POLICIES = Set.of("SEC-001", "PERF-004");
+
+  private static JsonNode read(String file, boolean yaml) {
+    try {
+      String text = Files.readString(Path.of(file));
+      return yaml ? YAMLMapper.builder().build().readTree(text) : JSON.readTree(text);
+    } catch (IOException e) {
+      throw new IllegalStateException(file, e);
+    }
+  }
+
+  private static Plan plan(ChangedFile... files) {
+    return new ReviewPlan(REGISTRY).classify(List.of(files));
+  }
+
+  private static ChangedFile file(String path, String... added) {
+    return new ChangedFile(path, List.of(added), added.length);
+  }
+
+  // ---- Classifier ----
+
+  @Test
+  void addedAnnotationsAndPathsSelectReviewers() {
+    Plan plan =
+        plan(
+            file("src/main/java/a/service/OrderService.java", "  @Transactional", "  @Async"),
+            file("pom.xml", "<dependency>"));
+    assertThat(plan.areas()).containsExactly("concurrency", "dependencies", "persistence");
+    assertThat(plan.reviewers())
+        .containsOnlyKeys("spring-reviewer", "reliability-reviewer", "dependency-reviewer");
+    assertThat(plan.risk()).isEqualTo(Risk.MEDIUM);
+  }
+
+  @Test
+  void securityChangesAreHighRiskAndNeedATestReviewer() {
+    Plan plan =
+        plan(
+            file(
+                "src/main/java/a/config/SecurityConfig.java",
+                "    .requestMatchers(\"/x\").hasRole(\"ADMIN\")"));
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+    assertThat(plan.reviewers()).containsKeys("security-reviewer", "test-reviewer");
+  }
+
+  @Test
+  void docsAndTestCodeAloneNeedNoReview() {
+    Plan plan =
+        plan(
+            file("README.md", "@Transactional"),
+            file("src/test/java/a/ServiceTest.java", "@Transactional"));
+    assertThat(plan.risk()).isEqualTo(Risk.NONE);
+    assertThat(plan.reviewers()).isEmpty();
+  }
+
+  // ---- Schema ----
+
+  private static ObjectNode review(String reviewer, String decision) {
+    ObjectNode review = JSON.createObjectNode();
+    review.put("reviewer", reviewer).put("status", "completed").put("decision", decision);
+    review.putArray("findings");
+    review.putArray("unverified_areas");
+    return review;
+  }
+
+  private static ObjectNode finding(
+      ObjectNode review, String severity, String status, String evidence) {
+    ObjectNode f = review.withArray("findings").addObject();
+    f.put("policy_id", "SEC-001").put("severity", severity).put("confidence", "HIGH");
+    f.put("file", "OrderController.java").put("line", 42).put("category", "OBJECT_AUTHORIZATION");
+    f.put("description", "Customer B reads customer A's order by id");
+    ObjectNode verification =
+        f.putObject("verification").put("type", "integration-test").put("status", status);
+    if (evidence != null) {
+      verification.put("evidence", evidence);
+    }
+    return f;
+  }
+
+  @Test
+  void schemaAcceptsAValidReviewAndRejectsMalformedOnes() {
+    ObjectNode valid = review("security-reviewer", "CHANGES_REQUIRED");
+    finding(valid, "HIGH", "required", null);
+    assertThat(SchemaValidator.validate(SCHEMA, valid)).isEmpty();
+
+    ObjectNode bad = review("security-reviewer", "LGTM");
+    finding(bad, "SEVERE", "required", null).put("extra", true);
+    bad.remove("unverified_areas");
+    assertThat(SchemaValidator.validate(SCHEMA, bad))
+        .anyMatch(e -> e.contains("$.decision"))
+        .anyMatch(e -> e.contains("severity"))
+        .anyMatch(e -> e.contains("extra is not allowed"))
+        .anyMatch(e -> e.contains("unverified_areas is required"));
+  }
+
+  // ---- Gate ----
+
+  private static Decision gate(
+      Plan plan, Map<String, JsonNode> reviews, boolean escalationApproved) {
+    return ReviewGate.decide(
+        plan,
+        reviews,
+        "sha256:current",
+        SCHEMA,
+        POLICIES,
+        evidence -> evidence.startsWith("OrderApiTest"),
+        escalationApproved);
+  }
+
+  private static ObjectNode bound(ObjectNode review, String fingerprint) {
+    review
+        .putObject("binding")
+        .put("commit", "abc1234")
+        .put("base", "def5678")
+        .put("diff_fingerprint", fingerprint)
+        .put("recorded_at", "2026-11-28T00:00:00Z");
+    return review;
+  }
+
+  private static final Plan SECURITY =
+      new Plan(Risk.HIGH, List.of("authorization"), Map.of("security-reviewer", List.of("reason")));
+
+  @Test
+  void missingStaleOrIncompleteReviewsBlock() {
+    assertThat(gate(SECURITY, Map.of(), false).problems())
+        .singleElement()
+        .asString()
+        .contains("missing");
+    ObjectNode stale = bound(review("security-reviewer", "APPROVED"), "sha256:older");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", stale), false).problems())
+        .singleElement()
+        .asString()
+        .contains("stale");
+    ObjectNode incomplete =
+        bound(review("security-reviewer", "APPROVED"), "sha256:current")
+            .put("status", "incomplete");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", incomplete), false).problems())
+        .singleElement()
+        .asString()
+        .contains("incomplete");
+  }
+
+  @Test
+  void unverifiedHighFindingsBlockUntilATestProvesTheFix() {
+    ObjectNode open = bound(review("security-reviewer", "CHANGES_REQUIRED"), "sha256:current");
+    finding(open, "HIGH", "required", null);
+    assertThat(gate(SECURITY, Map.of("security-reviewer", open), false).passed()).isFalse();
+
+    ObjectNode fabricated = bound(review("security-reviewer", "APPROVED"), "sha256:current");
+    finding(fabricated, "HIGH", "passed", "NoSuchTest");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", fabricated), false).problems())
+        .singleElement()
+        .asString()
+        .contains("not a test or rule in this repository");
+
+    ObjectNode proven = bound(review("security-reviewer", "APPROVED"), "sha256:current");
+    finding(proven, "HIGH", "passed", "OrderApiTest#aCustomerCannotReadAnotherCustomersOrder");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", proven), false).passed()).isTrue();
+  }
+
+  @Test
+  void escalationNeedsAHumanAndUnknownPoliciesAreRejected() {
+    ObjectNode escalated = bound(review("security-reviewer", "ESCALATE"), "sha256:current");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", escalated), false).passed()).isFalse();
+    assertThat(gate(SECURITY, Map.of("security-reviewer", escalated), true).passed()).isTrue();
+
+    ObjectNode unknown = bound(review("security-reviewer", "APPROVED"), "sha256:current");
+    finding(unknown, "LOW", "not-applicable", null).put("policy_id", "SEC-999");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", unknown), false).problems())
+        .singleElement()
+        .asString()
+        .contains("SEC-999");
+  }
+
+  @Test
+  void duplicateFindingsFromDifferentReviewersAreMerged() {
+    Plan two =
+        new Plan(
+            Risk.HIGH,
+            List.of(),
+            Map.of("security-reviewer", List.of(), "test-reviewer", List.of()));
+    ObjectNode a = bound(review("security-reviewer", "APPROVED"), "sha256:current");
+    finding(a, "MEDIUM", "not-applicable", null);
+    ObjectNode b = bound(review("test-reviewer", "APPROVED"), "sha256:current");
+    finding(b, "HIGH", "passed", "OrderApiTest");
+    Decision decision = gate(two, Map.of("security-reviewer", a, "test-reviewer", b), false);
+    assertThat(decision.passed()).isTrue();
+    assertThat(decision.findings())
+        .singleElement()
+        .asString()
+        .contains("security-reviewer")
+        .contains("test-reviewer");
+  }
+
+  // ---- End to end: a review is bound to the exact diff ----
+
+  @Test
+  void aReviewStopsCountingWhenTheCodeChanges(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Files.createDirectories(repo.resolve("docs"));
+    Files.copy(Path.of("guardrails.yaml"), repo.resolve("guardrails.yaml"));
+    Files.copy(
+        Path.of("docs/review-result.schema.json"), repo.resolve("docs/review-result.schema.json"));
+    Path service = repo.resolve("src/main/java/a/service/Orders.java");
+    Files.createDirectories(service.getParent());
+    Files.writeString(service, "class Orders {}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    commit(git, service, "class Orders {\n  @Transactional void place() {}\n}\n");
+
+    String[] gate = {"gate", "--base", "main"};
+    assertThat(ReviewCli.run(repo, gate, empty())).as("no reviews yet").isEqualTo(1);
+    for (String reviewer : List.of("spring-reviewer", "reliability-reviewer")) {
+      assertThat(
+              ReviewCli.run(
+                  repo,
+                  new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                  json(review(reviewer, "APPROVED"))))
+          .isZero();
+    }
+    assertThat(ReviewCli.run(repo, gate, empty())).as("reviewed").isZero();
+
+    commit(git, service, "class Orders {\n  @Transactional void place() { cancel(); }\n}\n");
+    assertThat(ReviewCli.run(repo, gate, empty())).as("code changed after review").isEqualTo(1);
+  }
+
+  private static void commit(Git git, Path file, String content) throws Exception {
+    Files.writeString(file, content);
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "change");
+  }
+
+  private static boolean gitAvailable(Git git) {
+    try {
+      git.run("--version");
+      return true;
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  private static ByteArrayInputStream empty() {
+    return new ByteArrayInputStream(new byte[0]);
+  }
+
+  private static ByteArrayInputStream json(JsonNode node) {
+    return new ByteArrayInputStream(node.toString().getBytes(StandardCharsets.UTF_8));
+  }
+}

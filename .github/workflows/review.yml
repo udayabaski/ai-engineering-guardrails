@@ -1,0 +1,36 @@
+name: Review
+# Risk-based review gate (docs/review-orchestration.md). Every reviewer the change requires (risk
+# classifier, guardrails.yaml) must have a completed review, valid against
+# docs/review-result.schema.json and bound to this exact diff; unverified HIGH/CRITICAL findings and
+# unresolved escalations block. A maintainer resolves an escalation with the label
+# review-escalation-approved.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  review:
+    name: Review coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: java-spring-boot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}"
+        env:
+          REVIEW_ESCALATION_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'review-escalation-approved') }}

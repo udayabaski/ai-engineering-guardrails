@@ -42,6 +42,9 @@ Each rule has exactly one gating owner. Other tools may report the same issue, b
 - **Add when the project needs it:** Testcontainers (first database or broker), JMH (first measured hot path; levels and run rules in [performance.md](performance.md)), Gatling or k6 (first deployed service), Trivy image scan (first container image), OpenTelemetry (first collector), JFR (built into the JDK: `-XX:StartFlightRecording`).
 - **Not used:** Checkstyle (overlaps Spotless and PMD). SonarQube is optional for organizations that already run it as a dashboard; it must not become a second gate.
 
+## Review orchestration
+The reviewers a change needs are decided by a deterministic classifier over its diff (`guardrails.yaml`, `review.triggers`), not by the coding agent's judgment alone. Each review uses the common schema (`review-result.schema.json`) and is bound to the exact diff; the required `Review coverage` check fails on missing, stale or incomplete reviews, unverified HIGH/CRITICAL findings, evidence that does not exist, and unresolved escalations ([review-orchestration.md](review-orchestration.md)).
+
 ## Guardrail registry
 [`guardrails.yaml`](../guardrails.yaml) is the canonical statement of this stack's standard: the stack, the quality floor, the protected paths and where each is enforced, the agents and skills that exist once per assistant, the reviewers each risk area needs, and every policy with the tools, tests and reviewers that enforce it and the seeded cases that prove it. Version 1 does not generate configuration. `GuardrailsRegistryTest` fails the build on drift: an agent or skill that differs between assistants, a protected path missing from the hook, the shell guard or CODEOWNERS, a coverage floor or SpotBugs setting that differs from `pom.xml`, or a policy naming a rule that is not configured, is excluded, or did not catch its seeded case. Change the registry and the configuration in the same pull request.
 

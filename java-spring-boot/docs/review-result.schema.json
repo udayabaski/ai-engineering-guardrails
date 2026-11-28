@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "review-result.schema.json",
+  "title": "Reviewer result",
+  "description": "What every reviewer agent returns. tools/review/review.sh record validates it and adds the binding (commit, base, diff_fingerprint); a review counts only for the exact diff it was recorded against.",
+  "type": "object",
+  "required": ["reviewer", "status", "findings", "unverified_areas", "decision"],
+  "additionalProperties": false,
+  "properties": {
+    "reviewer": {"type": "string", "description": "Agent name, e.g. security-reviewer"},
+    "status": {"enum": ["completed", "incomplete"], "description": "incomplete: the reviewer could not finish (missing context, tool limits); never counts as a review"},
+    "summary": {"type": "string"},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["policy_id", "severity", "confidence", "file", "line", "category", "description", "verification"],
+        "additionalProperties": false,
+        "properties": {
+          "policy_id": {"type": "string", "description": "A policy id from guardrails.yaml, or OTHER"},
+          "severity": {"enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]},
+          "confidence": {"enum": ["HIGH", "MEDIUM", "LOW"]},
+          "file": {"type": "string"},
+          "line": {"type": "integer", "minimum": 0},
+          "category": {"type": "string", "description": "UPPER_SNAKE_CASE, e.g. OBJECT_AUTHORIZATION"},
+          "description": {"type": "string", "description": "Failure scenario: input, state and the wrong outcome"},
+          "recommendation": {"type": "string"},
+          "verification": {
+            "type": "object",
+            "required": ["type", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "type": {"enum": ["unit-test", "integration-test", "static-rule", "benchmark", "load-test", "manual"]},
+              "status": {"enum": ["required", "passed", "not-applicable"]},
+              "evidence": {"type": "string", "description": "For passed: the test class (and method) or rule that proves the fix, present in this repository"}
+            }
+          }
+        }
+      }
+    },
+    "unverified_areas": {"type": "array", "items": {"type": "string"}, "description": "What the reviewer could not check, stated rather than silently skipped"},
+    "decision": {"enum": ["APPROVED", "CHANGES_REQUIRED", "ESCALATE"]},
+    "binding": {
+      "type": "object",
+      "description": "Added by the recorder, never by the reviewer",
+      "required": ["commit", "base", "diff_fingerprint", "recorded_at"],
+      "additionalProperties": false,
+      "properties": {
+        "commit": {"type": "string"},
+        "base": {"type": "string"},
+        "diff_fingerprint": {"type": "string"},
+        "recorded_at": {"type": "string"}
+      }
+    }
+  }
+}

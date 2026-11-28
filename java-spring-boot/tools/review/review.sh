@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Risk-based review harness (docs/review-orchestration.md).
+#   tools/review/review.sh plan   [--base REF]                    which reviewers this change needs
+#   tools/review/review.sh record --reviewer NAME [--base REF] < result.json
+#   tools/review/review.sh gate   [--base REF]                    the CI check
+# Run from the project directory. REF defaults to origin/main.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+cp_file=target/review-classpath.txt
+cli=$(find target/test-classes -name ReviewCli.class 2>/dev/null | head -1)
+if [[ -z "$cli" || ! -f $cp_file ]]; then
+  ./mvnw -B -q test-compile dependency:build-classpath -Dmdep.outputFile="$cp_file" -Dmdep.includeScope=test >&2
+  cli=$(find target/test-classes -name ReviewCli.class | head -1)
+fi
+main=${cli#target/test-classes/}
+main=${main%.class}
+exec java -cp "target/test-classes:target/classes:$(cat "$cp_file")" "${main//\//.}" "$@"

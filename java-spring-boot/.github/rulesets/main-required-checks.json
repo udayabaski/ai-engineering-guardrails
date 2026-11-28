@@ -48,6 +48,10 @@
           {
             "context": "analyze",
             "integration_id": 15368
+          },
+          {
+            "context": "Review coverage",
+            "integration_id": 15368
           }
         ]
       }

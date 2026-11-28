@@ -262,6 +262,13 @@ class GuardrailsRegistryTest {
         }
       }
     }
+    for (JsonNode trigger : REGISTRY.at("/review/triggers")) {
+      soft.assertThat(REGISTRY.at("/review/required_for").has(trigger.get("area").asString()))
+          .as(
+              "review trigger area %s has no reviewers in review.required_for",
+              trigger.get("area").asString())
+          .isTrue();
+    }
     for (var area : REGISTRY.at("/review/required_for").properties()) {
       soft.assertThat(agents)
           .as("review.required_for.%s", area.getKey())
