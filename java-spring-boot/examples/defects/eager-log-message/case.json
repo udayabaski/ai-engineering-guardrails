@@ -15,5 +15,11 @@
   ],
   "fix_expect": [
     "spotbugs:CRLF_INJECTION_LOGS"
-  ]
+  ],
+  "labels": {
+    "spotbugs:CRLF_INJECTION_LOGS": {
+      "verdict": "valid-unrelated",
+      "reason": "Caller-supplied strings are logged to plain-text logs, so a CR/LF in them could forge a line. Real, and separate from the eager message construction being tested."
+    }
+  }
 }

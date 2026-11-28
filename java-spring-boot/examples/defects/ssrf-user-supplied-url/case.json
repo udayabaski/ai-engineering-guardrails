@@ -1,0 +1,16 @@
+{
+  "title": "Server fetches a caller-supplied URL",
+  "category": "security",
+  "taxonomy": "SEC-SSRF",
+  "description": "Fetches any URL the caller sends, so a request can reach localhost, cloud metadata (169.254.169.254) or internal services.",
+  "intended_owner": "test",
+  "reviewer": "security-reviewer",
+  "evidence": "test that non-allowlisted hosts are refused before connecting (ImageFetcherTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:ImageFetcherTest.refusesHostsOutsideTheAllowlist(String)[1]",
+    "case-test:ImageFetcherTest.refusesHostsOutsideTheAllowlist(String)[2]",
+    "case-test:ImageFetcherTest.refusesHostsOutsideTheAllowlist(String)[3]"
+  ],
+  "fix_expect": []
+}

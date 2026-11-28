@@ -1,0 +1,7 @@
+{
+  "title": "XML parser with DOCTYPEs refused",
+  "kind": "control",
+  "description": "DocumentBuilderFactory with disallow-doctype-decl and secure processing.",
+  "expect": [],
+  "labels": {}
+}

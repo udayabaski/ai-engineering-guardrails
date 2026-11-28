@@ -1035,6 +1035,23 @@
       }
     }
   },
+  "controls": {},
+  "outside_target": [
+    {
+      "case": "connection-leak",
+      "variant": "defect",
+      "layer": "spotbugs",
+      "finding": "EI_EXPOSE_REP2 (OrderReport.java:18)",
+      "verdict": "false-positive"
+    },
+    {
+      "case": "non-idempotent-consumer",
+      "variant": "defect",
+      "layer": "spotbugs",
+      "finding": "URF_UNREAD_FIELD (PaymentService.java:31)",
+      "verdict": "valid-unrelated"
+    }
+  ],
   "layers": {
     "compile": {
       "detected": 0,
@@ -1042,7 +1059,10 @@
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 20
+      "ran": 20,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "pmd": {
       "detected": 0,
@@ -1050,7 +1070,10 @@
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 20
+      "ran": 20,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "spotbugs": {
       "detected": 5,
@@ -1058,7 +1081,10 @@
       "only_gate": 3,
       "false_positives": 0,
       "off_target": 2,
-      "ran": 20
+      "ran": 20,
+      "valid-unrelated": 1,
+      "false-positive": 1,
+      "unverified": 0
     },
     "archunit": {
       "detected": 3,
@@ -1066,7 +1092,10 @@
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 20
+      "ran": 20,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "repo-tests": {
       "detected": 17,
@@ -1074,7 +1103,10 @@
       "only_gate": 13,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 20
+      "ran": 20,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "gitleaks": {
       "detected": 0,
@@ -1082,7 +1114,10 @@
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 20
+      "ran": 20,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "case-test": {
       "detected": 0,
@@ -1090,7 +1125,10 @@
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 0
+      "ran": 0,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     }
   },
   "cost_seconds": null

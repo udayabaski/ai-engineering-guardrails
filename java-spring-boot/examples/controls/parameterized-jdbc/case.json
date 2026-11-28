@@ -1,0 +1,14 @@
+{
+  "title": "Parameterized query through a DataSource",
+  "kind": "control",
+  "description": "A PreparedStatement with a bind parameter, connection from a DataSource, every resource closed.",
+  "expect": [
+    "spotbugs:EI_EXPOSE_REP2"
+  ],
+  "labels": {
+    "spotbugs:EI_EXPOSE_REP2": {
+      "verdict": "false-positive",
+      "reason": "The stored field is the DataSource injected through the constructor; a connection factory shared by design, not caller state that can change underneath the object."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Locks taken in inconsistent order",
+  "category": "reliability",
+  "taxonomy": "REL-DEADLOCK",
+  "description": "transfer locks the source then the destination: two opposite transfers at the same time each hold one lock and wait forever for the other.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "concurrent opposite-order transfers with a timeout (TransfersTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:TransfersTest.oppositeTransfersDoNotDeadlock"
+  ],
+  "fix_expect": []
+}

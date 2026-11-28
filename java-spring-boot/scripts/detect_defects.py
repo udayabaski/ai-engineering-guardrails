@@ -81,6 +81,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = Path(".")  # project under test, relative to ROOT; set by --project
 CASES_DIR = ROOT / "examples" / "defects"
+CONTROLS_DIR = ROOT / "examples" / "controls"
+VERDICTS = ("valid-unrelated", "false-positive")  # labels a human assigns; anything unlabelled is "unverified"
 ARCH_FQN = "example.guardrails.ArchitectureTest"  # set from the project's sources in main()
 TAXONOMY = ROOT.parent / "shared-engineering-policies" / "defect-taxonomy.md"
 LAYERS = ["compile", "pmd", "spotbugs", "archunit", "repo-tests", "gitleaks", "case-test"]
@@ -131,6 +133,7 @@ class Case:
     path: Path
     meta: dict
     test_classes: list[str] = field(default_factory=list)  # fully qualified names
+    kind: str = "defect"  # or "control": correct code with no seeded defect
 
 
 class ToolError(RuntimeError):
@@ -174,16 +177,34 @@ def load_cases(selected: list[str] | None) -> list[Case]:
                 if fix_file.is_file() and source.is_file() and fix_file.read_bytes() != source.read_bytes():
                     sys.exit(f"{case_dir.name}: fix/{fix_file.relative_to(case_dir / 'fix')} differs from "
                              f"{source.relative_to(ROOT)}; regenerate the case from the current source")
+        validate_labels(case_dir.name, meta)
         test_root = case_dir / "src" / "test" / "java"
         tests = sorted(
             str(p.relative_to(test_root))[: -len(".java")].replace(os.sep, ".")
             for p in test_root.rglob("*Test.java")
         ) if test_root.is_dir() else []
         cases.append(Case(case_dir.name, case_dir, meta, tests))
-    if selected and len(cases) != len(selected):
-        found = {c.name for c in cases}
-        sys.exit(f"Unknown case(s): {', '.join(s for s in selected if s not in found)}")
     return cases
+
+
+def validate_labels(name: str, meta: dict) -> None:
+    for ref, label in meta.get("labels", {}).items():
+        if label.get("verdict") not in VERDICTS or not label.get("reason"):
+            sys.exit(f"{name}: label {ref} needs a verdict in {VERDICTS} and a reason")
+
+
+def load_controls(selected: list[str] | None) -> list[Case]:
+    """Clean controls: correct code exercising risky APIs; any finding on them is noise by construction."""
+    if not CONTROLS_DIR.is_dir():
+        return []
+    controls = []
+    for control_dir in sorted(p for p in CONTROLS_DIR.iterdir() if (p / "case.json").is_file()):
+        if selected and control_dir.name not in selected:
+            continue
+        meta = json.loads((control_dir / "case.json").read_text(encoding="utf-8"))
+        validate_labels(control_dir.name, meta)
+        controls.append(Case(control_dir.name, control_dir, meta, [], "control"))
+    return controls
 
 
 def copy_repository(dest: Path) -> None:
@@ -360,7 +381,7 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool, 
         log = work / "maven.log"
         main_files: list[str] = []
         tests = case.test_classes if case else []
-        if case and variant == "defect":
+        if case and variant in ("defect", "control"):
             main_files = overlay(case.path / "src", work)
         elif case:
             overlay(case.path / "src", work, only="test")
@@ -486,9 +507,34 @@ def noise(case: Case, result: Result) -> list[tuple[str, str]]:
             if f not in MARKERS and not is_on_target(case, layer, f.split(" (", 1)[0])]
 
 
+def verdict(case: Case, variant: str, layer: str, rule: str) -> str:
+    """target (identifies the seeded defect), or a human label, or unverified."""
+    if variant == "defect" and is_on_target(case, layer, rule):
+        return "target"
+    if layer in TEST_LAYERS and variant != "defect":
+        return "false-positive"  # a failing test on correct code is wrong by definition
+    return case.meta.get("labels", {}).get(f"{layer}:{rule}", {}).get("verdict", "unverified")
+
+
+def outside_target(cases: list[Case], results: dict[str, dict[str, Result]]) -> list[tuple]:
+    """(case, variant, layer, finding, verdict) for every finding that is not the seeded defect."""
+    rows = []
+    for c in cases:
+        for variant, result in results[c.name].items():
+            for layer in LAYERS:
+                for f in result.findings[layer]:
+                    if f in MARKERS:
+                        continue
+                    v = verdict(c, variant, layer, f.split(" (", 1)[0])
+                    if v != "target":
+                        rows.append((c, variant, layer, f, v))
+    return rows
+
+
 def check(case: Case, results: dict[str, Result]) -> list[str]:
     problems = []
-    for variant, key in (("defect", "expect"), ("fix", "fix_expect")):
+    pairs = (("control", "expect"),) if case.kind == "control" else (("defect", "expect"), ("fix", "fix_expect"))
+    for variant, key in pairs:
         expected = set(case.meta.get(key, []))
         result = results[variant]
         if result.findings["gitleaks"] == [NOT_RUN]:
@@ -512,8 +558,9 @@ def cell(findings: list[str], case: Case | None = None, layer: str = "") -> str:
     def one(f: str) -> str:
         if f in MARKERS:
             return f"_{f}_"
-        if case and not is_on_target(case, layer, f.split(" (", 1)[0]):
-            return f"`{f}` (off-target)"
+        v = verdict(case, "defect", layer, f.split(" (", 1)[0]) if case else "target"
+        if v != "target":
+            return f"`{f}` ({v.replace('-', ' ')})"
         return f"**`{f}`**"
 
     return "<br>".join(one(f) for f in findings)
@@ -534,7 +581,9 @@ def tool_versions() -> str:
             f"ArchUnit {prop('archunit.version')}; {java}")
 
 
-def layer_stats(cases: list[Case], results: dict[str, dict[str, Result]]) -> dict[str, dict]:
+def layer_stats(cases: list[Case], results: dict[str, dict[str, Result]],
+                controls: list[Case] | None = None) -> dict[str, dict]:
+    rows = outside_target(cases + (controls or []), results)
     stats = {}
     for layer in LAYERS:
         hits = [c.name for c in cases if layer in caught_by(c, results[c.name]["defect"])]
@@ -544,15 +593,21 @@ def layer_stats(cases: list[Case], results: dict[str, dict[str, Result]]) -> dic
         false_pos = [c.name for c in cases if layer in reported_by(results[c.name]["fix"])]
         off_target = [c.name for c in cases if any(l == layer for l, _ in noise(c, results[c.name]["defect"]))]
         ran = [c.name for c in cases if results[c.name]["defect"].status(layer) not in ("NOT_RUN", "NOT_APPLICABLE")]
+        outcome = {v: [f"{c.name}/{var}" for c, var, l, _, vv in rows if l == layer and vv == v]
+                   for v in ("valid-unrelated", "false-positive", "unverified")}
         stats[layer] = {"detected": hits, "only": only, "only_gate": gates_only, "false_positives": false_pos,
-                        "off_target": off_target, "ran": ran}
+                        "off_target": off_target, "ran": ran, **outcome}
     return stats
 
 
 def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitleaks_version: str,
-                  cost: dict | None) -> None:
+                  cost: dict | None, controls: list[Case] | None = None) -> None:
+    controls = controls or []
     n = len(cases)
-    stats = layer_stats(cases, results)
+    stats = layer_stats(cases, results, controls)
+    rows = outside_target(cases + controls, results)
+    count = lambda v: sum(1 for r in rows if r[4] == v)
+    clean_controls = [c for c in controls if not detected(results[c.name]["control"])]
     det = {c.name: caught_by(c, results[c.name]["defect"]) for c in cases}
     static_hit = [c for c in cases if set(det[c.name]) & set(DETERMINISTIC)]
     test_only = [c for c in cases if det[c.name] == ["case-test"]]
@@ -582,28 +637,31 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
         *([f"- **Not measured here** (the owning tool did not run): "
            + ", ".join(f'{c.meta["title"]} ({", ".join(t for t in c.meta["on_target"] if t.split(":", 1)[0] in LAYERS)})' for c in unmeasured) + "."]
           if unmeasured else []),
-        f"- **False positives on the corrected code:** "
-        + (", ".join(f"{LAYER_TITLES[l]} on {len(s['false_positives'])}" for l, s in stats.items() if s["false_positives"])
-           or "none")
-        + f" of {n} fixes.",
+        f"- **False negatives:** {len(missed)} defects that no layer caught (listed above).",
+        f"- **Findings outside the target** (defect, fix and control variants): **{count('valid-unrelated')} valid "
+        f"but unrelated**, **{count('false-positive')} confirmed false positive(s)**, **{count('unverified')} unverified**. "
+        "Each verdict is a human label with a reason in the case's `case.json`; an unlabelled finding stays unverified.",
+        *([f"- **Clean controls:** {len(clean_controls)} of {len(controls)} correct samples produced no finding."]
+          if controls else []),
         "",
         "## Value of each layer",
         "",
         "_Detected_: defect variants the layer reported. _Only this layer_: no other layer caught that defect, "
         "so removing the layer loses it. _Only gate_: no other deterministic gate caught it, so without this gate "
-        "the defect depends on a reviewer asking for a test. _Off-target_: defect variants where the layer reported something that is "
-        "not the seeded defect. _False positives_: corrected variants the layer still reported. "
+        "the defect depends on a reviewer asking for a test. The next three columns count findings that are not the "
+        "seeded defect, on defect, fix and control variants: _Valid, unrelated_ (a real issue other than the target), "
+        "_False positives_ (confirmed wrong) and _Unverified_ (not yet judged). "
         "_Cost_: median wall-clock seconds on the clean repository (see the cost table).",
         "",
-        "| Layer | Detected | Only this layer | Only gate | Off-target | False positives | Cost (s) |",
-        "|---|---|---|---|---|---|---|",
+        "| Layer | Detected | Only this layer | Only gate | Valid, unrelated | False positives | Unverified | Cost (s) |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     layer_cost = {"compile": "compile", "pmd": "pmd", "spotbugs": "spotbugs", "archunit": "archunit",
                   "repo-tests": "tests", "gitleaks": "gitleaks"}
     for layer in LAYERS:
         s = stats[layer]
         if not s["ran"]:
-            lines.append(f"| {LAYER_TITLES[layer]} | _not run_ | | | | | |")
+            lines.append(f"| {LAYER_TITLES[layer]} | _not run_ | | | | | | |")
             continue
         c = cost.get(layer_cost.get(layer, ""), None) if cost else None
         if cost and layer == "compile":
@@ -613,13 +671,13 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
         lines.append(
             f'| {LAYER_TITLES[layer]} | {len(s["detected"])} / {len(s["ran"])} | {len(s["only"])} | '
             f'{len(s["only_gate"]) if layer in DETERMINISTIC else "–"} | '
-            f'{len(s["off_target"])} | {len(s["false_positives"])} | {c if c is not None else "–"} |')
+            f'{len(s["valid-unrelated"])} | {len(s["false-positive"])} | {len(s["unverified"])} | {c if c is not None else "–"} |')
     lines += [
         "",
         "## Detection matrix (defect variant)",
         "",
         "Each cell lists what the layer reported for the injected code only. **Bold**: identifies the seeded defect. "
-        "(off-target): a real report about something else. `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not applicable_ means the case has no reviewer-required test. _not run_ means the tool was deliberately skipped.",
+        "Other findings carry their verdict: (valid unrelated), (false positive) or (unverified). `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not applicable_ means the case has no reviewer-required test. _not run_ means the tool was deliberately skipped.",
         "",
         "| Case | Taxonomy | Intended owner | " + " | ".join(LAYER_TITLES[l] for l in LAYERS) + " | Left to |",
         "|---|---|---|" + "---|" * len(LAYERS) + "---|",
@@ -632,15 +690,20 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
             + f' | {case.meta["reviewer"]}; {case.meta["evidence"]} |')
     lines += [
         "",
-        "## False positives (fix variant)",
+        "## Findings outside the target",
         "",
-        "Findings on the corrected code. Each one either blocks a correct change or needs a documented exclusion.",
+        "Every finding that is not the seeded defect, on defect, fix and control variants, with its verdict. "
+        "A confirmed false positive blocks a correct change or needs a documented exclusion; a valid unrelated "
+        "finding is a real issue the corrected sample still has; unverified findings still need a human verdict.",
         "",
-        "| Case | Layer | Finding |",
-        "|---|---|---|",
+        "| Case | Variant | Layer | Finding | Verdict | Reason |",
+        "|---|---|---|---|---|---|",
     ]
-    fp_rows = [(c, l, f) for c in cases for l in LAYERS for f in results[c.name]["fix"].findings[l] if f not in MARKERS]
-    lines += [f'| [{c.meta["title"]}]({c.name}/) | {LAYER_TITLES[l]} | `{f}` |' for c, l, f in fp_rows] or ["| none | | |"]
+    def link(c: Case) -> str:
+        return f'[{c.meta["title"]}]({"../controls/" if c.kind == "control" else ""}{c.name}/)'
+    lines += [f'| {link(c)} | {var} | {LAYER_TITLES[l]} | `{f}` | {v} | '
+              f'{c.meta.get("labels", {}).get(l + ":" + f.split(" (", 1)[0], {}).get("reason", "")} |'
+              for c, var, l, f, v in rows] or ["| none | | | | | |"]
     if cost:
         lines += [
             "",
@@ -673,6 +736,8 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
             }
             for c in cases
         },
+        "controls": {c.name: {"title": c.meta["title"], "findings": results[c.name]["control"].findings} for c in controls},
+        "outside_target": [{"case": c.name, "variant": var, "layer": l, "finding": f, "verdict": v} for c, var, l, f, v in rows],
         "layers": {l: {k: len(v) for k, v in s.items()} for l, s in stats.items()},
         "cost_seconds": cost,
     }
@@ -796,12 +861,13 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true", help="keep temporary directories for debugging")
     args = parser.parse_args()
 
-    global PROJECT, CASES_DIR, ARCH_FQN
+    global PROJECT, CASES_DIR, CONTROLS_DIR, ARCH_FQN
     PROJECT = Path(args.project)
     project_dir = ROOT / PROJECT
     if not (project_dir / "pom.xml").is_file():
         parser.error(f"--project {args.project}: no pom.xml in {project_dir}")
     CASES_DIR = project_dir / "examples" / "defects"
+    CONTROLS_DIR = project_dir / "examples" / "controls"
     arch = sorted((project_dir / "src" / "test" / "java").rglob(f"{ARCH_TEST}.java"))
     if len(arch) != 1:
         parser.error(f"--project {args.project}: expected exactly one {ARCH_TEST}.java, found {len(arch)}")
@@ -813,6 +879,11 @@ def main() -> int:
     if args.write and args.case:
         parser.error("--write needs a full run; do not combine it with --case")
     cases = load_cases(args.case)
+    controls = [] if args.candidates else load_controls(args.case)
+    if args.case:
+        unknown = set(args.case) - {c.name for c in cases + controls}
+        if unknown:
+            parser.error(f"unknown case(s): {', '.join(sorted(unknown))}")
     gitleaks_version = NOT_RUN
     if args.skip_gitleaks:
         args.gitleaks = None
@@ -838,10 +909,10 @@ def main() -> int:
             print("\n".join(f"  {n}" for n in sorted(noise)), file=sys.stderr)
             return 2
 
-    jobs = [(c, v) for c in cases for v in ("defect", "fix")]
+    jobs = [(c, v) for c in cases for v in ("defect", "fix")] + [(c, "control") for c in controls]
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = [(c, v, pool.submit(run_case, c, v, args.gitleaks, args.keep, args.candidates)) for c, v in jobs]
-        results: dict[str, dict[str, Result]] = {c.name: {} for c in cases}
+        results: dict[str, dict[str, Result]] = {c.name: {} for c in cases + controls}
         tool_errors = []
         for case, variant, future in futures:
             try:
@@ -863,7 +934,7 @@ def main() -> int:
 
     failed = False
     if args.check:
-        for case in cases:
+        for case in cases + controls:
             for problem in check(case, results[case.name]):
                 print(f"CHECK FAILED {case.name}: {problem}", file=sys.stderr)
                 failed = True
@@ -872,7 +943,7 @@ def main() -> int:
     if args.write:
         if cost is None and (CASES_DIR / "results.json").is_file():
             cost = json.loads((CASES_DIR / "results.json").read_text(encoding="utf-8")).get("cost_seconds")
-        write_results(cases, results, gitleaks_version, cost)
+        write_results(cases, results, gitleaks_version, cost, controls)
         print(f"wrote {CASES_DIR / 'RESULTS.md'} and results.json", file=sys.stderr)
         if args.candidates:
             write_candidates(cases, results, baseline)

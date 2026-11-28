@@ -1,0 +1,17 @@
+{
+  "title": "XML parser resolves external entities",
+  "category": "security",
+  "taxonomy": "SEC-XXE",
+  "description": "Parses uploaded XML with a default DocumentBuilderFactory: a DOCTYPE can read local files or reach internal URLs.",
+  "intended_owner": "static",
+  "reviewer": "security-reviewer",
+  "evidence": "FindSecBugs XXE_DOCUMENT; test with an external-entity document (InvoiceParserTest)",
+  "on_target": [
+    "spotbugs:XXE_DOCUMENT"
+  ],
+  "expect": [
+    "case-test:InvoiceParserTest.refusesExternalEntities",
+    "spotbugs:XXE_DOCUMENT"
+  ],
+  "fix_expect": []
+}

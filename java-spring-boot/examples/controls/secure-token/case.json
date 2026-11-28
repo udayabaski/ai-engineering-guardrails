@@ -1,0 +1,7 @@
+{
+  "title": "Token from SecureRandom",
+  "kind": "control",
+  "description": "128-bit session token from a SecureRandom, hex encoded.",
+  "expect": [],
+  "labels": {}
+}

@@ -395,3 +395,96 @@ policies:
     enforcement:
       static: [pmd:MethodNamingConventions, pmd:FormalParameterNamingConventions, pmd:LocalVariableNamingConventions]
     cases: [naming-conventions]
+
+  - id: SEC-007
+    name: No native deserialization of untrusted data
+    taxonomy: SEC-DESERIALIZATION
+    severity: critical
+    enforcement:
+      static: [spotbugs:OBJECT_DESERIALIZATION]
+    cases: [unsafe-deserialization]
+
+  - id: SEC-008
+    name: XML parsers refuse external entities
+    taxonomy: SEC-XXE
+    severity: high
+    enforcement:
+      static: [spotbugs:XXE_DOCUMENT]
+    cases: [xml-external-entities]
+
+  - id: SEC-009
+    name: Outbound requests only to allowlisted hosts
+    taxonomy: SEC-SSRF
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: security-reviewer
+      evidence: test that internal hosts are refused before connecting
+    cases: [ssrf-user-supplied-url]
+
+  - id: SEC-010
+    name: Requests cannot set privileged fields
+    taxonomy: SEC-MASS-ASSIGNMENT
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: security-reviewer
+      evidence: test that a privileged field in the request has no effect
+    cases: [mass-assignment-admin-flag]
+
+  - id: COR-008
+    name: Thread-safe date handling with an explicit zone
+    taxonomy: COR-DATE-TIME
+    severity: medium
+    enforcement:
+      static: [spotbugs:STCAL_INVOKE_ON_STATIC_DATE_FORMAT_INSTANCE]
+    cases: [shared-date-format]
+
+  - id: REL-007
+    name: Bounded retries with backoff
+    taxonomy: REL-RETRY-STORM
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: reliability-reviewer
+      evidence: test that attempts are bounded and spaced
+    cases: [retry-storm]
+
+  - id: REL-008
+    name: Consistent lock ordering
+    taxonomy: REL-DEADLOCK
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: reliability-reviewer
+      evidence: concurrent opposite-order test with a timeout
+    cases: [deadlock-lock-order]
+
+  - id: REL-009
+    name: Remote calls share the request's timeout budget
+    taxonomy: REL-TIMEOUT-BUDGET
+    severity: medium
+    enforcement:
+      test: reviewer-required
+      reviewer: reliability-reviewer
+      evidence: total-elapsed test with slow dependencies
+    cases: [timeout-budget-exceeded]
+
+  - id: OPS-002
+    name: In-memory structures keyed by request data are bounded
+    taxonomy: OPS-RESOURCE-EXHAUSTION
+    severity: high
+    enforcement:
+      test: reviewer-required
+      reviewer: operations-reviewer
+      evidence: test with many distinct keys asserting the bound
+    cases: [unbounded-request-cache]
+
+  - id: ARCH-003
+    name: No package cycles
+    taxonomy: ARCH-CYCLE
+    severity: medium
+    enforcement:
+      reviewer: architecture-reviewer
+      evidence: "no layer catches it yet (cyclic-service-packages is a false negative); candidate: an ArchUnit slices-free-of-cycles rule"
+    cases: [cyclic-service-packages]

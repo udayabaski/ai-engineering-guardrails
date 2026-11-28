@@ -12,5 +12,11 @@
     "spotbugs:URF_UNREAD_FIELD"
   ],
   "fix_expect": [],
-  "fix_is_source": true
+  "fix_is_source": true,
+  "labels": {
+    "spotbugs:URF_UNREAD_FIELD": {
+      "verdict": "valid-unrelated",
+      "reason": "The processed-message repository is injected but never read: a dead dependency. Real, and a visible symptom of the removed deduplication."
+    }
+  }
 }

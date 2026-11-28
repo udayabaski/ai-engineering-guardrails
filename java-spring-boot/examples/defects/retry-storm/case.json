@@ -1,0 +1,14 @@
+{
+  "title": "Retries without limit or backoff",
+  "category": "reliability",
+  "taxonomy": "REL-RETRY-STORM",
+  "description": "Retries a failing call immediately and forever: during an outage every client hammers the dependency and never gives up.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "test that attempts are bounded and spaced (RetryingCallTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:RetryingCallTest.givesUpAfterBoundedSpacedAttempts"
+  ],
+  "fix_expect": []
+}

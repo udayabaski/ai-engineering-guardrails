@@ -1,0 +1,16 @@
+{
+  "title": "Native deserialization of request bytes",
+  "category": "security",
+  "taxonomy": "SEC-DESERIALIZATION",
+  "description": "Restores a saved cart with ObjectInputStream: any class on the classpath can be instantiated from attacker-controlled bytes.",
+  "intended_owner": "static",
+  "reviewer": "security-reviewer",
+  "evidence": "FindSecBugs OBJECT_DESERIALIZATION",
+  "on_target": [
+    "spotbugs:OBJECT_DESERIALIZATION"
+  ],
+  "expect": [
+    "spotbugs:OBJECT_DESERIALIZATION"
+  ],
+  "fix_expect": []
+}

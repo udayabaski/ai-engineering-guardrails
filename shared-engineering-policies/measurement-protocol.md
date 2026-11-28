@@ -35,10 +35,34 @@ earlier one would have stopped the build.
 | `reviewer`, `evidence` | Which specialist should catch it, and the test/measurement that closes it |
 | `on_target` | `layer:rule` ids that identify *this* defect. Other static findings are reported as off-target noise and do not count as detection |
 | `expect`, `fix_expect` | Recorded `layer:rule` findings for each variant; `--check` fails when the measured findings differ |
+| `labels` | Optional. A human verdict for a finding that is not the seeded defect: `{"layer:rule": {"verdict": "valid-unrelated" or "false-positive", "reason": "..."}}`. Without a label the finding is *unverified* |
 | `fix_is_source` | Optional. The fix variant is the production code; the harness refuses to run if a fix file differs from the source it replaces |
 
 `expect` is recorded **from a measured run**, never written by hand to match a hope. Changing it is
 a gate change and needs human approval.
+
+### Clean controls
+Each stack also keeps `examples/controls/<name>/`: correct, idiomatic code that uses the same risky
+APIs as the defects (a parameterized query, `SecureRandom`, a hardened XML parser, try-with-resources).
+A control has no seeded defect and no fix variant, so every finding on it is noise by construction:
+it either gets a label (`valid-unrelated` if the "correct" sample really has an issue, which then
+needs fixing, or `false-positive`) or stays unverified. Its findings are recorded in `expect`, so
+`--check` catches changes.
+
+### Outcome classes
+Correcting the seeded defect does not make every other warning wrong. Every finding falls in exactly
+one class:
+
+| Class | Meaning |
+|---|---|
+| True positive | An on-target finding on a defect variant: the layer identified the seeded defect |
+| Valid, unrelated | A real issue that is not the seeded defect, on any variant (for example a corrected SQL-injection sample that still stores a caller-owned connection) |
+| Confirmed false positive | Judged wrong by a human, with the reason recorded in `labels` |
+| Unverified | Not yet judged. The default: a finding is never assumed valid or false |
+| False negative | A defect variant that no layer caught |
+
+Labels are part of the recorded results: changing one is a change to the definition of success and
+needs code-owner review.
 
 ### Metrics per layer
 
@@ -47,8 +71,9 @@ a gate change and needs human approval.
 | Detected | Defect variants with an on-target finding | Recall |
 | Only this layer | Defects no other layer caught | What you lose by removing the layer |
 | Only gate | Defects no other *deterministic* gate caught | Without it, the defect depends on a reviewer asking for a test |
-| Off-target | Defect variants with findings unrelated to the defect | Signal-to-noise |
-| False positives | Fix variants the layer still reports | Each blocks a correct change or needs a documented exclusion |
+| Valid, unrelated | Findings judged real but not the seeded defect (defect, fix and control variants) | Value beyond the seeded defects |
+| False positives | Findings judged wrong (defect, fix and control variants) | Each blocks a correct change or needs a documented exclusion |
+| Unverified | Findings not yet judged | Judgment debt; keep it at zero before publishing |
 | Cost | Median wall-clock seconds on the clean repository, measured sequentially | Developer-loop and CI cost |
 
 ### Candidate rules

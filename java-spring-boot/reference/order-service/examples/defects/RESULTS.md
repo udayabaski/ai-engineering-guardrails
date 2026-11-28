@@ -9,32 +9,33 @@ Tools: Spring Boot 4.2.0, Error Prone 2.53.0, NullAway 0.14.4, PMD plugin 3.28.0
 - **Deterministic gates** (compile, PMD, SpotBugs, ArchUnit, existing tests, Gitleaks) catch **20 of 20** seeded defects with no reviewer involved.
 - **Reviewer-required tests** catch **0 more**: none. The gate only stops these if a reviewer insists on the test.
 - **0 of 20 pass every layer**: none. They need specialist judgment backed by a measurement (JMH, concurrency stress test).
-- **False positives on the corrected code:** none of 20 fixes.
+- **False negatives:** 0 defects that no layer caught (listed above).
+- **Findings outside the target** (defect, fix and control variants): **1 valid but unrelated**, **1 confirmed false positive(s)**, **0 unverified**. Each verdict is a human label with a reason in the case's `case.json`; an unlabelled finding stays unverified.
 
 ## Value of each layer
 
-_Detected_: defect variants the layer reported. _Only this layer_: no other layer caught that defect, so removing the layer loses it. _Only gate_: no other deterministic gate caught it, so without this gate the defect depends on a reviewer asking for a test. _Off-target_: defect variants where the layer reported something that is not the seeded defect. _False positives_: corrected variants the layer still reported. _Cost_: median wall-clock seconds on the clean repository (see the cost table).
+_Detected_: defect variants the layer reported. _Only this layer_: no other layer caught that defect, so removing the layer loses it. _Only gate_: no other deterministic gate caught it, so without this gate the defect depends on a reviewer asking for a test. The next three columns count findings that are not the seeded defect, on defect, fix and control variants: _Valid, unrelated_ (a real issue other than the target), _False positives_ (confirmed wrong) and _Unverified_ (not yet judged). _Cost_: median wall-clock seconds on the clean repository (see the cost table).
 
-| Layer | Detected | Only this layer | Only gate | Off-target | False positives | Cost (s) |
-|---|---|---|---|---|---|---|
-| Error Prone / NullAway | 0 / 20 | 0 | 0 | 0 | 0 | – |
-| PMD | 0 / 20 | 0 | 0 | 0 | 0 | – |
-| SpotBugs / FindSecBugs | 5 / 20 | 3 | 3 | 2 | 0 | – |
-| ArchUnit | 3 / 20 | 0 | 0 | 0 | 0 | – |
-| Existing tests | 17 / 20 | 13 | 13 | 0 | 0 | – |
-| Gitleaks | 0 / 20 | 0 | 0 | 0 | 0 | – |
-| Reviewer-required test | _not run_ | | | | | |
+| Layer | Detected | Only this layer | Only gate | Valid, unrelated | False positives | Unverified | Cost (s) |
+|---|---|---|---|---|---|---|---|
+| Error Prone / NullAway | 0 / 20 | 0 | 0 | 0 | 0 | 0 | – |
+| PMD | 0 / 20 | 0 | 0 | 0 | 0 | 0 | – |
+| SpotBugs / FindSecBugs | 5 / 20 | 3 | 3 | 1 | 1 | 0 | – |
+| ArchUnit | 3 / 20 | 0 | 0 | 0 | 0 | 0 | – |
+| Existing tests | 17 / 20 | 13 | 13 | 0 | 0 | 0 | – |
+| Gitleaks | 0 / 20 | 0 | 0 | 0 | 0 | 0 | – |
+| Reviewer-required test | _not run_ | | | | | | |
 
 ## Detection matrix (defect variant)
 
-Each cell lists what the layer reported for the injected code only. **Bold**: identifies the seeded defect. (off-target): a real report about something else. `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not applicable_ means the case has no reviewer-required test. _not run_ means the tool was deliberately skipped.
+Each cell lists what the layer reported for the injected code only. **Bold**: identifies the seeded defect. Other findings carry their verdict: (valid unrelated), (false positive) or (unverified). `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not applicable_ means the case has no reviewer-required test. _not run_ means the tool was deliberately skipped.
 
 | Case | Taxonomy | Intended owner | Error Prone / NullAway | PMD | SpotBugs / FindSecBugs | ArchUnit | Existing tests | Gitleaks | Reviewer-required test | Left to |
 |---|---|---|---|---|---|---|---|---|---|---|
 | [@Async method called from its own class](async-self-invocation/) | `REL-BOUNDARY-BYPASSED` | test | – | – | – | **`PROXY_METHODS_ARE_NOT_SELF_INVOKED`** | **`OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit`** | – | _not applicable_ | spring-reviewer; thread test (OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit); ArchUnit self-invocation rule |
 | [Cache not evicted on cancel](cache-not-evicted/) | `COR-STALE-CACHE` | test | – | – | – | – | **`OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately`** | – | _not applicable_ | spring-reviewer; read-after-write test (OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately) |
 | [Checked exception does not roll back](checked-exception-no-rollback/) | `REL-TX-ROLLBACK` | test | – | – | – | – | **`InventoryImportTest.aMalformedLineImportsNothing`** | – | _not applicable_ | spring-reviewer; rollback test (InventoryImportTest.aMalformedLineImportsNothing) |
-| [JDBC connection never closed](connection-leak/) | `REL-RESOURCE-LEAK` | static | – | – | `EI_EXPOSE_REP2 (OrderReport.java:18)` (off-target)<br>**`OBL_UNSATISFIED_OBLIGATION (OrderReport.java:25)`**<br>**`OBL_UNSATISFIED_OBLIGATION (OrderReport.java:28)`**<br>**`ODR_OPEN_DATABASE_RESOURCE (OrderReport.java:23)`**<br>**`ODR_OPEN_DATABASE_RESOURCE (OrderReport.java:25)`** | – | **`InventoryImportTest`** (3 failures)<br>**`OrderApiTest`** (2 failures)<br>**`OrderMetricsTest`** (1 failures)<br>**`OrderNotifierTest`** (2 failures)<br>**`OrderQueryCountTest`** (1 failures)<br>**`OutboxPublisherTest`** (1 failures)<br>**`PaymentEventsTest`** (1 failures) | – | _not applicable_ | reliability-reviewer; repeated-call test with a small pool (OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool) |
+| [JDBC connection never closed](connection-leak/) | `REL-RESOURCE-LEAK` | static | – | – | `EI_EXPOSE_REP2 (OrderReport.java:18)` (false positive)<br>**`OBL_UNSATISFIED_OBLIGATION (OrderReport.java:25)`**<br>**`OBL_UNSATISFIED_OBLIGATION (OrderReport.java:28)`**<br>**`ODR_OPEN_DATABASE_RESOURCE (OrderReport.java:23)`**<br>**`ODR_OPEN_DATABASE_RESOURCE (OrderReport.java:25)`** | – | **`InventoryImportTest`** (3 failures)<br>**`OrderApiTest`** (2 failures)<br>**`OrderMetricsTest`** (1 failures)<br>**`OrderNotifierTest`** (2 failures)<br>**`OrderQueryCountTest`** (1 failures)<br>**`OutboxPublisherTest`** (1 failures)<br>**`PaymentEventsTest`** (1 failures) | – | _not applicable_ | reliability-reviewer; repeated-call test with a small pool (OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool) |
 | [Order readable across tenants](cross-tenant-read/) | `SEC-TENANT-ISOLATION` | test | – | – | – | – | **`OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder`** | – | _not applicable_ | security-reviewer; cross-tenant test (OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder) |
 | [JPA entity returned by the API](entity-exposed-by-api/) | `SEC-DATA-EXPOSURE` | static | – | – | **`ENTITY_LEAK (OrderController.java:53)`** | **`API_DOES_NOT_EXPOSE_ENTITIES`**<br>**`LAYERS_ARE_RESPECTED`** | **`OrderApiTest`** (4 failures) | – | _not applicable_ | architecture-reviewer; ArchUnit layer rule; serialization test (OrderApiTest.responsesDoNotExposeInternalFields) |
 | [Stores a caller's list (EX-2 negative test)](exclusion-ei-caller-collection/) | `COR-SHARED-MUTABLE-STATE` | static | – | – | **`EI_EXPOSE_REP2 (DiscountCodes.java:10)`** | – | – | – | _not applicable_ | reliability-reviewer; SpotBugs EI_EXPOSE_REP2 |
@@ -45,17 +46,18 @@ Each cell lists what the layer reported for the injected code only. **Bold**: id
 | [Order readable by another customer](missing-ownership-check/) | `SEC-AUTHZ-OBJECT` | test | – | – | – | – | **`OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder`** | – | _not applicable_ | security-reviewer; cross-customer test (OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder) |
 | [Page size not capped](missing-page-size-cap/) | `REL-UNBOUNDED-INPUT` | test | – | – | – | – | **`OrderApiTest.listsArePagedAndCapped`** | – | _not applicable_ | performance-reviewer; API test with an oversized page (OrderApiTest.listsArePagedAndCapped) |
 | [N+1 queries when listing orders](n-plus-one-order-list/) | `PERF-N-PLUS-ONE` | test | – | – | – | – | **`OrderQueryCountTest.aPageOfOrdersWithLinesTakesAtMostThreeStatements`** | – | _not applicable_ | performance-reviewer; query-count test (OrderQueryCountTest) |
-| [Payment consumer not idempotent](non-idempotent-consumer/) | `REL-DUPLICATE-PROCESSING` | test | – | – | `URF_UNREAD_FIELD (PaymentService.java:31)` (off-target) | – | **`PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce`** | – | _not applicable_ | reliability-reviewer; duplicate-delivery test (PaymentEventsTest) |
+| [Payment consumer not idempotent](non-idempotent-consumer/) | `REL-DUPLICATE-PROCESSING` | test | – | – | `URF_UNREAD_FIELD (PaymentService.java:31)` (valid unrelated) | – | **`PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce`** | – | _not applicable_ | reliability-reviewer; duplicate-delivery test (PaymentEventsTest) |
 | [Shutdown does not wait for async work](shutdown-drops-async-work/) | `REL-UNSAFE-SHUTDOWN` | test | – | – | – | – | **`TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork`** | – | _not applicable_ | operations-reviewer; lifecycle test with queued work (TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork) |
 | [@Transactional method called from its own class](transactional-self-invocation/) | `REL-BOUNDARY-BYPASSED` | test | – | – | – | **`PROXY_METHODS_ARE_NOT_SELF_INVOKED`** | **`OrderApiTest`** (2 failures)<br>**`OrderNotifierTest`** (1 failures) | – | _not applicable_ | spring-reviewer; rollback test (OrderApiTest.aFailedItemReservesNothing); ArchUnit self-invocation rule |
 | [Async executor with an unbounded queue](unbounded-task-queue/) | `REL-UNBOUNDED-RESOURCE` | test | – | – | – | – | **`TaskExecutionConfigTest.executorIsBounded`** | – | _not applicable_ | reliability-reviewer; configuration test (TaskExecutionConfigTest.executorIsBounded) |
 | [NOT NULL column without default](unsafe-migration/) | `OPS-UNSAFE-MIGRATION` | test | – | – | – | – | **`MigrationSafetyTest.migrationsApplyToAPopulatedDatabase`** | – | _not applicable_ | operations-reviewer; migration test on a populated database (MigrationSafetyTest) |
 | [Configuration properties not validated](unvalidated-configuration/) | `OPS-UNVALIDATED-CONFIG` | test | – | – | – | – | **`OrdersPropertiesTest`** (3 failures) | – | _not applicable_ | spring-reviewer; startup test with invalid values (OrdersPropertiesTest) |
 
-## False positives (fix variant)
+## Findings outside the target
 
-Findings on the corrected code. Each one either blocks a correct change or needs a documented exclusion.
+Every finding that is not the seeded defect, on defect, fix and control variants, with its verdict. A confirmed false positive blocks a correct change or needs a documented exclusion; a valid unrelated finding is a real issue the corrected sample still has; unverified findings still need a human verdict.
 
-| Case | Layer | Finding |
-|---|---|---|
-| none | | |
+| Case | Variant | Layer | Finding | Verdict | Reason |
+|---|---|---|---|---|---|
+| [JDBC connection never closed](connection-leak/) | defect | SpotBugs / FindSecBugs | `EI_EXPOSE_REP2 (OrderReport.java:18)` | false-positive | The stored field is the container-managed DataSource injected through the constructor; sharing it is intended (same reasoning as exclusion EX-2, not allowlisted there because no correct code needs it). |
+| [Payment consumer not idempotent](non-idempotent-consumer/) | defect | SpotBugs / FindSecBugs | `URF_UNREAD_FIELD (PaymentService.java:31)` | valid-unrelated | The processed-message repository is injected but never read: a dead dependency. Real, and a visible symptom of the removed deduplication. |

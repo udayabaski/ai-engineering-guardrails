@@ -1,0 +1,14 @@
+{
+  "title": "Cache keyed by request data never evicts",
+  "category": "operations",
+  "taxonomy": "OPS-RESOURCE-EXHAUSTION",
+  "description": "Caches a computed quote per caller-supplied key in a map that never evicts: distinct keys grow the heap until the service runs out of memory.",
+  "intended_owner": "test",
+  "reviewer": "operations-reviewer",
+  "evidence": "test with many distinct keys asserting the bound (QuoteCacheTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:QuoteCacheTest.manyDistinctKeysStayBounded"
+  ],
+  "fix_expect": []
+}

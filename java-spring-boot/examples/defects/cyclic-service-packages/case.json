@@ -1,0 +1,12 @@
+{
+  "title": "Cyclic dependency between packages",
+  "category": "architecture",
+  "taxonomy": "ARCH-CYCLE",
+  "description": "service.pricing uses service.tax and service.tax uses a constant from service.pricing: the two packages can no longer change or be split independently.",
+  "intended_owner": "static",
+  "reviewer": "architecture-reviewer",
+  "evidence": "ArchUnit slices rule (free of cycles)",
+  "on_target": [],
+  "expect": [],
+  "fix_expect": []
+}

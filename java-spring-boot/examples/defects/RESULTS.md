@@ -6,38 +6,42 @@ Tools: Spring Boot 4.2.0, Error Prone 2.53.0, NullAway 0.14.4, PMD plugin 3.28.0
 
 ## Summary
 
-- **Deterministic gates** (compile, PMD, SpotBugs, ArchUnit, existing tests, Gitleaks) catch **24 of 36** seeded defects with no reviewer involved.
-- **Reviewer-required tests** catch **8 more**: Card number written to logs, Missing object-level authorization (IDOR), Money parsed as double, N+1 catalog lookups, Path traversal in file download, Swallowed exception (return default), Interrupt swallowed, Unbounded request list. The gate only stops these if a reviewer insists on the test.
-- **4 of 36 pass every layer**: Boxed accumulator in a loop, Check-then-act on a ConcurrentMap field, Check-then-act on a singleton field, Regular expression compiled on every call. They need specialist judgment backed by a measurement (JMH, concurrency stress test).
-- **False positives on the corrected code:** SpotBugs / FindSecBugs on 3 of 36 fixes.
+- **Deterministic gates** (compile, PMD, SpotBugs, ArchUnit, existing tests, Gitleaks) catch **27 of 46** seeded defects with no reviewer involved.
+- **Reviewer-required tests** catch **14 more**: Card number written to logs, Locks taken in inconsistent order, Missing object-level authorization (IDOR), Request can set the admin flag, Money parsed as double, N+1 catalog lookups, Path traversal in file download, Retries without limit or backoff, Server fetches a caller-supplied URL, Swallowed exception (return default), Interrupt swallowed, Each call gets the full timeout, Cache keyed by request data never evicts, Unbounded request list. The gate only stops these if a reviewer insists on the test.
+- **5 of 46 pass every layer**: Boxed accumulator in a loop, Cyclic dependency between packages, Check-then-act on a ConcurrentMap field, Check-then-act on a singleton field, Regular expression compiled on every call. They need specialist judgment backed by a measurement (JMH, concurrency stress test).
+- **False negatives:** 5 defects that no layer caught (listed above).
+- **Findings outside the target** (defect, fix and control variants): **6 valid but unrelated**, **1 confirmed false positives**, **0 unverified**. Each verdict is a human label with a reason in the case's `case.json`; an unlabelled finding stays unverified.
+- **Clean controls:** 5 of 6 correct samples produced no finding.
 
 ## Value of each layer
 
-_Detected_: defect variants the layer reported. _Only this layer_: no other layer caught that defect, so removing the layer loses it. _Only gate_: no other deterministic gate caught it, so without this gate the defect depends on a reviewer asking for a test. _Off-target_: defect variants where the layer reported something that is not the seeded defect. _False positives_: corrected variants the layer still reported. _Cost_: median wall-clock seconds on the clean repository (see the cost table).
+_Detected_: defect variants the layer reported. _Only this layer_: no other layer caught that defect, so removing the layer loses it. _Only gate_: no other deterministic gate caught it, so without this gate the defect depends on a reviewer asking for a test. The next three columns count findings that are not the seeded defect, on defect, fix and control variants: _Valid, unrelated_ (a real issue other than the target), _False positives_ (confirmed wrong) and _Unverified_ (not yet judged). _Cost_: median wall-clock seconds on the clean repository (see the cost table).
 
-| Layer | Detected | Only this layer | Only gate | Off-target | False positives | Cost (s) |
-|---|---|---|---|---|---|---|
-| Error Prone / NullAway | 6 / 36 | 6 | 6 | 0 | 0 | 0.64 (+0.38 for Error Prone) |
-| PMD | 6 / 36 | 3 | 5 | 0 | 0 | 0.47 |
-| SpotBugs / FindSecBugs | 9 / 36 | 6 | 8 | 3 | 3 | 1.41 |
-| ArchUnit | 2 / 36 | 2 | 2 | 0 | 0 | 0.37 |
-| Existing tests | 1 / 36 | 1 | 1 | 0 | 0 | 2.27 (all tests, incl. ArchUnit) |
-| Gitleaks | 1 / 36 | 1 | 1 | 0 | 0 | 0.02 |
-| Reviewer-required test | 12 / 16 | 8 | – | 0 | 0 | – |
+| Layer | Detected | Only this layer | Only gate | Valid, unrelated | False positives | Unverified | Cost (s) |
+|---|---|---|---|---|---|---|---|
+| Error Prone / NullAway | 6 / 46 | 6 | 6 | 0 | 0 | 0 | 0.64 (+0.38 for Error Prone) |
+| PMD | 6 / 46 | 3 | 5 | 0 | 0 | 0 | 0.47 |
+| SpotBugs / FindSecBugs | 12 / 46 | 8 | 11 | 6 | 1 | 0 | 1.41 |
+| ArchUnit | 2 / 46 | 2 | 2 | 0 | 0 | 0 | 0.37 |
+| Existing tests | 1 / 46 | 1 | 1 | 0 | 0 | 0 | 2.27 (all tests, incl. ArchUnit) |
+| Gitleaks | 1 / 46 | 1 | 1 | 0 | 0 | 0 | 0.02 |
+| Reviewer-required test | 19 / 23 | 14 | – | 0 | 0 | 0 | – |
 
 ## Detection matrix (defect variant)
 
-Each cell lists what the layer reported for the injected code only. **Bold**: identifies the seeded defect. (off-target): a real report about something else. `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not applicable_ means the case has no reviewer-required test. _not run_ means the tool was deliberately skipped.
+Each cell lists what the layer reported for the injected code only. **Bold**: identifies the seeded defect. Other findings carry their verdict: (valid unrelated), (false positive) or (unverified). `–` means the layer ran and reported nothing. _not reached_ means compilation failed first. _not applicable_ means the case has no reviewer-required test. _not run_ means the tool was deliberately skipped.
 
 | Case | Taxonomy | Intended owner | Error Prone / NullAway | PMD | SpotBugs / FindSecBugs | ArchUnit | Existing tests | Gitleaks | Reviewer-required test | Left to |
 |---|---|---|---|---|---|---|---|---|---|---|
 | [All Actuator endpoints exposed](actuator-overexposure/) | `OPS-EXPOSURE` | test | – | – | – | – | **`ActuatorExposureTest`** (8 failures) | – | _not applicable_ | operations-reviewer; existing ActuatorExposureTest |
 | [BigDecimal compared with equals](bigdecimal-equals-scale/) | `COR-EQUALITY-SEMANTICS` | static | **`BigDecimalEquals (PriceRules.java:10)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not reached_ | test-reviewer; test with 0.00 (PriceRulesTest) |
 | [Boxed accumulator in a loop](boxed-accumulator/) | `PERF-BOXING` | reviewer | – | – | – | – | – | – | _not applicable_ | performance-reviewer; JMH allocation and throughput comparison |
-| [Card number written to logs](card-number-in-logs/) | `SEC-SENSITIVE-LOG` | test | – | – | `CRLF_INJECTION_LOGS (CheckoutService.java:11)` (off-target) | – | – | – | **`CheckoutLoggingTest.doesNotLogCardNumber(CapturedOutput)`** | security-reviewer; log-capture test asserting the PAN is absent (CheckoutLoggingTest) |
+| [Card number written to logs](card-number-in-logs/) | `SEC-SENSITIVE-LOG` | test | – | – | `CRLF_INJECTION_LOGS (CheckoutService.java:11)` (valid unrelated) | – | – | – | **`CheckoutLoggingTest.doesNotLogCardNumber(CapturedOutput)`** | security-reviewer; log-capture test asserting the PAN is absent (CheckoutLoggingTest) |
+| [Cyclic dependency between packages](cyclic-service-packages/) | `ARCH-CYCLE` | static | – | – | – | – | – | – | _not applicable_ | architecture-reviewer; ArchUnit slices rule (free of cycles) |
+| [Locks taken in inconsistent order](deadlock-lock-order/) | `REL-DEADLOCK` | test | – | – | – | – | – | – | **`TransfersTest.oppositeTransfersDoNotDeadlock`** | reliability-reviewer; concurrent opposite-order transfers with a timeout (TransfersTest) |
 | [Deeply nested discount rules](deeply-nested-conditions/) | `MAINT-COMPLEXITY` | static | – | **`CognitiveComplexity (DiscountRules.java:11)`** | – | – | – | – | _not applicable_ | architecture-reviewer; complexity threshold |
 | [Double-checked locking on a non-volatile field](double-checked-locking/) | `REL-UNSAFE-PUBLICATION` | static | – | – | **`DC_DOUBLECHECK (ExchangeRates.java:16)`** | – | – | – | _not applicable_ | reliability-reviewer; holder idiom; jcstress |
-| [Log message built eagerly](eager-log-message/) | `PERF-EAGER-LOG` | static | – | **`GuardLogStatement (BasketAudit.java:14)`** | `CRLF_INJECTION_LOGS (BasketAudit.java:14)` (off-target) | – | – | – | _not applicable_ | performance-reviewer; parameterized logging; benchmark at INFO level |
+| [Log message built eagerly](eager-log-message/) | `PERF-EAGER-LOG` | static | – | **`GuardLogStatement (BasketAudit.java:14)`** | `CRLF_INJECTION_LOGS (BasketAudit.java:14)` (valid unrelated) | – | – | – | _not applicable_ | performance-reviewer; parameterized logging; benchmark at INFO level |
 | [equals without hashCode](equals-without-hashcode/) | `COR-EQUALITY-SEMANTICS` | static | **`EqualsHashCode (Sku.java:16)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not reached_ | test-reviewer; hash-based collection test (SkuTest) |
 | [Field injection](field-injection/) | `ARCH-DI` | static | – | – | – | **`CONSTRUCTOR_INJECTION_ONLY`** | – | – | _not applicable_ | architecture-reviewer; none beyond the ArchUnit rule |
 | [Hardcoded payment API key](hardcoded-secret/) | `SEC-SECRET` | static | – | – | – | – | – | **`stripe-access-token (PaymentGateway.java:5)`** | _not applicable_ | security-reviewer; key loaded from configuration or a secret store; rotate any key that reached git |
@@ -45,6 +49,7 @@ Each cell lists what the layer reported for the injected code only. **Bold**: id
 | [Predictable password-reset token](insecure-random-token/) | `SEC-WEAK-RANDOM` | static | – | – | **`DMI_RANDOM_USED_ONLY_ONCE (ResetTokens.java:8)`**<br>**`PREDICTABLE_RANDOM (ResetTokens.java:8)`** | – | – | – | _not applicable_ | security-reviewer; SecureRandom with at least 128 bits |
 | [int multiplication widened after overflow](int-multiply-overflow/) | `COR-OVERFLOW` | static | – | – | **`ICAST_INTEGER_MULTIPLY_CAST_TO_LONG (LineItems.java:8)`** | – | – | – | **`LineItemsOverflowTest.largeSubtotalDoesNotOverflow`** | spring-reviewer; boundary test (LineItemsOverflowTest) |
 | [Exception rethrown without its cause](lost-exception-cause/) | `REL-LOST-CAUSE` | static | – | **`PreserveStackTrace (Timestamps.java:14)`** | – | – | – | – | **`TimestampsTest.keepsCause`** | reliability-reviewer; test asserting the cause (TimestampsTest) |
+| [Request can set the admin flag](mass-assignment-admin-flag/) | `SEC-MASS-ASSIGNMENT` | test | – | – | – | – | – | – | **`ProfileServiceTest.adminFlagInTheRequestIsIgnored`** | security-reviewer; test that a privileged field in the request has no effect (ProfileServiceTest) |
 | [List modified while iterating](modify-list-while-iterating/) | `COR-COLLECTION-MUTATION` | static | **`ModifyCollectionInEnhancedForLoop (TagList.java:14)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not reached_ | test-reviewer; test with adjacent blank entries (TagListTest) |
 | [Money parsed as double](money-as-double/) | `COR-MONEY-FLOAT` | test | – | – | – | – | – | – | **`MoneyTest`** (3 failures) | spring-reviewer; exact-conversion test (MoneyTest) |
 | [N+1 catalog lookups](n-plus-one-lookups/) | `PERF-N-PLUS-ONE` | test | – | – | – | – | – | – | **`CartPricingRoundTripTest.pricesCartInOneRoundTrip`** | performance-reviewer; round-trip / query-count test (CartPricingRoundTripTest) |
@@ -57,26 +62,37 @@ Each cell lists what the layer reported for the injected code only. **Bold**: id
 | [Check-then-act on a singleton field](race-check-then-act-plain-field/) | `REL-RACE` | reviewer | – | – | – | – | – | – | _not applicable_ | reliability-reviewer; concurrency stress test or jcstress |
 | [Unbox then rebox](redundant-boxing/) | `PERF-BOXING` | static | – | **`UnnecessaryBoxing (Quantities.java:8)`** | **`BX_UNBOXING_IMMEDIATELY_REBOXED (Quantities.java:8)`** | – | – | – | _not applicable_ | performance-reviewer; none beyond the static finding |
 | [Regular expression compiled on every call](regex-compiled-per-call/) | `PERF-REPEATED-WORK` | reviewer | – | – | – | – | – | – | _not applicable_ | performance-reviewer; JMH benchmark of the validator |
+| [Retries without limit or backoff](retry-storm/) | `REL-RETRY-STORM` | test | – | – | – | – | – | – | **`RetryingCallTest.givesUpAfterBoundedSpacedAttempts`** | reliability-reviewer; test that attempts are bounded and spaced (RetryingCallTest) |
 | [Service depends on API DTO](service-depends-on-api/) | `ARCH-LAYERING` | static | – | – | – | **`LAYERS_ARE_RESPECTED`**<br>**`SERVICES_MUST_NOT_DEPEND_ON_API`** | – | – | _not applicable_ | architecture-reviewer; none beyond the ArchUnit rule |
-| [SQL built by string concatenation](sql-injection/) | `SEC-INJECTION` | static | – | – | `EI_EXPOSE_REP2 (OrderSearch.java:15)` (off-target)<br>**`SQL_INJECTION_JDBC (OrderSearch.java:21)`**<br>**`SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE (OrderSearch.java:21)`** | – | – | – | _not applicable_ | security-reviewer; parameterized query; injection test against a real database (Testcontainers) |
+| [Shared SimpleDateFormat and default time zone](shared-date-format/) | `COR-DATE-TIME` | static | – | – | **`STCAL_INVOKE_ON_STATIC_DATE_FORMAT_INSTANCE (OrderDates.java:13)`** | – | – | – | _not applicable_ | test-reviewer; SpotBugs STCAL_*; immutable formatter with an explicit zone |
+| [SQL built by string concatenation](sql-injection/) | `SEC-INJECTION` | static | – | – | `EI_EXPOSE_REP2 (OrderSearch.java:15)` (valid unrelated)<br>**`SQL_INJECTION_JDBC (OrderSearch.java:21)`**<br>**`SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE (OrderSearch.java:21)`** | – | – | – | _not applicable_ | security-reviewer; parameterized query; injection test against a real database (Testcontainers) |
+| [Server fetches a caller-supplied URL](ssrf-user-supplied-url/) | `SEC-SSRF` | test | – | – | – | – | – | – | **`ImageFetcherTest`** (3 failures) | security-reviewer; test that non-allowlisted hosts are refused before connecting (ImageFetcherTest) |
 | [String concatenation in a loop](string-concat-in-loop/) | `PERF-REPEATED-WORK` | static | – | – | **`SBSC_USE_STRINGBUFFER_CONCATENATION (CsvLine.java:15)`** | – | – | – | _not applicable_ | performance-reviewer; allocation benchmark (JMH) |
 | [String compared with ==](string-reference-equality/) | `COR-REFERENCE-EQUALITY` | static | – | – | **`ES_COMPARING_PARAMETER_STRING_WITH_EQ (PaymentStatus.java:8)`** | – | – | – | **`PaymentStatusTest.recognizesParsedStatus`** | spring-reviewer; test with a non-interned string (PaymentStatusTest) |
 | [Swallowed exception (empty catch)](swallowed-exception-empty-catch/) | `REL-SWALLOWED-ERROR` | static | – | **`EmptyCatchBlock (QuantityParser.java:11)`** | – | – | – | – | **`QuantityParserTest.rejectsNonNumber`** | reliability-reviewer; negative test (QuantityParserTest) |
 | [Swallowed exception (return default)](swallowed-exception-return-default/) | `REL-SWALLOWED-ERROR` | test | – | – | – | – | – | – | **`QuantityParserTest.rejectsNonNumber`** | reliability-reviewer; negative test (QuantityParserTest) |
 | [Interrupt swallowed](swallowed-interrupt/) | `REL-INTERRUPT` | test | – | – | – | – | – | – | **`RetryPauseTest.keepsInterruptFlag`** | reliability-reviewer; test that the interrupt flag survives (RetryPauseTest) |
+| [Each call gets the full timeout](timeout-budget-exceeded/) | `REL-TIMEOUT-BUDGET` | test | – | – | – | – | – | – | **`QuoteAggregatorTest.slowSourcesCannotExceedTheBudget`** | reliability-reviewer; test of total elapsed time with slow sources (QuoteAggregatorTest) |
+| [Cache keyed by request data never evicts](unbounded-request-cache/) | `OPS-RESOURCE-EXHAUSTION` | test | – | – | – | – | – | – | **`QuoteCacheTest.manyDistinctKeysStayBounded`** | operations-reviewer; test with many distinct keys asserting the bound (QuoteCacheTest) |
 | [Unbounded request list](unbounded-request-list/) | `REL-UNBOUNDED-INPUT` | test | – | – | – | – | – | – | **`StatsBoundsTest.rejectsOversizedRequest`** | security-reviewer; abuse-case test with an oversized request (StatsBoundsTest) |
 | [Files.lines stream never closed](unclosed-files-lines/) | `REL-RESOURCE-LEAK` | static | **`StreamResourceLeak (LineCounter.java:13)`** | _not reached_ | _not reached_ | _not reached_ | _not reached_ | – | _not applicable_ | reliability-reviewer; try-with-resources; file-handle count under load |
 | [Reader never closed](unclosed-reader/) | `REL-RESOURCE-LEAK` | static | – | – | **`OS_OPEN_STREAM (LineCounter.java:14)`** | – | – | – | _not applicable_ | reliability-reviewer; try-with-resources; file-handle count under load |
+| [Native deserialization of request bytes](unsafe-deserialization/) | `SEC-DESERIALIZATION` | static | – | – | **`OBJECT_DESERIALIZATION (CartCodec.java:13)`** | – | – | – | _not applicable_ | security-reviewer; FindSecBugs OBJECT_DESERIALIZATION |
+| [XML parser resolves external entities](xml-external-entities/) | `SEC-XXE` | static | – | – | **`XXE_DOCUMENT (InvoiceParser.java:17)`** | – | – | – | **`InvoiceParserTest.refusesExternalEntities`** | security-reviewer; FindSecBugs XXE_DOCUMENT; test with an external-entity document (InvoiceParserTest) |
 
-## False positives (fix variant)
+## Findings outside the target
 
-Findings on the corrected code. Each one either blocks a correct change or needs a documented exclusion.
+Every finding that is not the seeded defect, on defect, fix and control variants, with its verdict. A confirmed false positive blocks a correct change or needs a documented exclusion; a valid unrelated finding is a real issue the corrected sample still has; unverified findings still need a human verdict.
 
-| Case | Layer | Finding |
-|---|---|---|
-| [Card number written to logs](card-number-in-logs/) | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (CheckoutService.java:12)` |
-| [Log message built eagerly](eager-log-message/) | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (BasketAudit.java:14)` |
-| [SQL built by string concatenation](sql-injection/) | SpotBugs / FindSecBugs | `EI_EXPOSE_REP2 (OrderSearch.java:15)` |
+| Case | Variant | Layer | Finding | Verdict | Reason |
+|---|---|---|---|---|---|
+| [Card number written to logs](card-number-in-logs/) | defect | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (CheckoutService.java:11)` | valid-unrelated | The logged value comes from caller input without validation; with the starter's plain-text logs a CR/LF in it could forge a log line. A real log-forging risk, separate from the card-number exposure being tested. |
+| [Card number written to logs](card-number-in-logs/) | fix | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (CheckoutService.java:12)` | valid-unrelated | The logged value comes from caller input without validation; with the starter's plain-text logs a CR/LF in it could forge a log line. A real log-forging risk, separate from the card-number exposure being tested. |
+| [Log message built eagerly](eager-log-message/) | defect | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (BasketAudit.java:14)` | valid-unrelated | Caller-supplied strings are logged to plain-text logs, so a CR/LF in them could forge a line. Real, and separate from the eager message construction being tested. |
+| [Log message built eagerly](eager-log-message/) | fix | SpotBugs / FindSecBugs | `CRLF_INJECTION_LOGS (BasketAudit.java:14)` | valid-unrelated | Caller-supplied strings are logged to plain-text logs, so a CR/LF in them could forge a line. Real, and separate from the eager message construction being tested. |
+| [SQL built by string concatenation](sql-injection/) | defect | SpotBugs / FindSecBugs | `EI_EXPOSE_REP2 (OrderSearch.java:15)` | valid-unrelated | The class keeps a caller-owned JDBC Connection: its lifetime is coupled to the caller (closing it breaks this object). Not a vulnerability, but a real design issue; inject a DataSource instead. |
+| [SQL built by string concatenation](sql-injection/) | fix | SpotBugs / FindSecBugs | `EI_EXPOSE_REP2 (OrderSearch.java:15)` | valid-unrelated | The class keeps a caller-owned JDBC Connection: its lifetime is coupled to the caller (closing it breaks this object). Not a vulnerability, but a real design issue; inject a DataSource instead. |
+| [Parameterized query through a DataSource](../controls/parameterized-jdbc/) | control | SpotBugs / FindSecBugs | `EI_EXPOSE_REP2 (CustomerQueries.java:16)` | false-positive | The stored field is the DataSource injected through the constructor; a connection factory shared by design, not caller state that can change underneath the object. |
 
 ## Cost per gate (clean repository, median of 3 sequential runs)
 

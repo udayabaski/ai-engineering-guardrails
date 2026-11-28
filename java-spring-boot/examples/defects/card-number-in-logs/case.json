@@ -13,5 +13,11 @@
   ],
   "fix_expect": [
     "spotbugs:CRLF_INJECTION_LOGS"
-  ]
+  ],
+  "labels": {
+    "spotbugs:CRLF_INJECTION_LOGS": {
+      "verdict": "valid-unrelated",
+      "reason": "The logged value comes from caller input without validation; with the starter's plain-text logs a CR/LF in it could forge a log line. A real log-forging risk, separate from the card-number exposure being tested."
+    }
+  }
 }
