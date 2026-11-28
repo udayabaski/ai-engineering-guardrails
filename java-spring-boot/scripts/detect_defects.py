@@ -43,6 +43,10 @@ Usage:
   python3 -I scripts/detect_defects.py --case sql-injection --keep
   python3 -I scripts/detect_defects.py --check --skip-gitleaks  # without gitleaks, deliberately
   python3 -I scripts/detect_defects.py --jobs 4 --candidates --write  # also evaluate candidate rules
+  python3 -I scripts/detect_defects.py --project reference/order-service --jobs 1 --write
+
+--project runs the cases of another Maven project in this directory (default: the starter). Its cases
+live in <project>/examples/defects/ and its results are written there.
 
 --candidates evaluates rules that are not in the gate: the PMD rules in
 examples/rule-candidates/pmd-candidates.xml and Error Prone's WARNING-level checks (which compile
@@ -75,7 +79,9 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PROJECT = Path(".")  # project under test, relative to ROOT; set by --project
 CASES_DIR = ROOT / "examples" / "defects"
+ARCH_FQN = "example.guardrails.ArchitectureTest"  # set from the project's sources in main()
 TAXONOMY = ROOT.parent / "shared-engineering-policies" / "defect-taxonomy.md"
 LAYERS = ["compile", "pmd", "spotbugs", "archunit", "repo-tests", "gitleaks", "case-test"]
 DETERMINISTIC = ["compile", "pmd", "spotbugs", "archunit", "repo-tests", "gitleaks"]
@@ -161,6 +167,13 @@ def load_cases(selected: list[str] | None) -> list[Case]:
             sys.exit(f"{case_dir.name}: taxonomy id {meta['taxonomy']} is not in {TAXONOMY}")
         if not (case_dir / "fix" / "src").is_dir():
             sys.exit(f"{case_dir.name}: every case needs a fix/src/ variant")
+        if meta.get("fix_is_source"):
+            # The fix variant claims to be the production code: it must not drift from it.
+            for fix_file in (case_dir / "fix" / "src").rglob("*"):
+                source = ROOT / PROJECT / "src" / fix_file.relative_to(case_dir / "fix" / "src")
+                if fix_file.is_file() and source.is_file() and fix_file.read_bytes() != source.read_bytes():
+                    sys.exit(f"{case_dir.name}: fix/{fix_file.relative_to(case_dir / 'fix')} differs from "
+                             f"{source.relative_to(ROOT)}; regenerate the case from the current source")
         test_root = case_dir / "src" / "test" / "java"
         tests = sorted(
             str(p.relative_to(test_root))[: -len(".java")].replace(os.sep, ".")
@@ -179,7 +192,7 @@ def copy_repository(dest: Path) -> None:
         cwd=ROOT, check=True, capture_output=True,
     ).stdout.decode().split("\0")
     for rel in filter(None, listed):
-        if rel.startswith("examples/"):
+        if "examples" in Path(rel).parts:
             continue
         src = ROOT / rel
         if not src.is_file():
@@ -220,7 +233,9 @@ def mojo_durations(output: str) -> dict[str, float]:
 
 
 def run_maven(work: Path, goals: list[str], log: Path) -> tuple[int, str]:
-    cmd = [str(work / ("mvnw.cmd" if os.name == "nt" else "mvnw")), "-B", *TIMESTAMPS, *goals]
+    name = "mvnw.cmd" if os.name == "nt" else "mvnw"
+    wrapper = next(d / name for d in (work, *work.parents) if (d / name).is_file())
+    cmd = [str(wrapper), "-B", *TIMESTAMPS, *goals]
     try:
         proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=MAVEN_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
@@ -334,12 +349,15 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool, 
     started = time.monotonic()
     label = f"{case.name}-{variant}" if case else "baseline"
     work = Path(tempfile.mkdtemp(prefix=f"defect-{label}-"))
+    root = work
     log = work / "maven.log"
     failed = False
     try:
         copy_repository(work)
         if candidates:
             enable_candidates(work)
+        root, work = work, work / PROJECT
+        log = work / "maven.log"
         main_files: list[str] = []
         tests = case.test_classes if case else []
         if case and variant == "defect":
@@ -366,7 +384,7 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool, 
             pmd_all = pmd_findings(work, main_files)
             findings["pmd"] = [f for f in pmd_all if f.split(" (", 1)[0] in gate_rules]
             findings["spotbugs"] = spotbugs_findings(work, main_files)
-            failures = surefire_failures(work, [f"example.guardrails.{ARCH_TEST}", *tests])
+            failures = surefire_failures(work, [ARCH_FQN, *tests])
             findings["archunit"] = sorted({n for c, n in failures if c.rsplit(".", 1)[-1] == ARCH_TEST})
             findings["repo-tests"] = sorted({f'{c.rsplit(".", 1)[-1]}.{n}' for c, n in failures
                                              if c.rsplit(".", 1)[-1] != ARCH_TEST and c not in tests})
@@ -386,16 +404,17 @@ def run_case(case: Case | None, variant: str, gitleaks: str | None, keep: bool, 
         raise ToolError(exc.status, f"{label}: {exc} (kept {work})") from exc
     finally:
         if keep or failed:
-            print(f"  kept {work}", file=sys.stderr)
+            print(f"  kept {root}", file=sys.stderr)
         else:
-            shutil.rmtree(work, ignore_errors=True)
+            shutil.rmtree(root, ignore_errors=True)
 
 
 def measure_cost(repeats: int, gitleaks: str | None) -> dict:
     """Sequential clean-repository runs: median seconds per gate, plus Error Prone overhead."""
-    work = Path(tempfile.mkdtemp(prefix="defect-cost-"))
+    root = Path(tempfile.mkdtemp(prefix="defect-cost-"))
+    work = root / PROJECT
     try:
-        copy_repository(work)
+        copy_repository(root)
         groups: dict[str, list[float]] = {g: [] for g in COST_GROUPS}
         totals, archunit, gitleaks_s = [], [], []
         for i in range(repeats):
@@ -408,7 +427,7 @@ def measure_cost(repeats: int, gitleaks: str | None) -> dict:
             mojos = mojo_durations(output)
             for group, names in COST_GROUPS.items():
                 groups[group].append(sum(mojos.get(n, 0.0) for n in names))
-            suite = ET.parse(work / "target" / "surefire-reports" / "TEST-example.guardrails.ArchitectureTest.xml").getroot()
+            suite = ET.parse(work / "target" / "surefire-reports" / f"TEST-{ARCH_FQN}.xml").getroot()
             archunit.append(float(suite.get("time", "0")))
             if gitleaks:
                 started = time.monotonic()
@@ -435,7 +454,7 @@ def measure_cost(repeats: int, gitleaks: str | None) -> dict:
         cost["repeats"] = repeats
         return cost
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def rules(findings: list[str]) -> set[str]:
@@ -501,7 +520,7 @@ def cell(findings: list[str], case: Case | None = None, layer: str = "") -> str:
 
 
 def tool_versions() -> str:
-    pom = (ROOT / "pom.xml").read_text(encoding="utf-8")
+    pom = (ROOT / PROJECT / "pom.xml").read_text(encoding="utf-8")
 
     def prop(name: str) -> str:
         match = re.search(rf"<{re.escape(name)}>([^<]+)</{re.escape(name)}>", pom)
@@ -544,7 +563,9 @@ def write_results(cases: list[Case], results: dict[str, dict[str, Result]], gitl
     lines = [
         "# Seeded-defect detection results",
         "",
-        "Generated by `python3 -I scripts/detect_defects.py --write`. Do not edit by hand.",
+        "Generated by `python3 -I scripts/detect_defects.py"
+        + (f" --project {PROJECT.as_posix()}" if PROJECT != Path(".") else "")
+        + " --write`. Do not edit by hand.",
         "",
         f"Tools: {tool_versions()}; Gitleaks {gitleaks_version}.",
         "",
@@ -758,6 +779,7 @@ def write_candidates(cases: list[Case], results: dict[str, dict[str, Result]], b
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--project", default=".", help="Maven project to test, relative to java-spring-boot/")
     parser.add_argument("--case", action="append", help="run only this case (repeatable)")
     parser.add_argument("--check", action="store_true", help="exit 1 if detections differ from case.json")
     parser.add_argument("--write", action="store_true", help="update RESULTS.md and results.json")
@@ -774,6 +796,18 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true", help="keep temporary directories for debugging")
     args = parser.parse_args()
 
+    global PROJECT, CASES_DIR, ARCH_FQN
+    PROJECT = Path(args.project)
+    project_dir = ROOT / PROJECT
+    if not (project_dir / "pom.xml").is_file():
+        parser.error(f"--project {args.project}: no pom.xml in {project_dir}")
+    CASES_DIR = project_dir / "examples" / "defects"
+    arch = sorted((project_dir / "src" / "test" / "java").rglob(f"{ARCH_TEST}.java"))
+    if len(arch) != 1:
+        parser.error(f"--project {args.project}: expected exactly one {ARCH_TEST}.java, found {len(arch)}")
+    ARCH_FQN = ".".join(arch[0].relative_to(project_dir / "src" / "test" / "java").with_suffix("").parts)
+    if args.candidates and PROJECT != Path("."):
+        parser.error("--candidates evaluates rules on the starter only; do not combine it with --project")
     if args.candidates and args.skip_baseline:
         parser.error("--candidates needs the baseline run to measure noise on the clean application")
     if args.write and args.case:

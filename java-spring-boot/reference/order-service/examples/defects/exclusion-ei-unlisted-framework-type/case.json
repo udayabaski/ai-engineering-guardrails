@@ -1,0 +1,17 @@
+{
+  "title": "Stores a caller's Spring map (EX-2 negative test)",
+  "category": "correctness",
+  "taxonomy": "COR-SHARED-MUTABLE-STATE",
+  "description": "Keeps the caller's mutable Spring MultiValueMap. A Spring type outside the EX-2 allowlist must still be reported: the exclusion is not a package wildcard.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "SpotBugs EI_EXPOSE_REP2",
+  "on_target": [
+    "spotbugs:EI_EXPOSE_REP2"
+  ],
+  "expect": [
+    "spotbugs:EI_EXPOSE_REP2"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

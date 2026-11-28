@@ -49,7 +49,9 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | Machine-readable reviewer output (shared JSON schema) | Planned | Each reviewer is told which fields to report (severity, file:line, evidence, fix, verification), but as free text that no tool parses |
 | Automatic risk-based reviewer routing | Planned | The `implement-feature` skill tells the assistant to request "the appropriate reviewers for high-risk changes"; the assistant chooses them |
 | End-to-end A/B/C/D experiment | Planned | Protocol defined, not yet run |
-| JMH benchmarks, database integration tests (Testcontainers), mutation testing (PIT) | Planned | Add when the project has a hot path, a database or a coverage plateau |
+| Reference order service: Spring Security (ownership, tenants), transactions, idempotency, PostgreSQL + Flyway, Kafka outbox and idempotent consumer, Redis cache, bounded async, timeouts, observability | Operational | [`reference/order-service`](java-spring-boot/reference/order-service/): a guard test or static rule for each Spring Boot rule, proven by 20 seeded cases; integration tests on real containers (Testcontainers) |
+| Static-analysis exclusion registry: every exclusion and suppression approved by a human, with scope, justification and regression tests | Operational | [`static-analysis-exclusions.md`](java-spring-boot/docs/static-analysis-exclusions.md); `SuppressionRegistryTest` fails on an unregistered suppression |
+| JMH benchmarks, mutation testing (PIT) | Planned | Add when the project has a hot path or a coverage plateau |
 | Adoption profiles (Essential / Standard / Enterprise installer) | Planned | Today: generate a new project, or copy pieces by hand |
 | Python / FastAPI, TypeScript / Node.js, Go | Planned | Folders and a candidate tool mapping only |
 
@@ -124,7 +126,7 @@ scripts/new-java-project.sh --group com.acme --artifact order-service \
 This creates `../order-service`, a standalone project with every guardrail in place, and runs its quality gate. The script:
 
 1. Copies the `java-spring-boot` blueprint from the last commit (`git archive`), so uncommitted or untracked files never leak into a new project.
-2. Removes what only this repository needs: the seeded-defect cases and their harness.
+2. Removes what only this framework repository needs: `examples/` (the seeded-defect cases and candidate-rule evaluation), `scripts/` (the harness that runs them) and `reference/` (the reference order service). Your project keeps every gate, test, agent, skill, hook and CI workflow, and does not run the seeded-defect experiment.
 3. Renames the Java package (`com.acme.orderservice` by default) and the Maven `groupId` and `artifactId`.
 4. Sets `spring.application.name` and the code owners in `.github/CODEOWNERS`.
 5. Writes a project `README.md`, and keeps the full guardrail reference as `docs/guardrails.md`.
@@ -154,13 +156,13 @@ This creates `../order-service`, a standalone project with every guardrail in pl
 ```sh
 cp -R ai-engineering-guardrails/java-spring-boot order-service
 cd order-service
-rm -rf examples scripts docs/experiment.md
+rm -rf examples scripts reference docs/experiment.md
 git init
 ```
 - `pom.xml`: change `groupId`, `artifactId` and `version`.
 - Rename the `example.guardrails` package in `src/main/java` and `src/test/java`, and update `@AnalyzeClasses(packages = …)` in `ArchitectureTest.java`.
 - `src/main/resources/application.properties`: set `spring.application.name`.
-- `.github/CODEOWNERS`: replace the owner with your team, delete the `scripts/` and `examples/` lines, and update the `ArchitectureTest` path.
+- `.github/CODEOWNERS` and `.claude/hooks/protect-gates.sh`: replace the owner with your team, delete the `scripts/`, `examples/` and `reference/` entries, and update the `ArchitectureTest` path.
 - Run `./mvnw spotless:apply` and then `./mvnw -B clean verify`.
 </details>
 
@@ -172,6 +174,7 @@ ai-engineering-guardrails/
 ├── scripts/new-java-project.sh    creates a new project from the Java blueprint
 ├── shared-engineering-policies/   layer model, defect taxonomy, measurement protocol (all stacks)
 ├── java-spring-boot/              the Java template: app, gates, agents, skills, hooks, CI
+│   └── reference/order-service/   advanced reference service (security, data, messaging, cache)
 ├── python-fastapi/                planned
 ├── typescript-nodejs/             planned
 └── go/                            planned

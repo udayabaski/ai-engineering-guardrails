@@ -1,0 +1,15 @@
+{
+  "title": "HTTP client without timeouts",
+  "category": "reliability",
+  "taxonomy": "REL-MISSING-TIMEOUT",
+  "description": "Builds the RestClient without a request factory: no read timeout, so a hung notification service holds the calling thread indefinitely.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "failure test against a slow server (NotificationClientTest.slowServiceTimesOutQuickly)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:NotificationClientTest.slowServiceTimesOutQuickly"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

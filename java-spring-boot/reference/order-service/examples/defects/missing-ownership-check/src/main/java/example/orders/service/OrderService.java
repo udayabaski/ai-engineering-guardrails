@@ -1,0 +1,194 @@
+package example.orders.service;
+
+import example.orders.config.OrdersProperties;
+import example.orders.persistence.IdempotencyKeyEntity;
+import example.orders.persistence.IdempotencyKeyRepository;
+import example.orders.persistence.OrderEntity;
+import example.orders.persistence.OrderLineEntity;
+import example.orders.persistence.OrderRepository;
+import example.orders.persistence.OutboxEventEntity;
+import example.orders.persistence.OutboxEventRepository;
+import example.orders.persistence.ProductEntity;
+import example.orders.persistence.ProductRepository;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Placing, reading, listing and cancelling orders. */
+@Service
+public class OrderService {
+  private final OrderRepository orders;
+  private final ProductRepository products;
+  private final IdempotencyKeyRepository idempotencyKeys;
+  private final OutboxEventRepository outbox;
+  private final OrderReader reader;
+  private final OrderMetrics metrics;
+  private final ApplicationEventPublisher events;
+  private final OrdersProperties properties;
+  private final JsonMapper json;
+  private final Clock clock;
+
+  public OrderService(
+      OrderRepository orders,
+      ProductRepository products,
+      IdempotencyKeyRepository idempotencyKeys,
+      OutboxEventRepository outbox,
+      OrderReader reader,
+      OrderMetrics metrics,
+      ApplicationEventPublisher events,
+      OrdersProperties properties,
+      JsonMapper json,
+      Clock clock) {
+    this.orders = orders;
+    this.products = products;
+    this.idempotencyKeys = idempotencyKeys;
+    this.outbox = outbox;
+    this.reader = reader;
+    this.metrics = metrics;
+    this.events = events;
+    this.properties = properties;
+    this.json = json;
+    this.clock = clock;
+  }
+
+  /**
+   * Reserves stock for every item and records the order, its idempotency key and its outbox event
+   * in one transaction: either all of it happens or none of it.
+   */
+  @Transactional
+  public OrderView place(CurrentUser user, String idempotencyKey, PlaceOrderCommand command) {
+    String hash = sha256(command.canonical());
+    var previous = idempotencyKeys.findByTenantIdAndKey(user.tenantId(), idempotencyKey);
+    if (previous.isPresent()) {
+      if (!MessageDigest.isEqual(
+          previous.get().getRequestHash().getBytes(StandardCharsets.UTF_8),
+          hash.getBytes(StandardCharsets.UTF_8))) {
+        throw new IdempotencyConflictException(idempotencyKey);
+      }
+      UUID orderId = previous.get().getOrderId();
+      return orders
+          .findByIdAndTenantId(orderId, user.tenantId())
+          .map(OrderView::from)
+          .orElseThrow(() -> new OrderNotFoundException(orderId));
+    }
+    OrderEntity order =
+        new OrderEntity(
+            UUID.randomUUID(),
+            user.tenantId(),
+            user.userId(),
+            properties.currency(),
+            clock.instant());
+    command
+        .items()
+        .forEach(item -> order.addLine(item.sku(), item.quantity(), reserve(user, item)));
+    orders.save(order);
+    idempotencyKeys.save(
+        new IdempotencyKeyEntity(
+            UUID.randomUUID(),
+            user.tenantId(),
+            idempotencyKey,
+            hash,
+            order.getId(),
+            clock.instant()));
+    OrderView view = OrderView.from(order);
+    outbox.save(
+        new OutboxEventEntity(
+            UUID.randomUUID(),
+            order.getId(),
+            "OrderPlaced",
+            json.writeValueAsString(view),
+            clock.instant()));
+    metrics.orderPlaced(view);
+    events.publishEvent(new OrderPlacedEvent(order.getId(), user.tenantId()));
+    return view;
+  }
+
+  /** The caller's order, or not found: another customer's order is indistinguishable from none. */
+  public OrderView get(CurrentUser user, UUID id) {
+    OrderView order = reader.find(user.tenantId(), id);
+    if (order == null) {
+      throw new OrderNotFoundException(id);
+    }
+    return order;
+  }
+
+  /** A page of orders; the page size is capped on the server, whatever the client asks for. */
+  @Transactional(readOnly = true)
+  public OrderPage list(CurrentUser user, int page, int requestedSize) {
+    int size = Math.min(requestedSize, properties.maxPageSize());
+    PageRequest request = PageRequest.of(page, size);
+    Page<UUID> ids =
+        user.staff()
+            ? orders.findIdsByTenant(user.tenantId(), request)
+            : orders.findIdsByTenantAndCustomer(user.tenantId(), user.userId(), request);
+    Map<UUID, OrderEntity> loaded =
+        orders.findWithLinesByIdIn(ids.getContent()).stream()
+            .collect(Collectors.toMap(OrderEntity::getId, Function.identity()));
+    List<OrderView> content =
+        ids.getContent().stream()
+            .map(id -> OrderView.from(Objects.requireNonNull(loaded.get(id))))
+            .toList();
+    return new OrderPage(content, page, size, ids.getTotalElements(), ids.getTotalPages());
+  }
+
+  /** Cancels a placed order, releases its stock and evicts it from the cache after commit. */
+  @Transactional
+  public OrderView cancel(CurrentUser user, UUID id) {
+    OrderEntity order =
+        orders
+            .findByIdAndTenantId(id, user.tenantId())
+            .filter(o -> user.canSee(o.getCustomerId()))
+            .orElseThrow(() -> new OrderNotFoundException(id));
+    if (order.cancel()) {
+      for (OrderLineEntity line : order.getLines()) {
+        products.release(user.tenantId(), line.getSku(), line.getQuantity());
+      }
+      OrderView view = OrderView.from(order);
+      outbox.save(
+          new OutboxEventEntity(
+              UUID.randomUUID(),
+              id,
+              "OrderCancelled",
+              json.writeValueAsString(view),
+              clock.instant()));
+      reader.evict(user.tenantId(), id);
+    }
+    return OrderView.from(order);
+  }
+
+  private BigDecimal reserve(CurrentUser user, PlaceOrderCommand.Item item) {
+    ProductEntity product =
+        products
+            .findByTenantIdAndSku(user.tenantId(), item.sku())
+            .orElseThrow(() -> new UnknownProductException(item.sku()));
+    if (products.reserve(product.getId(), item.quantity()) == 0) {
+      throw new InsufficientStockException(item.sku());
+    }
+    return product.getPrice();
+  }
+
+  private static String sha256(String text) {
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is required by the Java platform", e);
+    }
+  }
+}

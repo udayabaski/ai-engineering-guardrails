@@ -42,6 +42,9 @@ Each rule has exactly one gating owner. Other tools may report the same issue, b
 - **Add when the project needs it:** Testcontainers (first database or broker), JMH (first measured hot path), Gatling or k6 (first deployed service), Trivy image scan (first container image), OpenTelemetry (first collector), JFR (built into the JDK: `-XX:StartFlightRecording`).
 - **Not used:** Checkstyle (overlaps Spotless and PMD). SonarQube is optional for organizations that already run it as a dashboard; it must not become a second gate.
 
+## Exclusions and suppressions
+Every exclusion and suppression is listed in [`static-analysis-exclusions.md`](static-analysis-exclusions.md) with its rule, scope, justification, regression tests and approval. Only a human approves one; the same applies to suppression annotations and comments and to any static-analysis configuration change. SpotBugs stays at threshold Low. `SuppressionRegistryTest` fails the build on an unregistered source suppression.
+
 ## Adding a static-analysis rule
 Do not turn on rule sets wholesale. A rule enters the gate only with measured evidence:
 

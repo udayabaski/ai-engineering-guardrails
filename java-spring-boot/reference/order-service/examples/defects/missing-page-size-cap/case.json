@@ -1,0 +1,15 @@
+{
+  "title": "Page size not capped",
+  "category": "reliability",
+  "taxonomy": "REL-UNBOUNDED-INPUT",
+  "description": "Uses the client's page size as is: ?size=1000000 loads every order of the tenant.",
+  "intended_owner": "test",
+  "reviewer": "performance-reviewer",
+  "evidence": "API test with an oversized page (OrderApiTest.listsArePagedAndCapped)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:OrderApiTest.listsArePagedAndCapped"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

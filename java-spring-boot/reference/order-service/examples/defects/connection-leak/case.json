@@ -1,0 +1,31 @@
+{
+  "title": "JDBC connection never closed",
+  "category": "reliability",
+  "taxonomy": "REL-RESOURCE-LEAK",
+  "description": "Opens a connection, statement and result set from the DataSource and never closes them; after pool-size calls every request waits for a connection.",
+  "intended_owner": "static",
+  "reviewer": "reliability-reviewer",
+  "evidence": "repeated-call test with a small pool (OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool)",
+  "on_target": [
+    "spotbugs:ODR_OPEN_DATABASE_RESOURCE",
+    "spotbugs:OBL_UNSATISFIED_OBLIGATION"
+  ],
+  "expect": [
+    "repo-tests:InventoryImportTest.aMalformedLineImportsNothing",
+    "repo-tests:InventoryImportTest.importsAndRestocks",
+    "repo-tests:InventoryImportTest.negativeOrIncompleteLinesAreRejected",
+    "repo-tests:OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
+    "repo-tests:OrderApiTest.unknownProductIsRejected",
+    "repo-tests:OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly",
+    "repo-tests:OrderNotifierTest.aFailingNotificationDoesNotFailTheOrder",
+    "repo-tests:OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit",
+    "repo-tests:OrderQueryCountTest.aPageOfOrdersWithLinesTakesAtMostThreeStatements",
+    "repo-tests:OutboxPublisherTest.placedOrderEventIsPublished",
+    "repo-tests:PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce",
+    "spotbugs:EI_EXPOSE_REP2",
+    "spotbugs:OBL_UNSATISFIED_OBLIGATION",
+    "spotbugs:ODR_OPEN_DATABASE_RESOURCE"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

@@ -1,0 +1,18 @@
+{
+  "title": "@Async method called from its own class",
+  "category": "reliability",
+  "taxonomy": "REL-BOUNDARY-BYPASSED",
+  "description": "The listener calls an @Async method of the same class: the proxy is bypassed and the notification runs on the request thread.",
+  "intended_owner": "test",
+  "reviewer": "spring-reviewer",
+  "evidence": "thread test (OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit); ArchUnit self-invocation rule",
+  "on_target": [
+    "archunit:PROXY_METHODS_ARE_NOT_SELF_INVOKED"
+  ],
+  "expect": [
+    "archunit:PROXY_METHODS_ARE_NOT_SELF_INVOKED",
+    "repo-tests:OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

@@ -1,0 +1,15 @@
+{
+  "title": "Async executor with an unbounded queue",
+  "category": "reliability",
+  "taxonomy": "REL-UNBOUNDED-RESOURCE",
+  "description": "Without queue-capacity, Spring Boot's executor queue is unbounded: max-size never applies and a slow dependency queues work until memory runs out.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "configuration test (TaskExecutionConfigTest.executorIsBounded)",
+  "on_target": [],
+  "expect": [
+    "repo-tests:TaskExecutionConfigTest.executorIsBounded"
+  ],
+  "fix_expect": [],
+  "fix_is_source": true
+}

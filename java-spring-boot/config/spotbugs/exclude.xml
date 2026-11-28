@@ -1,14 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Every exclusion needs a reason, an owner and human approval (see docs/policy.md).
-  SPRING_ENDPOINT: informational FindSecBugs detector that reports every Spring controller
-  method as an entry point. It is not a defect and fails any project with an endpoint at
-  threshold Low. Endpoints are covered by security review and tests.
-  All other FindSecBugs detectors remain enabled.
-  Approved by: repository owner, 2026-11-27.
+  SpotBugs exclusions. The threshold stays at Low; exclusions are never a substitute for lowering it.
+  Every entry must be listed in docs/static-analysis-exclusions.md (rule, scope, justification,
+  approval, regression test) and needs explicit human approval. Keep each match as narrow as the
+  filter language allows.
 -->
 <FindBugsFilter>
+  <!-- EX-1 SPRING_ENDPOINT: informational detector that reports every controller method. -->
   <Match>
     <Bug pattern="SPRING_ENDPOINT"/>
+  </Match>
+
+  <!-- EX-2 EI_EXPOSE_REP2: a constructor storing one of these container-managed collaborators.
+       Exact types only (no package wildcards); a caller's array, collection or other mutable
+       object stored by a constructor is still reported. -->
+  <Match>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+    <Method name="&lt;init&gt;"/>
+    <Or>
+      <Field type="org.springframework.kafka.core.KafkaTemplate"/>
+      <Field type="tools.jackson.databind.json.JsonMapper"/>
+      <Field type="io.micrometer.core.instrument.MeterRegistry"/>
+    </Or>
+  </Match>
+
+  <!-- EX-3 THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION: Spring Security configuration methods
+       that take HttpSecurity and return SecurityFilterChain; HttpSecurity.build() declares
+       "throws Exception". Any other method declaring "throws Exception" is still reported. -->
+  <Match>
+    <Bug pattern="THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION"/>
+    <Method params="org.springframework.security.config.annotation.web.builders.HttpSecurity"
+            returns="org.springframework.security.web.SecurityFilterChain"/>
   </Match>
 </FindBugsFilter>

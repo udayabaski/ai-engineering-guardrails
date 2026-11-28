@@ -2,7 +2,7 @@
 # Create a new Java / Spring Boot project from the java-spring-boot blueprint.
 #
 # Copies the blueprint, renames the Maven coordinates and Java package, sets the code owners,
-# removes what only this framework repository needs (the seeded-defect experiment), writes a
+# removes what only this framework repository needs (examples/, scripts/, reference/), writes a
 # project README and initializes git. The project builds with all guardrails in place; replace the
 # sample price endpoint with your own code.
 #
@@ -79,8 +79,13 @@ else
 fi
 cd "$dir"
 
-# 2. Remove what only the framework repository needs: the seeded-defect experiment.
-rm -rf examples scripts docs/experiment.md
+# 2. Remove what only the framework repository needs. None of it is needed to build or run a project:
+#      examples/   seeded-defect cases and candidate-rule evaluation (evidence for the framework)
+#      scripts/    the seeded-defect harness that produces that evidence
+#      reference/  the reference order service (a pattern library to copy from, not a dependency)
+#    The project keeps every gate, test, agent, skill, hook and CI workflow.
+rm -rf examples scripts reference docs/experiment.md
+perl -0pi -e 's/\n\s*reference\/\*\/pom\.xml \| reference\/\*\/config\/\* \| reference\/\*\/src\/test\/\* \| \\//' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/\*\)/)/' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS
 perl -pi -e 's/, plus `scripts\/` and `examples\/` \(seeded defects and candidate rules\)\././' docs/policy.md
@@ -117,7 +122,7 @@ OLD="$old_owner" NEW="${owner:-@your-org/your-team}" perl -pi -e 's|\Q$ENV{OLD}\
 
 # 5. Project README. The blueprint's README moves to docs/guardrails.md, minus the parts that only
 #    make sense inside the framework repository.
-perl -0p -e 's/\APart of \[ai-engineering-guardrails\][^\n]*\n\n//m; s/^Part of \[ai-engineering-guardrails\][^\n]*\n\n//m; s/### What each layer catches, misses and costs\n.*?(?=### Not yet in the repository)//s; s/ In this monorepo, CI runs from the root[^\n]*?standalone repository\.//' README.md > docs/guardrails.md
+perl -0p -e 's/\APart of \[ai-engineering-guardrails\][^\n]*\n\n//m; s/^Part of \[ai-engineering-guardrails\][^\n]*\n\n//m; s/### What each layer catches, misses and costs\n.*?(?=### Not yet in the repository)//s; s/### Reference service\n.*?(?=### )//s; s/ In this monorepo, CI runs from the root[^\n]*?standalone repository\.//' README.md > docs/guardrails.md
 rm README.md
 cat > README.md <<EOF
 # $artifact

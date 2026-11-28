@@ -52,6 +52,14 @@
           {
             "context": "analyze",
             "integration_id": 15368
+          },
+          {
+            "context": "Order service gates",
+            "integration_id": 15368
+          },
+          {
+            "context": "Order service seeded-defect detection",
+            "integration_id": 15368
           }
         ]
       }

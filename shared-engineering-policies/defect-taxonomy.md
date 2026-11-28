@@ -44,6 +44,20 @@ agree.
 | `REL-UNSAFE-PUBLICATION` | Shared object published without a happens-before edge (double-checked locking on a non-volatile field) | static or reviewer | Known idiom; other forms need memory-model reasoning | Holder idiom or `volatile`; jcstress |
 | `MAINT-COMPLEXITY` | Method too complex or deeply nested to review and test confidently | static | Complexity metrics, once a threshold is chosen | Complexity threshold; refactoring with characterization tests |
 | `MAINT-NAMING` | Names that break the language's conventions | static | Naming rules are syntactic | Naming rule |
+| `SEC-TENANT-ISOLATION` | Data of one tenant reachable by another tenant | test | A query that forgets the tenant filter is still a valid query | Cross-tenant access test |
+| `SEC-DATA-EXPOSURE` | Internal fields or persistence objects returned to clients | static or test | Visible as a dependency from the API layer on persistence types | Architecture rule; serialization test asserting absent fields |
+| `REL-BOUNDARY-BYPASSED` | A declarative boundary (transaction, async, cache) silently not applied, for example a proxied method called from its own class | static or test | Proxy-based frameworks only intercept calls through the proxy | Architecture rule on self-invocation; behavior test of the boundary |
+| `REL-TX-ROLLBACK` | A failure commits partial work because the rollback rule does not cover it | test | Rollback rules are configuration of legal code | Test that a failure leaves no partial data |
+| `REL-UNBOUNDED-RESOURCE` | Thread pool, queue or cache without an upper bound | test | Defaults are often unbounded; nothing in the code looks wrong | Configuration test asserting the bound |
+| `REL-UNSAFE-SHUTDOWN` | Shutdown drops in-flight work | test | Lifecycle behavior is configuration | Lifecycle test: in-flight work completes on shutdown |
+| `REL-MISSING-TIMEOUT` | Remote call without connect or read timeout | test | A missing setting is invisible | Failure test against a slow server |
+| `REL-DUPLICATE-PROCESSING` | A redelivered message or retried request is applied twice | test | At-least-once delivery is a property of the system, not the code | Duplicate-delivery test |
+| `REL-GENERIC-EXCEPTION` | An API declares or throws a generic exception type, hiding what can fail | static | Known declaration pattern | Specific exception types |
+| `COR-STALE-CACHE` | A cached value survives the change that invalidates it | test | Missing eviction is invisible | Read-after-write test through the cache |
+| `COR-SHARED-MUTABLE-STATE` | An object keeps a caller's mutable data, so later changes leak in or out | static | Stores of known mutable types | Defensive copy; test mutating the original |
+| `OPS-UNSAFE-MIGRATION` | Schema migration that fails or locks on a populated database | test | Migrations pass on empty test databases | Migration test against a database with data |
+| `OPS-UNVALIDATED-CONFIG` | Invalid configuration accepted at startup, failing later at runtime | test | Missing validation is invisible | Startup test with invalid values |
+| `OPS-HIGH-CARDINALITY` | Metric tagged with unbounded values (ids, users) | test | Any string is a legal tag | Test asserting the allowed tag keys |
 
 ## Adding a class
 Add a row before you add the first case that needs it. Use a prefix from `SEC`, `PERF`, `COR`,
