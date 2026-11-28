@@ -27,5 +27,11 @@
     "spotbugs:ODR_OPEN_DATABASE_RESOURCE"
   ],
   "fix_expect": [],
-  "fix_is_source": true
+  "fix_is_source": true,
+  "labels": {
+    "spotbugs:EI_EXPOSE_REP2": {
+      "verdict": "false-positive",
+      "reason": "The stored field is the container-managed DataSource injected through the constructor; sharing it is intended (same reasoning as exclusion EX-2, not allowlisted there because no correct code needs it)."
+    }
+  }
 }

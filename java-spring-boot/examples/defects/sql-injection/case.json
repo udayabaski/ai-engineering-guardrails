@@ -17,5 +17,11 @@
   ],
   "fix_expect": [
     "spotbugs:EI_EXPOSE_REP2"
-  ]
+  ],
+  "labels": {
+    "spotbugs:EI_EXPOSE_REP2": {
+      "verdict": "valid-unrelated",
+      "reason": "The class keeps a caller-owned JDBC Connection: its lifetime is coupled to the caller (closing it breaks this object). Not a vulnerability, but a real design issue; inject a DataSource instead."
+    }
+  }
 }

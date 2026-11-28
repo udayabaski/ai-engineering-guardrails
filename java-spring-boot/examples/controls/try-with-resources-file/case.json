@@ -1,0 +1,7 @@
+{
+  "title": "File read with try-with-resources",
+  "kind": "control",
+  "description": "Reads lines with Files.newBufferedReader inside try-with-resources and an explicit charset.",
+  "expect": [],
+  "labels": {}
+}

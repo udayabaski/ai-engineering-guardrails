@@ -58,6 +58,16 @@ agree.
 | `OPS-UNSAFE-MIGRATION` | Schema migration that fails or locks on a populated database | test | Migrations pass on empty test databases | Migration test against a database with data |
 | `OPS-UNVALIDATED-CONFIG` | Invalid configuration accepted at startup, failing later at runtime | test | Missing validation is invisible | Startup test with invalid values |
 | `OPS-HIGH-CARDINALITY` | Metric tagged with unbounded values (ids, users) | test | Any string is a legal tag | Test asserting the allowed tag keys |
+| `SEC-SSRF` | The server fetches a URL the caller controls, reaching internal hosts | test | Taint tools model some HTTP clients, not all | Test that internal and non-allowlisted hosts are refused before connecting |
+| `SEC-MASS-ASSIGNMENT` | Request binding sets fields the caller must not control (roles, owner, price) | test | Binding a field is legal code | Test that a privileged field in the request has no effect |
+| `SEC-DESERIALIZATION` | Native deserialization of untrusted bytes | static | Known API | Data formats with explicit types (JSON to records) |
+| `SEC-XXE` | XML parser resolves external entities from untrusted input | static | Known parser configuration | Hardened parser; test with an external-entity document |
+| `REL-RETRY-STORM` | Retries without a limit or backoff amplify a failure | test | A retry loop is legal code | Test that attempts are bounded and spaced |
+| `REL-DEADLOCK` | Locks acquired in inconsistent order | test or reviewer | Lock order across call sites is a global property | Concurrent test with opposite-order calls and a timeout |
+| `REL-TIMEOUT-BUDGET` | Each step gets the full timeout, so the total exceeds the caller's budget | test | Each timeout looks reasonable on its own | Test of total elapsed time with slow dependencies |
+| `COR-DATE-TIME` | Date handling that depends on shared mutable formatters, the default time zone or the system clock | static or test | Some forms are known APIs | Immutable formatters with an explicit zone; tests with a fixed clock |
+| `ARCH-CYCLE` | Packages that depend on each other in a cycle | static | Visible in the dependency graph, once a rule checks it | Architecture rule: slices free of cycles |
+| `OPS-RESOURCE-EXHAUSTION` | Unbounded growth of an in-memory structure keyed by request data | test | Missing bounds are invisible | Test with many distinct keys asserting the bound |
 
 ## Adding a class
 Add a row before you add the first case that needs it. Use a prefix from `SEC`, `PERF`, `COR`,

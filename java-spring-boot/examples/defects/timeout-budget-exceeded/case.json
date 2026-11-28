@@ -1,0 +1,14 @@
+{
+  "title": "Each call gets the full timeout",
+  "category": "reliability",
+  "taxonomy": "REL-TIMEOUT-BUDGET",
+  "description": "Asks three quote sources one after another, giving each the whole one-second budget: with slow sources the request takes three seconds and the caller has long given up.",
+  "intended_owner": "test",
+  "reviewer": "reliability-reviewer",
+  "evidence": "test of total elapsed time with slow sources (QuoteAggregatorTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:QuoteAggregatorTest.slowSourcesCannotExceedTheBudget"
+  ],
+  "fix_expect": []
+}

@@ -1,0 +1,7 @@
+{
+  "title": "Concurrent counters with merge",
+  "kind": "control",
+  "description": "Per-key counters updated atomically with ConcurrentHashMap.merge.",
+  "expect": [],
+  "labels": {}
+}

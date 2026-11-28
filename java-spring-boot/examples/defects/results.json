@@ -211,6 +211,100 @@
         }
       }
     },
+    "cyclic-service-packages": {
+      "title": "Cyclic dependency between packages",
+      "category": "architecture",
+      "taxonomy": "ARCH-CYCLE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "deadlock-lock-order": {
+      "title": "Locks taken in inconsistent order",
+      "category": "reliability",
+      "taxonomy": "REL-DEADLOCK",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "TransfersTest.oppositeTransfersDoNotDeadlock"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
     "deeply-nested-conditions": {
       "title": "Deeply nested discount rules",
       "category": "maintainability",
@@ -697,6 +791,52 @@
         "defect": {
           "compile": "PASS",
           "pmd": "FINDINGS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
+    "mass-assignment-admin-flag": {
+      "title": "Request can set the admin flag",
+      "category": "security",
+      "taxonomy": "SEC-MASS-ASSIGNMENT",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "ProfileServiceTest.adminFlagInTheRequestIsIgnored"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
           "spotbugs": "PASS",
           "archunit": "PASS",
           "repo-tests": "PASS",
@@ -1322,6 +1462,52 @@
         }
       }
     },
+    "retry-storm": {
+      "title": "Retries without limit or backoff",
+      "category": "reliability",
+      "taxonomy": "REL-RETRY-STORM",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "RetryingCallTest.givesUpAfterBoundedSpacedAttempts"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
     "service-depends-on-api": {
       "title": "Service depends on API DTO",
       "category": "architecture",
@@ -1358,6 +1544,56 @@
           "pmd": "PASS",
           "spotbugs": "PASS",
           "archunit": "FINDINGS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "shared-date-format": {
+      "title": "Shared SimpleDateFormat and default time zone",
+      "category": "correctness",
+      "taxonomy": "COR-DATE-TIME",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "STCAL_INVOKE_ON_STATIC_DATE_FORMAT_INSTANCE (OrderDates.java:13)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
           "repo-tests": "PASS",
           "gitleaks": "PASS",
           "case-test": "NOT_APPLICABLE"
@@ -1424,6 +1660,54 @@
           "repo-tests": "PASS",
           "gitleaks": "PASS",
           "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "ssrf-user-supplied-url": {
+      "title": "Server fetches a caller-supplied URL",
+      "category": "security",
+      "taxonomy": "SEC-SSRF",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "ImageFetcherTest.refusesHostsOutsideTheAllowlist(String)[1]",
+          "ImageFetcherTest.refusesHostsOutsideTheAllowlist(String)[2]",
+          "ImageFetcherTest.refusesHostsOutsideTheAllowlist(String)[3]"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
         }
       }
     },
@@ -1665,6 +1949,98 @@
         }
       }
     },
+    "timeout-budget-exceeded": {
+      "title": "Each call gets the full timeout",
+      "category": "reliability",
+      "taxonomy": "REL-TIMEOUT-BUDGET",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "QuoteAggregatorTest.slowSourcesCannotExceedTheBudget"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
+    "unbounded-request-cache": {
+      "title": "Cache keyed by request data never evicts",
+      "category": "operations",
+      "taxonomy": "OPS-RESOURCE-EXHAUSTION",
+      "intended_owner": "test",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "QuoteCacheTest.manyDistinctKeysStayBounded"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
+    },
     "unbounded-request-list": {
       "title": "Unbounded request list",
       "category": "reliability",
@@ -1818,8 +2194,245 @@
           "case-test": "NOT_APPLICABLE"
         }
       }
+    },
+    "unsafe-deserialization": {
+      "title": "Native deserialization of request bytes",
+      "category": "security",
+      "taxonomy": "SEC-DESERIALIZATION",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "OBJECT_DESERIALIZATION (CartCodec.java:13)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "NOT_APPLICABLE"
+        }
+      }
+    },
+    "xml-external-entities": {
+      "title": "XML parser resolves external entities",
+      "category": "security",
+      "taxonomy": "SEC-XXE",
+      "intended_owner": "static",
+      "defect": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "XXE_DOCUMENT (InvoiceParser.java:17)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "InvoiceParserTest.refusesExternalEntities"
+        ]
+      },
+      "fix": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": []
+      },
+      "status": {
+        "defect": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "FINDINGS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "FINDINGS"
+        },
+        "fix": {
+          "compile": "PASS",
+          "pmd": "PASS",
+          "spotbugs": "PASS",
+          "archunit": "PASS",
+          "repo-tests": "PASS",
+          "gitleaks": "PASS",
+          "case-test": "PASS"
+        }
+      }
     }
   },
+  "controls": {
+    "atomic-counter-map": {
+      "title": "Concurrent counters with merge",
+      "findings": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      }
+    },
+    "hardened-xml-parser": {
+      "title": "XML parser with DOCTYPEs refused",
+      "findings": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      }
+    },
+    "immutable-money-value": {
+      "title": "Immutable money value",
+      "findings": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      }
+    },
+    "parameterized-jdbc": {
+      "title": "Parameterized query through a DataSource",
+      "findings": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [
+          "EI_EXPOSE_REP2 (CustomerQueries.java:16)"
+        ],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      }
+    },
+    "secure-token": {
+      "title": "Token from SecureRandom",
+      "findings": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      }
+    },
+    "try-with-resources-file": {
+      "title": "File read with try-with-resources",
+      "findings": {
+        "compile": [],
+        "pmd": [],
+        "spotbugs": [],
+        "archunit": [],
+        "repo-tests": [],
+        "gitleaks": [],
+        "case-test": [
+          "not applicable"
+        ]
+      }
+    }
+  },
+  "outside_target": [
+    {
+      "case": "card-number-in-logs",
+      "variant": "defect",
+      "layer": "spotbugs",
+      "finding": "CRLF_INJECTION_LOGS (CheckoutService.java:11)",
+      "verdict": "valid-unrelated"
+    },
+    {
+      "case": "card-number-in-logs",
+      "variant": "fix",
+      "layer": "spotbugs",
+      "finding": "CRLF_INJECTION_LOGS (CheckoutService.java:12)",
+      "verdict": "valid-unrelated"
+    },
+    {
+      "case": "eager-log-message",
+      "variant": "defect",
+      "layer": "spotbugs",
+      "finding": "CRLF_INJECTION_LOGS (BasketAudit.java:14)",
+      "verdict": "valid-unrelated"
+    },
+    {
+      "case": "eager-log-message",
+      "variant": "fix",
+      "layer": "spotbugs",
+      "finding": "CRLF_INJECTION_LOGS (BasketAudit.java:14)",
+      "verdict": "valid-unrelated"
+    },
+    {
+      "case": "sql-injection",
+      "variant": "defect",
+      "layer": "spotbugs",
+      "finding": "EI_EXPOSE_REP2 (OrderSearch.java:15)",
+      "verdict": "valid-unrelated"
+    },
+    {
+      "case": "sql-injection",
+      "variant": "fix",
+      "layer": "spotbugs",
+      "finding": "EI_EXPOSE_REP2 (OrderSearch.java:15)",
+      "verdict": "valid-unrelated"
+    },
+    {
+      "case": "parameterized-jdbc",
+      "variant": "control",
+      "layer": "spotbugs",
+      "finding": "EI_EXPOSE_REP2 (CustomerQueries.java:16)",
+      "verdict": "false-positive"
+    }
+  ],
   "layers": {
     "compile": {
       "detected": 6,
@@ -1827,7 +2440,10 @@
       "only_gate": 6,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 36
+      "ran": 46,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "pmd": {
       "detected": 6,
@@ -1835,15 +2451,21 @@
       "only_gate": 5,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 36
+      "ran": 46,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "spotbugs": {
-      "detected": 9,
-      "only": 6,
-      "only_gate": 8,
+      "detected": 12,
+      "only": 8,
+      "only_gate": 11,
       "false_positives": 3,
       "off_target": 3,
-      "ran": 36
+      "ran": 46,
+      "valid-unrelated": 6,
+      "false-positive": 1,
+      "unverified": 0
     },
     "archunit": {
       "detected": 2,
@@ -1851,7 +2473,10 @@
       "only_gate": 2,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 36
+      "ran": 46,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "repo-tests": {
       "detected": 1,
@@ -1859,7 +2484,10 @@
       "only_gate": 1,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 36
+      "ran": 46,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "gitleaks": {
       "detected": 1,
@@ -1867,15 +2495,21 @@
       "only_gate": 1,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 36
+      "ran": 46,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     },
     "case-test": {
-      "detected": 12,
-      "only": 8,
+      "detected": 19,
+      "only": 14,
       "only_gate": 0,
       "false_positives": 0,
       "off_target": 0,
-      "ran": 16
+      "ran": 23,
+      "valid-unrelated": 0,
+      "false-positive": 0,
+      "unverified": 0
     }
   },
   "cost_seconds": {

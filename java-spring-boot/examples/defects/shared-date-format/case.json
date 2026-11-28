@@ -1,0 +1,17 @@
+{
+  "title": "Shared SimpleDateFormat and default time zone",
+  "category": "correctness",
+  "taxonomy": "COR-DATE-TIME",
+  "description": "A static SimpleDateFormat is shared by request threads (it is not thread-safe) and formats in the server's default time zone.",
+  "intended_owner": "static",
+  "reviewer": "test-reviewer",
+  "evidence": "SpotBugs STCAL_*; immutable formatter with an explicit zone",
+  "on_target": [
+    "spotbugs:STCAL_INVOKE_ON_STATIC_DATE_FORMAT_INSTANCE",
+    "spotbugs:STCAL_STATIC_SIMPLE_DATE_FORMAT_INSTANCE"
+  ],
+  "expect": [
+    "spotbugs:STCAL_INVOKE_ON_STATIC_DATE_FORMAT_INSTANCE"
+  ],
+  "fix_expect": []
+}

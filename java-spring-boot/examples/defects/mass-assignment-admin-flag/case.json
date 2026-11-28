@@ -1,0 +1,14 @@
+{
+  "title": "Request can set the admin flag",
+  "category": "security",
+  "taxonomy": "SEC-MASS-ASSIGNMENT",
+  "description": "The profile-update request record includes admin, and the service copies every field, so any user can make themselves an administrator.",
+  "intended_owner": "test",
+  "reviewer": "security-reviewer",
+  "evidence": "test that a privileged field in the request has no effect (ProfileServiceTest)",
+  "on_target": [],
+  "expect": [
+    "case-test:ProfileServiceTest.adminFlagInTheRequestIsIgnored"
+  ],
+  "fix_expect": []
+}

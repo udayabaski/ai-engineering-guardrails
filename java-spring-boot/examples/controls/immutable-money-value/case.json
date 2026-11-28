@@ -1,0 +1,7 @@
+{
+  "title": "Immutable money value",
+  "kind": "control",
+  "description": "A record with BigDecimal compared with compareTo and a defensive copy of its list.",
+  "expect": [],
+  "labels": {}
+}
