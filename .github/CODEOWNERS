@@ -18,6 +18,8 @@
 /java-spring-boot/mvnw.cmd                    @udayabaski
 /java-spring-boot/config/                     @udayabaski
 /java-spring-boot/guardrails.yaml             @udayabaski
+/java-spring-boot/tools/                       @udayabaski
+/java-spring-boot/docs/review-result.schema.json @udayabaski
 /java-spring-boot/.github/                    @udayabaski
 /java-spring-boot/AGENTS.md                   @udayabaski
 /java-spring-boot/CLAUDE.md                   @udayabaski
