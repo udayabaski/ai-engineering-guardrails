@@ -8,7 +8,7 @@ the same instructions, specialist reviews, automated quality gates and CI checks
 
 | Stack | Status |
 |---|---|
-| [Java / Spring Boot](java-spring-boot/) | Available (Java 25, Spring Boot 4.2, Maven) |
+| [Java / Spring Boot](java-spring-boot/) | Available (Java 21 or 25, Spring Boot 4.2, Maven; [compatibility](java-spring-boot/docs/adoption.md#compatibility)) |
 | Python / FastAPI | Planned |
 | TypeScript / Node.js | Planned |
 | Go | Planned |
@@ -55,8 +55,9 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | Static-analysis exclusion registry: every exclusion and suppression approved by a human, with scope, justification and regression tests | Operational | [`static-analysis-exclusions.md`](java-spring-boot/docs/static-analysis-exclusions.md); `SuppressionRegistryTest` fails on an unregistered suppression |
 | Performance validation, levels 1–3: static rules, JMH microbenchmarks (time, bytes/op, GC), JFR and async-profiler procedures | Operational | [`benchmarks/`](java-spring-boot/benchmarks/) with 7 scenarios and measured [results](java-spring-boot/benchmarks/results/RESULTS.md); [performance framework](java-spring-boot/docs/performance.md) |
 | Performance validation, level 4: load tests (Gatling or k6) against the order service: N+1 vs batch fetching, payload size, pool sizing | Planned | Scenarios defined in [docs/performance.md](java-spring-boot/docs/performance.md) |
-| Mutation testing (PIT) | Planned | Add when the coverage floor stops telling you whether tests can fail |
-| Adoption profiles (Essential / Standard / Enterprise installer) | Planned | Today: generate a new project, or copy pieces by hand |
+| Adoption profiles (essential, standard, enterprise), tested on Java 21 and 25 with Spring Boot 4.2; Spring Boot 3.5 not supported | Operational | `new-java-project.sh --profile --java`; CI generates and verifies every profile on both Java versions ([adoption](java-spring-boot/docs/adoption.md)) |
+| Baseline mode for existing codebases: today's findings become tracked debt, only new findings fail, debt can only shrink | Operational | `tools/baseline/create.sh` (`--prune`), `BaselineDebtTest` ratchet |
+| Mutation testing (PIT), enterprise profile | Operational | `./mvnw verify -Pmutation`, floor 70%; found two boundary gaps behind 100% line coverage |
 | Python / FastAPI, TypeScript / Node.js, Go | Planned | Folders and a candidate tool mapping only |
 
 ## Agents (specialist reviewers)
@@ -145,6 +146,8 @@ This creates `../order-service`, a standalone project with every guardrail in pl
 | `--package` | Java base package | `<group>.<artifact without dashes>` |
 | `--owner` | CODEOWNERS owner, e.g. `@acme/platform-leads` | `@your-org/your-team` placeholder |
 | `--dir` | Where to create the project | `../<artifact>` |
+| `--profile` | `essential` (new and small projects), `standard` (production services) or `enterprise` (critical systems: + mutation testing, review orchestration); see [adoption](java-spring-boot/docs/adoption.md) | `standard` |
+| `--java` | `21` or `25`; both tested with Spring Boot 4.2 | `25` |
 | `--verify` | Run the quality gate when done | off |
 | `--no-git` | Skip `git init` | off |
 

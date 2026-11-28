@@ -15,6 +15,11 @@
 #   --package NAME    Java base package (default: <group>.<artifact without dashes>)
 #   --owner HANDLE    CODEOWNERS owner, e.g. @acme/platform-leads (default: placeholder)
 #   --dir PATH        Where to create the project (default: ../<artifact> next to this repository)
+#   --profile NAME    essential, standard or enterprise (default: standard); see docs/adoption.md
+#                       essential   Spotless, SpotBugs, PMD, JUnit + JaCoCo, Gitleaks, hooks, instructions
+#                       standard    + Error Prone, NullAway, ArchUnit, reviewer agents, Trivy, CodeQL
+#                       enterprise  + mutation testing, review orchestration (required reviews bound to the diff)
+#   --java VERSION    21 or 25 (default: 25); both are tested in CI with Spring Boot 4.2
 #   --verify          Run ./mvnw -B clean verify in the new project when done
 #   --no-git          Do not run git init
 #   -h, --help        Show this help
@@ -30,7 +35,7 @@ old_package="example.guardrails"
 old_artifact="spring-boot-ai-guardrails"
 old_owner="@udayabaski"
 
-group="" artifact="" package="" owner="" dir="" verify=false init_git=true
+group="" artifact="" package="" owner="" dir="" verify=false init_git=true profile=standard java=25
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --group) group="${2:-}"; shift 2 ;;
@@ -38,6 +43,8 @@ while [[ $# -gt 0 ]]; do
     --package) package="${2:-}"; shift 2 ;;
     --owner) owner="${2:-}"; shift 2 ;;
     --dir) dir="${2:-}"; shift 2 ;;
+    --profile) profile="${2:-}"; shift 2 ;;
+    --java) java="${2:-}"; shift 2 ;;
     --verify) verify=true; shift ;;
     --no-git) init_git=false; shift ;;
     -h | --help) usage 0 ;;
@@ -55,10 +62,12 @@ java_id='[a-z_][a-z0-9_]*'
 [[ -n "$package" ]] || package="$group.$(printf '%s' "$artifact" | tr -d '-')"
 [[ "$package" =~ ^$java_id(\.$java_id)*$ ]] || die "--package must be lowercase dotted identifiers, e.g. com.acme.orders"
 [[ -z "$owner" || "$owner" =~ ^@[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]] || die "--owner must be a GitHub @user or @org/team"
+[[ "$profile" =~ ^(essential|standard|enterprise)$ ]] || die "--profile must be essential, standard or enterprise"
+[[ "$java" =~ ^(21|25)$ ]] || die "--java must be 21 or 25 (the tested versions)"
 [[ -n "$dir" ]] || dir="$(dirname "$repo_root")/$artifact"
 [[ ! -e "$dir" ]] || die "$dir already exists"
 
-echo "Creating $artifact ($group:$artifact, package $package) in $dir"
+echo "Creating $artifact ($group:$artifact, package $package, profile $profile, Java $java) in $dir"
 
 # 1. Copy the blueprint from the last commit (git archive), so every project starts from a reviewed
 #    revision: no uncommitted edits, untracked files, target/ or IDE files. Falls back to a plain
@@ -93,6 +102,42 @@ perl -pi -e 's/, plus `scripts\/` and `examples\/` \(seeded defects and candidat
 perl -0pi -e 's/## Adding a static-analysis rule\n.*?(?=## Merge policy)//s' docs/policy.md
 perl -0pi -e 's/\n# Present only in the framework repository.*?\n(?=\n# Policies\.)//s' guardrails.yaml
 
+# 2b. Adoption profile (docs/adoption.md). Lower profiles drop the blocks marked for higher ones
+#     (guardrails:standard / guardrails:enterprise in pom.xml and workflows), the files that belong
+#     to higher profiles, and their required checks.
+strip_level() {
+  { grep -rlI --exclude-dir=.git "guardrails:$1:begin" . || true; } | while read -r file; do
+    LEVEL="$1" perl -0pi -e 's/[ \t]*(?:<!--|#) guardrails:\Q$ENV{LEVEL}\E:begin.*?guardrails:\Q$ENV{LEVEL}\E:end(?: -->)?[ \t]*\n//gs' "$file"
+  done
+}
+drop_check() {
+  CHECK="$1" perl -0pi -e 's/,\s*\{\s*"context":\s*"\Q$ENV{CHECK}\E",\s*"integration_id":\s*\d+\s*\}//' .github/rulesets/main-required-checks.json
+}
+if [[ $profile != enterprise ]]; then
+  strip_level enterprise
+  rm -rf tools/review .github/workflows/review.yml docs/review-orchestration.md docs/review-result.schema.json
+  find src/test -type d -name review -prune -exec rm -rf {} +
+  drop_check "Review coverage"
+fi
+if [[ $profile == essential ]]; then
+  strip_level standard
+  rm -rf .claude/agents .codex/agents .github/agents docs/reviewers .github/workflows/codeql.yml guardrails.yaml
+  find src/test -name ArchitectureTest.java -delete
+  find src/test -name GuardrailsRegistryTest.java -delete
+  drop_check "analyze"
+  drop_check "Vulnerable dependencies (Trivy on SBOM)"
+fi
+# Remaining markers are comments; remove them so the project reads cleanly.
+{ grep -rlI --exclude-dir=.git "guardrails:\(standard\|enterprise\):\(begin\|end\)" . || true; } | while read -r file; do
+  perl -ni -e 'print unless /^\s*(?:<!--|#) guardrails:(?:standard|enterprise):(?:begin|end)(?: -->)?\s*$/' "$file"
+done
+
+# 2c. Java version: the pom and every workflow use the chosen release.
+JAVA="$java" perl -pi -e 's|<java.version>\d+</java.version>|<java.version>$ENV{JAVA}</java.version>|' pom.xml
+{ grep -rlI "java-version: '" .github/workflows || true; } | while read -r wf; do
+  JAVA="$java" perl -pi -e "s/java-version: '\d+'/java-version: '\$ENV{JAVA}'/" "$wf"
+done
+
 # 3. Rename the Java package: move each old package directory aside, remove only the parents it
 #    leaves empty, then move it to the new path. Safe when the packages share a prefix
 #    (example.guardrails -> example.orders) or nest (example.guardrails -> example.guardrails.core).
@@ -113,6 +158,7 @@ if [[ "$package" != "$old_package" ]]; then
 fi
 # Values reach perl through the environment, so characters such as @ and $ are never interpolated.
 find src -name '*.java' -print0 | OLD="$old_package" NEW="$package" xargs -0 perl -pi -e 's/\b\Q$ENV{OLD}\E\b/$ENV{NEW}/g'
+OLD="$old_package" NEW="$package" perl -pi -e 's/<param>\Q$ENV{OLD}\E\.\*<\/param>/<param>$ENV{NEW}.*<\/param>/g' pom.xml
 
 # 4. Maven coordinates, application name and code owners.
 OLD="$old_group" NEW="$group" perl -pi -e 's|<groupId>\Q$ENV{OLD}\E</groupId>|<groupId>$ENV{NEW}</groupId>|' pom.xml
@@ -126,6 +172,14 @@ OLD="$old_owner" NEW="${owner:-@your-org/your-team}" perl -pi -e 's|\Q$ENV{OLD}\
 #    make sense inside the framework repository.
 perl -0p -e 's/\APart of \[ai-engineering-guardrails\][^\n]*\n\n//m; s/^Part of \[ai-engineering-guardrails\][^\n]*\n\n//m; s/### What each layer catches, misses and costs\n.*?(?=### Not yet in the repository)//s; s/### Reference service\n.*?(?=### )//s; s/ In this monorepo, CI runs from the root[^\n]*?standalone repository\.//' README.md > docs/guardrails.md
 rm README.md
+case $profile in
+  essential)
+    gate_desc="compile, tests, PMD, SpotBugs, coverage, SBOM"
+    reviewers="- Reviewers: none in the essential profile (regenerate with --profile standard to add them)" ;;
+  *)
+    gate_desc="compile checks (Error Prone, NullAway), tests, ArchUnit, PMD, SpotBugs, coverage, SBOM"
+    reviewers="- Reviewers (read-only): security, performance, reliability, spring, architecture, test, operations, dependency" ;;
+esac
 cat > README.md <<EOF
 # $artifact
 
@@ -135,10 +189,10 @@ Every change, whether from a person or an AI assistant, goes through the same in
 specialist reviews, quality gates and CI checks.
 
 ## Build
-Requires JDK 25. \`./mvnw\` downloads a pinned, checksum-verified Maven.
+Guardrail profile: **$profile** ([docs/adoption.md](docs/adoption.md)). Requires JDK $java. \`./mvnw\` downloads a pinned, checksum-verified Maven.
 \`\`\`sh
 ./mvnw spotless:apply      # format
-./mvnw -B clean verify     # the quality gate: compile checks, tests, ArchUnit, PMD, SpotBugs, coverage, SBOM
+./mvnw -B clean verify     # the quality gate: $gate_desc
 \`\`\`
 
 ## Working with AI assistants
@@ -146,7 +200,7 @@ Start Claude Code, Codex or Copilot in this folder. They load \`CLAUDE.md\` / \`
 reviewer agents and the skills. For example: *"use implement-feature to add an endpoint that ..."*.
 
 - Skills: implement-feature, quality-gate, security-audit, performance-audit, database-change, production-readiness
-- Reviewers (read-only): security, performance, reliability, spring, architecture, test, operations, dependency
+$reviewers
 - Hooks: edits to quality-gate files ask for approval; edited Java files are formatted automatically
 
 ## Guardrails
