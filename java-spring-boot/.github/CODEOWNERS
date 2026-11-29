@@ -11,6 +11,7 @@
 /guardrails.yaml              @udayabaski
 /tools/                       @udayabaski
 /docs/review-result.schema.json @udayabaski
+/docs/guardrails.schema.json  @udayabaski
 
 # CI, supply chain and finding exceptions
 /.github/workflows/           @udayabaski

@@ -20,7 +20,7 @@ rel="${file#"$root"/}"
 rel="${rel#./}"
 
 case "$rel" in
-  pom.xml | .mvn/* | mvnw | mvnw.cmd | config/* | guardrails.yaml | tools/* | docs/review-result.schema.json | \
+  pom.xml | .mvn/* | mvnw | mvnw.cmd | config/* | guardrails.yaml | tools/* | docs/review-result.schema.json | docs/guardrails.schema.json | \
     .github/workflows/* | .github/rulesets/* | .github/CODEOWNERS | .github/dependabot.yml | \
     AGENTS.md | CLAUDE.md | docs/policy.md | docs/static-analysis-exclusions.md | docs/reviewers/* | \
     reference/*/pom.xml | reference/*/config/* | reference/*/src/test/* | \

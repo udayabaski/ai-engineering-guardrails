@@ -49,6 +49,34 @@ class GuardrailsRegistryTest {
     return Files.readString(Path.of(path), StandardCharsets.UTF_8);
   }
 
+  // ---- Schemas: the registry is valid, and the template's schemas match the shared ones ----
+
+  @Test
+  void registryMatchesItsSchema() throws IOException {
+    JsonNode schema = JsonMapper.builder().build().readTree(read("docs/guardrails.schema.json"));
+    assertThat(SchemaValidator.validate(schema, REGISTRY))
+        .as("guardrails.yaml vs docs/guardrails.schema.json")
+        .isEmpty();
+  }
+
+  @Test
+  void schemasMatchTheSharedCanonicalCopies() throws IOException {
+    Path shared = Path.of("../shared-engineering-policies/schemas");
+    if (!Files.isDirectory(shared)) {
+      return; // a generated project: its copies are the contract
+    }
+    SoftAssertions soft = new SoftAssertions();
+    for (String name : List.of("guardrails.schema.json", "review-result.schema.json")) {
+      Path local = Path.of("docs", name);
+      if (Files.isRegularFile(local)) {
+        soft.assertThat(Files.readString(local))
+            .as("docs/%s differs from the shared schema", name)
+            .isEqualTo(Files.readString(shared.resolve(name)));
+      }
+    }
+    soft.assertAll();
+  }
+
   // ---- Agents and skills: one definition per assistant, identical content ----
 
   @Test

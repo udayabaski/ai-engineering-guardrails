@@ -32,7 +32,7 @@ fi
 
 # Quality-gate files changed through the shell. GuardrailsRegistryTest fails if a path protected in
 # guardrails.yaml is missing here.
-protected='(pom\.xml|tools/|docs/review-result\.schema\.json|reference/[^/ ]+/src/test/|\.mvn/|mvnw|config/|guardrails\.yaml|docs/agent-security\.md|\.mcp\.json|\.github/|\.claude/|\.codex/|\.agents/|AGENTS\.md|CLAUDE\.md|docs/policy\.md|docs/static-analysis-exclusions\.md|docs/reviewers/|ArchitectureTest|\.gitleaksignore|\.trivyignore|examples/|scripts/)'
+protected='(pom\.xml|tools/|docs/review-result\.schema\.json|docs/guardrails\.schema\.json|reference/[^/ ]+/src/test/|\.mvn/|mvnw|config/|guardrails\.yaml|docs/agent-security\.md|\.mcp\.json|\.github/|\.claude/|\.codex/|\.agents/|AGENTS\.md|CLAUDE\.md|docs/policy\.md|docs/static-analysis-exclusions\.md|docs/reviewers/|ArchitectureTest|\.gitleaksignore|\.trivyignore|examples/|scripts/)'
 writes='(>|>>|\btee\b|\bsed\b[^|]*-i|\bperl\b[^|]*-[a-z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bchmod\b|git[[:space:]]+(checkout|restore)[[:space:]])'
 if grep -Eq "$writes" <<<"$cmd" && grep -Eq "$protected" <<<"$cmd"; then
   decide ask "This command may change a quality-gate file through the shell (docs/policy.md). Changing it needs human approval; never edit it to make a failing check pass."
