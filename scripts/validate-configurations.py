@@ -106,8 +106,10 @@ def gate_problems(body: str, needs: "set[str]") -> "list[str]":
     run_start = body.find("run: |")
     if run_start < 0 or re.search(r"\bexit\b|set \+e|\|\||;\s*true\b", body[run_start:program.start()]):
         problems.append("the gate's run script can end before its filter or mask failures (exit, set +e, ||, ; true)")
-    if re.search(r"(?m)^        if:", steps):
-        problems.append("the gate's step has its own if:, so it could be skipped while the job passes")
+    keys = set(re.findall(r"(?m)^      (?:- |  )([A-Za-z_-]+):", steps))
+    if extra := keys - {"name", "env", "run"}:
+        problems.append(f"the gate's step may only have name, env and run, not {', '.join(sorted(extra))} "
+                        "(an if:, shell: or uses: could skip or replace the filter while the job passes)")
     jq = shutil.which("jq")
     if not jq:
         return problems + ["jq is not installed, so the gate's filter could not be evaluated"]
