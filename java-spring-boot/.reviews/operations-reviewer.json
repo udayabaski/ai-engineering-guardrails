@@ -1,0 +1,27 @@
+{
+  "reviewer" : "operations-reviewer",
+  "status" : "completed",
+  "summary" : "Complete review of the whole change at head 09c2248. The earlier LOW finding is partly fixed. gate_problems() now accepts only the step keys name, env and run (matched on the dash line or at step indentation), so a step-level if: (indented or on the dash line), shell: or uses: is rejected. This is proven by scripts/test_validate_configurations.py GateFailsClosed.test_neutralised_gate_steps_are_rejected (subtests 'not if', 'not if (on the dash line)', 'shell'). Python tests are not accepted as evidence, so they are named here instead of marked passed. The env sub-keys (10-space indent) and run-block lines are correctly outside the key pattern. One narrower residual of the same kind remains: a custom shell can still reach the gate step through `defaults: run: shell:` at job or workflow level, which the validator does not inspect. Everything else from earlier rounds still holds. The gate runs with if: always() and fails closed on failed, cancelled and skipped jobs and on empty needs, with fixtures for every needed job. Permissions are least privilege, and scheduled scans keep their triggers. Pull request runs cancel superseded runs, and each push to main has its own group. policy.md documents the cutover and rollback order. The escalation label is read when the job runs, through `gh api` with pull-requests: read on that job only and values passed through env. If the call fails, the job fails, and the label not being bound to a diff is documented. Workflows outside the gate, .yaml files, inline on: forms, payload labels and reusable caller names as required checks are all rejected, with negative tests. No HIGH or CRITICAL issue remains.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "scripts/validate-configurations.py",
+    "line" : 109,
+    "category" : "GATE_WEAKENING_RESIDUAL",
+    "description" : "Input: an edit that leaves the gate step untouched but adds `defaults:\n  run:\n    shell: true {0}` at the top level of ci.yml, or the same `defaults:` block at job level inside the gate job (4-space indent). State: the new allow-list covers only the step's own keys, and the validator never inspects `defaults` or `shell` anywhere else (only the problem message mentions shell). Every other gate check still passes: one step, RESULTS from toJSON(needs), the filter last, nothing masking before it, and no step keys besides name/env/run. Wrong outcome: the step runs `true <script>` and succeeds without evaluating the filter, so the single required check reports success while dependencies failed, and the configuration check still passes. CODEOWNERS review of /.github/ remains as a control.",
+    "recommendation" : "In gate_problems(), also reject a job-level `defaults:` in the gate body, and in main() reject a top-level `defaults:` with `shell:` in any workflow containing the gate. Alternatively, accept only an allow-list of keys at the gate's job level (name, if, needs, runs-on, timeout-minutes, steps). Add both cases to GateFailsClosed.test_neutralised_gate_steps_are_rejected.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "Whether `GET /repos/{owner}/{repo}/issues/{n}/labels` accepts a GITHUB_TOKEN with only pull-requests: read (if not, escalations cannot be approved: fail closed, not a bypass)", "That 'Re-run failed jobs' on the reusable Review job re-runs both Review coverage and the dependent gate, and that the newer gate check run is the one the ruleset evaluates", "Live GitHub ruleset state and the actual check-run names (no network access)", "GitHub behaviour of the expression-based concurrency group, whether always() jobs run after cancellation, and whether YAML anchors or merge keys (not matched by the key allow-list) are accepted in workflows", "scripts/test_validate_configurations.py and validate-configurations.py were read, not run; the jq-dependent tests skip without jq, while main() fails closed without it", "Generator marker stripping in java-spring-boot/.github/workflows/ci.yml for the essential and standard profiles, including the review permissions block inside the enterprise markers", "Whether scheduled security.yml and codeql.yml runs still fire after the move to workflow_call (triggers present; runs not observed)", "Runner-minute and latency cost of making the benchmark smoke run and the 6-cell compatibility matrix required (estimated from timeouts, not measured)", "pom.xml -XDaddTypeAnnotationsToSymbol=true flag, TaskExecutionConfigTest timing (core 2, 10 x 400 ms, about 2 s against a 20 s await-termination) and the review.sh `|| true` change: read, not run", "Runtime service concerns (health probes, logging, metrics, secrets injection, deployment) are not touched by this diff" ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "09c2248c8e7be2aac2b1f6fa7815b959af8c3376",
+    "base" : "7453d3027d4174cca34fbf283f74a9c6abd5be6d",
+    "diff_fingerprint" : "sha256:4c80bc822cb44bbb0ceb9afe5d8fff71bfc67d91311a2880a0c258c8d1d45c5e",
+    "recorded_at" : "2026-11-29T16:08:21.256448Z"
+  }
+}
