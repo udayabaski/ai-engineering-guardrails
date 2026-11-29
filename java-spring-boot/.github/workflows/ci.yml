@@ -5,14 +5,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    # labeled/unlabeled: adding or removing review-escalation-approved must start a run, because a
-    # re-run reuses the original event payload and would not see the label change.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # Superseded pull request runs are cancelled; runs on main never are (each commit keeps its scans).
+  # A pull request's superseded runs are cancelled. Each push to main has its own group, so no
+  # commit on main loses its run or its scans (a shared group would replace a pending run).
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   quality:
@@ -36,6 +34,9 @@ jobs:
   review:
     name: Review
     uses: ./.github/workflows/review.yml
+    permissions:
+      contents: read
+      pull-requests: read  # reads the escalation label when the job runs, not from the event
   # guardrails:enterprise:end
   gate:
     name: Engineering Guardrails Gate

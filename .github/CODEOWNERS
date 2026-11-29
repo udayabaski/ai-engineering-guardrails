@@ -16,7 +16,7 @@
 **/*.schema.json                @udayabaski
 **/.trivyignore*                @udayabaski
 **/.gitleaksignore              @udayabaski
-# Build wrappers and dependency manifests (Maven, Gradle, npm/pnpm/yarn, Python, Go)
+# Build wrappers, dependency manifests and registry configuration (Maven, Gradle, npm/pnpm/yarn, Python, Go)
 **/mvnw*                        @udayabaski
 **/.mvn/                        @udayabaski
 **/gradlew*                     @udayabaski
@@ -33,6 +33,19 @@
 **/poetry.lock                  @udayabaski
 **/go.mod                       @udayabaski
 **/go.sum                       @udayabaski
+**/go.work*                     @udayabaski
+**/*.versions.toml             @udayabaski
+**/gradle.properties            @udayabaski
+**/.npmrc                       @udayabaski
+**/.yarnrc*                     @udayabaski
+**/Pipfile*                     @udayabaski
+**/setup.py                     @udayabaski
+**/setup.cfg                    @udayabaski
+**/pip.conf                     @udayabaski
+**/pip.ini                      @udayabaski
+# Container base images
+**/Dockerfile*                  @udayabaski
+**/Containerfile*               @udayabaski
 
 # Shared policy: changes it for every stack
 /shared-engineering-policies/   @udayabaski

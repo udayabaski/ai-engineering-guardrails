@@ -13,8 +13,13 @@
      pull requests): a failed, cancelled or skipped job, or no jobs at all, must fail it.
   6. Every path the Java registry protects for CODEOWNERS is owned in the repository's root CODEOWNERS
      (gitignore-style matching on whole path segments; the last matching line wins).
+     The gate step itself cannot be neutralised: one step, no continue-on-error, RESULTS taken from
+     toJSON(needs), and nothing after the jq command.
   7. Nothing runs outside the gate: ci.yml is the only workflow triggered by push or pull_request, and
-     every reusable workflow is called from it.
+     every reusable workflow is called from it. A workflow's on: must be a block mapping, so its
+     events can be read.
+  8. Review workflows read the escalation label when the job runs, never from the event payload (a
+     re-run reuses the payload, so approving an escalation would have no effect).
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
@@ -36,43 +41,39 @@ NAME = re.compile(r"^    name:\s*(.+?)\s*$")
 USES = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 
 
-def triggers(text: str) -> set[str]:
-    """Events in a workflow's on: block (block-mapping form, as used in this repository)."""
-    block = re.search(r"(?ms)^on:\s*\n(.*?)(?=^\S)", text + "\nend:")
-    return set(re.findall(r"(?m)^  ([a-z_]+):", block.group(1))) if block else set()
+def triggers(text: str) -> "set[str] | None":
+    """Events in a workflow's on: block, or None when on: is not a block mapping (on: push,
+    on: [push, pull_request]): those forms are rejected rather than parsed."""
+    block = re.search(r"(?ms)^on:[ \t]*(?:#.*)?\n(.*?)(?=^\S)", text + "\nend:")
+    if not block:
+        return None
+    return set(re.findall(r"(?m)^  ([a-z_]+):", block.group(1)))
+
+
+def job_blocks(text: str) -> "dict[str, str]":
+    """Job id -> the job's lines, from the jobs: section."""
+    jobs_section = re.search(r"(?ms)^jobs:\n(.*?)(?=^\S|\Z)", text)
+    if not jobs_section:
+        return {}
+    return dict(re.findall(r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", jobs_section.group(1)))
 
 
 def job_names(workflow: Path) -> set[str]:
-    """Check names a workflow reports: each job's name, or its id when it has none."""
-    names, in_jobs, current, named = set(), False, None, False
-    for line in workflow.read_text(encoding="utf-8").splitlines():
-        if re.match(r"^jobs:\s*$", line):
-            in_jobs = True
+    """Check names a workflow reports: each job's name, or its id when it has none. A job that calls a
+    reusable workflow (uses:) reports only as "Caller / job", so its own name is not a check."""
+    names = set()
+    for job, body in job_blocks(workflow.read_text(encoding="utf-8")).items():
+        if re.search(r"(?m)^    uses:", body):
             continue
-        if in_jobs and re.match(r"^\S", line):
-            in_jobs = False
-        if not in_jobs:
-            continue
-        if m := JOB.match(line):
-            if current and not named:
-                names.add(current)
-            current, named = m.group(1), False
-        elif current and (m := NAME.match(line)) and not named:
-            names.add(m.group(1).strip("'\""))
-            named = True
-    if current and not named:
-        names.add(current)
+        name = re.search(r"(?m)^    name:\s*(.+?)\s*$", body)
+        names.add(name.group(1).strip("'\"") if name else job)
     return names
 
 
 def gate_needs(workflow: Path) -> "tuple[set[str], set[str], str] | None":
     """(other job ids, the gate's needs, the gate's body) for a workflow with an Engineering Guardrails
     Gate, else None."""
-    text = workflow.read_text(encoding="utf-8")
-    jobs_section = re.search(r"(?ms)^jobs:\n(.*)", text)
-    if not jobs_section:
-        return None
-    blocks = dict(re.findall(r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", jobs_section.group(1)))
+    blocks = job_blocks(workflow.read_text(encoding="utf-8"))
     gate = next((job for job, body in blocks.items()
                  if re.search(r"(?m)^    name:\s*Engineering Guardrails Gate\s*$", body)), None)
     if gate is None:
@@ -89,9 +90,21 @@ def gate_problems(body: str, needs: "set[str]") -> "list[str]":
     problems = []
     if not re.search(r"(?m)^    if:\s*always\(\)\s*$", body):
         problems.append("the gate does not run with if: always(), so a failed dependency would skip it")
-    program = re.search(r"jq -e --arg event \"\$EVENT\" '(.*?)'", body, re.S)
+    if "continue-on-error" in body:
+        problems.append("the gate uses continue-on-error, so a failing filter would still pass")
+    steps = body.split("\n    steps:\n", 1)[1] if "\n    steps:\n" in body else ""
+    if len(re.findall(r"(?m)^      - ", steps)) != 1:
+        problems.append("the gate must have exactly one step (a later step could report success)")
+    if not re.search(r"(?m)^          RESULTS: \$\{\{ toJSON\(needs\) \}\}\s*$", body):
+        problems.append("the gate's RESULTS must be ${{ toJSON(needs) }}")
+    program = re.search(r"jq -e --arg event \"\$EVENT\" '(.*?)'(.*)", body, re.S)
     if not program:
         return problems + ["the gate's jq filter (jq -e --arg event \"$EVENT\" '...') was not found"]
+    if program.group(2).strip():
+        problems.append("the gate runs something after its jq filter (|| true, a later command), so the "
+                        "filter's exit status is not the step's")
+    if re.search(r"set \+e|\|\|", body.split("run: |", 1)[-1][: program.start()] if "run: |" in body else ""):
+        problems.append("the gate's run script masks failures (set +e or ||)")
     jq = shutil.which("jq")
     if not jq:
         return problems + ["jq is not installed, so the gate's filter could not be evaluated"]
@@ -101,9 +114,13 @@ def gate_problems(body: str, needs: "set[str]") -> "list[str]":
              ("no jobs", {}, "pull_request", False),
              ("review skipped on push", {**ok, "review": {"result": "skipped"}}, "push", True),
              ("review skipped on a pull request", {**ok, "review": {"result": "skipped"}}, "pull_request", False)]
-    for outcome in ("failure", "cancelled", "skipped"):
-        cases.append((f"{others[0]} {outcome}", {**ok, others[0]: {"result": outcome}, "review": {"result": "success"}},
-                      "push", False))
+    for job in others + ["review"]:
+        for outcome in ("failure", "cancelled", "skipped"):
+            if job == "review" and outcome == "skipped":
+                continue
+            for event in ("pull_request", "push"):
+                cases.append((f"{job} {outcome}", {**ok, "review": {"result": "success"}, job: {"result": outcome}},
+                              event, False))
     for label, results, event, expected in cases:
         run = subprocess.run([jq, "-e", "--arg", "event", event, program.group(1)], input=json.dumps(results),
                              capture_output=True, text=True, check=False)
@@ -155,12 +172,20 @@ def main() -> int:
         ci = wf_dir / "ci.yml"
         called = set(re.findall(r"uses:\s*\./\.github/workflows/([\w.-]+)", ci.read_text(encoding="utf-8"))) \
             if ci.is_file() else set()
-        for wf in sorted(wf_dir.glob("*.yml")):
+        workflow_files = sorted([*wf_dir.glob("*.yml"), *wf_dir.glob("*.yaml")])
+        for wf in workflow_files:
             text = wf.read_text(encoding="utf-8")
             events = triggers(text)
+            if events is None:
+                problems.append(f"{wf.relative_to(ROOT)}: on: is not a block mapping, so its events cannot be "
+                                "checked (write each event on its own line under on:)")
+                events = set()
+            if "pull_request.labels" in text:
+                problems.append(f"{wf.relative_to(ROOT)}: reads labels from the event payload, which a re-run "
+                                "reuses; read them through the API when the job runs")
             if "pull_request" in events:
                 names |= job_names(wf)
-            if wf.name != "ci.yml" and events & {"push", "pull_request", "pull_request_target"}:
+            if wf.name != "ci.yml" and events & {"push", "pull_request", "pull_request_target", "merge_group"}:
                 problems.append(f"{wf.relative_to(ROOT)}: runs on push or pull_request outside ci.yml, so the "
                                 "gate does not cover it (make it workflow_call and call it from ci.yml)")
             if "workflow_call" in events and wf.name not in called:
@@ -181,7 +206,7 @@ def main() -> int:
                     if check not in names:
                         problems.append(f"{rs.relative_to(ROOT)}: required check '{check}' matches no job of a "
                                         f"pull_request workflow in {workflows}/")
-        for wf in sorted(wf_dir.glob("*.yml")):
+        for wf in workflow_files:
             if not (result := gate_needs(wf)):
                 continue
             jobs, listed, body = result

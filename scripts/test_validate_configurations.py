@@ -3,8 +3,11 @@
 Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
 """
 import importlib.util
+import io
 import shutil
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "validate-configurations.py"
@@ -49,6 +52,27 @@ class GateFailsClosed(unittest.TestCase):
         self.assertNotEqual(body, weakened)
         self.assertIn("cancelled", " ".join(vc.gate_problems(weakened, needs)))
 
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_filter_that_special_cases_another_job_is_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        weakened = body.replace('.value.result == "success"\n', '.value.result == "success" or .key == "security"\n')
+        self.assertNotEqual(body, weakened)
+        self.assertIn("security failure", " ".join(vc.gate_problems(weakened, needs)))
+
+    def test_neutralised_gate_steps_are_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        filter_end = body.rindex("'")
+        weakenings = {
+            "continue-on-error": body.replace("    timeout-minutes: 5\n", "    timeout-minutes: 5\n    continue-on-error: true\n"),
+            "after its jq filter": body[: filter_end + 1] + " || true\n",
+            "exactly one step": body + "      - run: echo ok\n",
+            "RESULTS": body.replace("${{ toJSON(needs) }}", "'{\"java\":{\"result\":\"success\"}}'"),
+        }
+        for expected, weakened in weakenings.items():
+            with self.subTest(weakening=expected):
+                self.assertNotEqual(body, weakened)
+                self.assertIn(expected, " ".join(vc.gate_problems(weakened, needs)))
+
     def test_gate_without_always_is_rejected(self):
         needs, body = gate_body(".github/workflows/ci.yml")
         problems = vc.gate_problems(body.replace("    if: always()\n", ""), needs)
@@ -82,10 +106,107 @@ class CodeownersMatching(unittest.TestCase):
         self.assertEqual([("**/pom.xml", ["@a", "@b"]), ("/docs/", [])], vc.codeowners_entries(text))
 
 
+FIXTURE_CI = """name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yml
+  gate:
+    name: Engineering Guardrails Gate
+    if: always()
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every guardrail
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "$RESULTS" | jq -e --arg event "$EVENT" '
+            to_entries | length > 0 and all(.[]; .value.result == "success"
+              or (.key == "review" and $event != "pull_request" and .value.result == "skipped"))'
+"""
+FIXTURE_BUILD = """name: Build
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Compile
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo build
+"""
+
+
+class WorkflowsOutsideTheGate(unittest.TestCase):
+    """main() on a fixture repository: each fault must be reported."""
+
+    def run_main(self, extra: "dict[str, str]", ruleset_check: str = "Engineering Guardrails Gate") -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = {".github/workflows/ci.yml": FIXTURE_CI, ".github/workflows/build.yml": FIXTURE_BUILD,
+                     ".github/CODEOWNERS": "/.github/ @o\n",
+                     ".github/rulesets/main.json": '{"rules": [{"type": "required_status_checks", "parameters": '
+                                                   '{"required_status_checks": [{"context": "%s"}]}}]}' % ruleset_check,
+                     **extra}
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            saved = vc.ROOT
+            vc.ROOT = root
+            try:
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    code = vc.main()
+            finally:
+                vc.ROOT = saved
+            return f"{code} {out.getvalue()}"
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_fixture_is_consistent(self):
+        self.assertTrue(self.run_main({}).startswith("0 "))
+
+    def test_workflow_with_its_own_pull_request_trigger(self):
+        extra = {".github/workflows/scan.yml": "name: Scan\non:\n  pull_request:\npermissions:\n  contents: read\n"
+                                               "jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"}
+        self.assertIn("scan.yml: runs on push or pull_request outside ci.yml", self.run_main(extra))
+
+    def test_inline_on_and_yaml_extension(self):
+        extra = {".github/workflows/scan.yaml": "name: Scan\non: [push, pull_request]\npermissions:\n  contents: read\n"
+                                                "jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"}
+        self.assertIn("scan.yaml: on: is not a block mapping", self.run_main(extra))
+
+    def test_reusable_workflow_not_called(self):
+        extra = {".github/workflows/orphan.yml": FIXTURE_BUILD.replace("Build", "Orphan")}
+        self.assertIn("orphan.yml: reusable workflow not called", self.run_main(extra))
+
+    def test_labels_from_the_event_payload(self):
+        build = FIXTURE_BUILD.replace("      - run: echo build\n", "      - run: echo build\n        env:\n"
+                                      "          X: ${{ contains(github.event.pull_request.labels.*.name, 'a') }}\n")
+        self.assertIn("reads labels from the event payload", self.run_main({".github/workflows/build.yml": build}))
+
+    def test_required_check_naming_a_reusable_caller(self):
+        self.assertIn("required check 'Build' matches no job", self.run_main({}, ruleset_check="Build"))
+
+
 class Triggers(unittest.TestCase):
     def test_reads_events_from_the_on_block(self):
         text = "name: X\non:\n  # comment\n  workflow_call:\n  schedule:\n    - cron: '1 2 * * *'\npermissions:\n  contents: read\n"
         self.assertEqual({"workflow_call", "schedule"}, vc.triggers(text))
+
+    def test_inline_forms_are_not_block_mappings(self):
+        for text in ("on: pull_request\njobs:\n", "on: [push, pull_request]\njobs:\n"):
+            with self.subTest(text=text):
+                self.assertIsNone(vc.triggers(text))
 
     def test_pull_request_with_types(self):
         text = "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, labeled]\njobs:\n"

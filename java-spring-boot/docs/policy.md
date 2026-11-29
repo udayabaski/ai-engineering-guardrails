@@ -104,7 +104,9 @@ adds another ruleset whose requirements stack on the first. List rulesets with
 can only report the checks its own workflows define. So merge the last pull request that still
 reports the old checks, switch the ruleset with PUT, then merge the pull request that introduces the
 new checks, and re-run CI on open pull requests (bring them up to date with `main` first). To roll
-back, revert that pull request and restore the previous required checks with PUT together.
+back, mirror it: PUT the previous required checks first, then merge the revert (it reports the old
+checks), then bring open pull requests up to date. In the other order the revert can never report
+the gate it removes, and the ruleset allows no bypass.
 
 - `main-required-checks.json`: every change goes through a pull request; the Engineering Guardrails Gate must pass on an up-to-date branch; no force push or deletion. Nobody can bypass it, admins included.
 - `main-code-owner-review.json`: one code-owner approval, dismissed when new commits are pushed. Repository admins may bypass it, through a pull request only, because a sole maintainer cannot approve their own pull request. Remove the bypass once a second code owner exists.

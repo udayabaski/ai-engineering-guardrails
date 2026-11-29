@@ -3,7 +3,8 @@ name: Review
 # classifier, guardrails.yaml) must have a completed review, valid against
 # docs/review-result.schema.json and bound to this exact diff; unverified HIGH/CRITICAL findings and
 # unresolved escalations block. A maintainer resolves an escalation with the label
-# review-escalation-approved.
+# review-escalation-approved, then re-runs the failed Review job: the labels are read when the job
+# runs (a re-run reuses the event payload, so labels from the event would be stale).
 on:
   # Called by ci.yml (the single required check, Engineering Guardrails Gate).
   workflow_call:
@@ -13,6 +14,9 @@ jobs:
   review:
     name: Review coverage
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -29,6 +33,15 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
+      - name: Read the escalation label
+        id: labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          approved=$(gh api "repos/$REPO/issues/$PR/labels" --jq 'any(.[]; .name == "review-escalation-approved")')
+          echo "approved=$approved" >> "$GITHUB_OUTPUT"
       - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}"
         env:
-          REVIEW_ESCALATION_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'review-escalation-approved') }}
+          REVIEW_ESCALATION_APPROVED: ${{ steps.labels.outputs.approved }}
