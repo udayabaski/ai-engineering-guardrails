@@ -60,7 +60,9 @@ class TaskExecutionConfigTest {
             executor.execute(() -> {
               started.countDown();
               try {
-                Thread.sleep(Duration.ofMillis(100));
+                // Long enough that queued work is still waiting when shutdown starts, even on a
+                // slow CI runner (at 100 ms the queue drained before the context finished closing).
+                Thread.sleep(Duration.ofMillis(400));
                 finished.incrementAndGet();
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
