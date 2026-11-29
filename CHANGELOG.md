@@ -6,6 +6,8 @@ the project has no tagged release yet.
 ## Unreleased
 
 ### Added
+- Landing page: live CI badges, key measured figures, quick start, prerequisites (JDK, Git, Perl, jq, Python 3, Docker).
+- `AssistantCompatibilityTest`: agent and skill metadata each assistant needs for discovery (names match files, descriptions present, reviewers read-only in every format) and hook commands that exist.
 - Repository files: MIT `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, this changelog.
 - Shared schemas in `shared-engineering-policies/schemas/`: `guardrails.schema.json` (stack registry)
   and `review-result.schema.json` (reviewer output); the Java template's copies must match.

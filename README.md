@@ -1,10 +1,38 @@
 # AI Engineering Guardrails
 
-A ready-to-use project setup for building software with AI coding assistants (Claude Code, Codex,
-GitHub Copilot) without giving up quality. Every change, from a person or from an AI, goes through
-the same instructions, specialist reviews, automated quality gates and CI checks.
+**An executable, measured blueprint for AI-assisted software development.** Every change, from a
+person or from Claude Code, Codex or GitHub Copilot, goes through the same instructions, specialist
+reviews, quality gates and CI checks, and every claim about what those checks catch is backed by a
+seeded-defect experiment.
 
-> Use AI for engineering judgment. Use deterministic tools for enforcement. Use tests and measurements for evidence.
+[![Java / Spring Boot](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/java-spring-boot.yml/badge.svg?branch=main)](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/java-spring-boot.yml)
+[![Security scans](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/security.yml)
+[![CodeQL](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Java 21 | 25](https://img.shields.io/badge/Java-21%20%7C%2025-orange)
+![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
+
+| 8 | 6 | 66 + 6 | 38 | 7.4 s |
+|:---:|:---:|:---:|:---:|:---:|
+| specialist reviewer agents | engineering skills | seeded defects + clean controls | policies in the registry | full local quality gate |
+
+> **Use AI for engineering judgment. Use deterministic tools for enforcement. Use tests and measurements for evidence.**
+
+## Quick start
+
+```sh
+git clone https://github.com/udayabaski/ai-engineering-guardrails
+cd ai-engineering-guardrails/java-spring-boot
+./mvnw -B clean verify      # the full quality gate on the sample application
+```
+
+Create your own project with `scripts/new-java-project.sh --group com.acme --artifact orders --profile standard`
+(see [Set up a new project](#set-up-a-new-project-java--spring-boot)).
+
+**What the measurements show** ([results](java-spring-boot/examples/defects/RESULTS.md)):
+- The deterministic gates catch 27 of 46 seeded defects in the starter with no reviewer involved; tests a reviewer must ask for catch 14 more; 5 pass every layer and need a benchmark or stress test.
+- In the [reference order service](java-spring-boot/reference/order-service/), every Spring Boot rule has a guard, and all 20 seeded defects are caught.
+- Rules enter the gate only on evidence: ten were promoted after a candidate evaluation, and style rules that flagged 32 of 36 correct samples were left out.
 
 | Stack | Status |
 |---|---|
@@ -28,7 +56,7 @@ the same instructions, specialist reviews, automated quality gates and CI checks
 - **Points reviews at what tools can't see.** Reviewers focus on authorization, data exposure, concurrency and performance, and close each finding with a test, not a comment.
 - **Stops the AI from "fixing" checks instead of code.** Edits to gate configuration (build file, rules, CI, coverage floor) trigger a permission prompt and need code-owner review.
 - **Works the same across assistants.** Claude Code, Codex and Copilot get the same instructions, skills and reviewers.
-- **Is backed by evidence.** 22 seeded defects are run through the gates. The results show what each layer catches and misses, and what it costs: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md).
+- **Is backed by evidence.** 66 seeded defects (each with a corrected variant) and 6 clean controls are run through the real gates, and every finding is judged: true positive, valid but unrelated, confirmed false positive or unverified. The results show what each layer catches and misses, and what it costs: [RESULTS.md](java-spring-boot/examples/defects/RESULTS.md).
 
 ## Status: what is operational and what is planned
 
@@ -120,7 +148,16 @@ Read-only: they can read and search code but cannot edit it. Each finding includ
 
 ## Set up a new project (Java / Spring Boot)
 
-**Prerequisites:** JDK 25, Git and Perl (preinstalled on macOS and most Linux). Maven is not needed, because `./mvnw` downloads a pinned, checksum-verified version.
+**Prerequisites**
+
+| Tool | Needed for | Notes |
+|---|---|---|
+| JDK 21 or 25 | Building and testing | 25 is the default; Maven is not needed (`./mvnw` downloads a pinned, checksum-verified version) |
+| Git | Everything | The generator copies the template from the last commit |
+| Perl | `scripts/new-java-project.sh` | Preinstalled on macOS and most Linux |
+| jq | Claude Code hooks (gate protection, Bash guard, audit log) | `brew install jq` / `apt install jq`; without it the hooks cannot decide and the policy tests skip |
+| Python 3 | Seeded-defect harness, `validate-configurations.py`, baseline mode | Standard library only |
+| Docker (or Colima) | The reference order service's integration tests | Not needed for generated projects |
 
 ### With the script (recommended)
 ```sh
