@@ -1,13 +1,9 @@
 name: Java / Spring Boot
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Called by ci.yml (the single required check, Engineering Guardrails Gate).
+  workflow_call:
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 defaults:
   run:
     working-directory: java-spring-boot

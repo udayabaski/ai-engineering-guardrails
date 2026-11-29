@@ -5,9 +5,7 @@ person or from Claude Code, Codex or GitHub Copilot, goes through the same instr
 reviews, quality gates and CI checks, and every claim about what those checks catch is backed by a
 seeded-defect experiment.
 
-[![Java / Spring Boot](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/java-spring-boot.yml/badge.svg?branch=main)](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/java-spring-boot.yml)
-[![Security scans](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/security.yml)
-[![CodeQL](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/codeql.yml)
+[![CI: Engineering Guardrails Gate](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/udayabaski/ai-engineering-guardrails/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Java 21 | 25](https://img.shields.io/badge/Java-21%20%7C%2025-orange)
 ![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
@@ -191,7 +189,7 @@ This creates `../order-service`, a standalone project with every guardrail in pl
 ### Then
 1. **Replace the sample endpoint** (`api/PriceController`, `service/PriceService`) with your own code. Keep at least one controller and one service, so the architecture rules and the coverage gate have code to check.
 2. **Push to a new GitHub repository, and in its settings:**
-   - Protect `main` with the rulesets the project ships in `.github/rulesets/` (required checks, pull requests, code-owner review):
+   - Protect `main` with the rulesets the project ships in `.github/rulesets/` (one required check, the Engineering Guardrails Gate; pull requests; code-owner review):
      `for f in .github/rulesets/*.json; do gh api -X POST repos/OWNER/REPO/rulesets --input "$f"; done`
    - Turn on secret scanning with push protection, and code scanning.
 3. **Start your assistant inside the project folder** so it loads the instructions, agents, skills and hooks. Then ask it to use the skills, for example "use implement-feature to add an endpoint that cancels an order".

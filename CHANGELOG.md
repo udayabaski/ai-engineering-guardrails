@@ -5,7 +5,16 @@ the project has no tagged release yet.
 
 ## Unreleased
 
+### Changed
+- One required check: `ci.yml` calls every guardrail workflow (now reusable) and ends with the
+  **Engineering Guardrails Gate**, which runs `if: always()` and passes only if every workflow
+  succeeded; rulesets require only the gate. Scheduled scans keep their own schedules.
+- Root CODEOWNERS owns build files, gate configuration, agent instructions, registries and schemas in
+  any stack (`**/` patterns).
+
 ### Added
+- `validate-configurations.py`: the gate must need every other job of its workflow, and every path
+  the Java registry protects must be owned in the root CODEOWNERS.
 - Landing page: live CI badges, key measured figures, quick start, prerequisites (JDK, Git, Perl, jq, Python 3, Docker).
 - `AssistantCompatibilityTest`: agent and skill metadata each assistant needs for discovery (names match files, descriptions present, reviewers read-only in every format) and hook commands that exist.
 - Repository files: MIT `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, this changelog.

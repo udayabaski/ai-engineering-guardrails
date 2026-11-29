@@ -5,16 +5,14 @@ name: Review
 # unresolved escalations block. A maintainer resolves an escalation with the label
 # review-escalation-approved.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+  # Called by ci.yml (the single required check, Engineering Guardrails Gate).
+  workflow_call:
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   review:
     name: Review coverage
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

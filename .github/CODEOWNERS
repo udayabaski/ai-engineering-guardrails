@@ -1,6 +1,22 @@
 # Changes to the definition of success need code-owner review.
 # Takes effect only with branch protection "Require review from Code Owners" on main.
 
+# Any stack, present or future: build files, gate configuration, agent instructions and registries.
+# (Exact per-stack paths follow; the last matching line wins, and every line has the same owner.)
+**/pom.xml                      @udayabaski
+**/*spotbugs*.xml               @udayabaski
+**/*pmd*.xml                    @udayabaski
+**/*checkstyle*.xml             @udayabaski
+**/AGENTS.md                    @udayabaski
+**/CLAUDE.md                    @udayabaski
+**/.claude/                     @udayabaski
+**/.codex/                      @udayabaski
+**/.agents/                     @udayabaski
+**/guardrails.yaml              @udayabaski
+**/*.schema.json                @udayabaski
+**/.trivyignore*                @udayabaski
+**/.gitleaksignore              @udayabaski
+
 # Shared policy: changes it for every stack
 /shared-engineering-policies/   @udayabaski
 

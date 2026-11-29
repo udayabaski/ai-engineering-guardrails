@@ -6,6 +6,9 @@
   2. Every third-party action is pinned to a full commit SHA.
   3. Every workflow declares top-level permissions (least privilege, not the repository default).
   4. Each stack's schema copies match shared-engineering-policies/schemas/.
+  5. The Engineering Guardrails Gate job needs every other job of its workflow, so no workflow can be
+     left out of the single required check.
+  6. Every path the Java registry protects for CODEOWNERS is owned in the repository's root CODEOWNERS.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
@@ -48,6 +51,35 @@ def job_names(workflow: Path) -> set[str]:
     return names
 
 
+def gate_needs(workflow: Path) -> "tuple[set[str], set[str]] | None":
+    """(other job ids, the gate's needs) for a workflow with an Engineering Guardrails Gate, else None."""
+    text = workflow.read_text(encoding="utf-8")
+    jobs_section = re.search(r"(?ms)^jobs:\n(.*)", text)
+    if not jobs_section:
+        return None
+    blocks = dict(re.findall(r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", jobs_section.group(1)))
+    gate = next((job for job, body in blocks.items()
+                 if re.search(r"(?m)^    name:\s*Engineering Guardrails Gate\s*$", body)), None)
+    if gate is None:
+        return None
+    body = blocks[gate]
+    inline = re.search(r"(?m)^    needs:\s*\[(.*)\]", body)
+    listed = ({n.strip() for n in inline.group(1).split(",")} if inline
+              else set(re.findall(r"(?m)^      - ([A-Za-z0-9_-]+)\s*$", body)))
+    return set(blocks) - {gate}, listed
+
+
+def owned(codeowners: "list[str]", path: str) -> bool:
+    """True if a CODEOWNERS pattern covers the path (a prefix directory, the exact path, or a ** glob)."""
+    for pattern in codeowners:
+        if pattern.startswith("**/"):
+            if re.fullmatch(re.escape(pattern[3:]).replace(r"\*", "[^/]*") , Path(path).name) or path.endswith(pattern[3:]):
+                return True
+        elif path == pattern.lstrip("/") or (pattern.endswith("/") and path.startswith(pattern.lstrip("/"))):
+            return True
+    return False
+
+
 def main() -> int:
     problems = []
     for rulesets, workflows in SCOPES:
@@ -73,6 +105,18 @@ def main() -> int:
                 for check in checks:
                     if check not in names:
                         problems.append(f"{rs.relative_to(ROOT)}: required check '{check}' matches no job in {workflows}/")
+        for wf in sorted(wf_dir.glob("*.yml")):
+            if (result := gate_needs(wf)) and result[0] != result[1]:
+                jobs, listed = result
+                problems.append(f"{wf.relative_to(ROOT)}: Engineering Guardrails Gate needs {sorted(listed)}, "
+                                f"but the workflow's jobs are {sorted(jobs)}")
+    root_owners = [l.split()[0] for l in (ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8").splitlines()
+                   if l.strip() and not l.startswith("#")]
+    registry = ROOT / "java-spring-boot/guardrails.yaml"
+    if registry.is_file():
+        for path in re.findall(r"\{path: ([^,]+), hook: (?:true|false), codeowners: true\}", registry.read_text(encoding="utf-8")):
+            if not owned(root_owners, "java-spring-boot/" + path.strip()):
+                problems.append(f"java-spring-boot/{path.strip()} is protected in guardrails.yaml but not owned in .github/CODEOWNERS")
     shared = ROOT / "shared-engineering-policies" / "schemas"
     for directory, files in SCHEMA_COPIES.items():
         for name in files:
