@@ -34,23 +34,7 @@
         "strict_required_status_checks_policy": true,
         "required_status_checks": [
           {
-            "context": "verify",
-            "integration_id": 15368
-          },
-          {
-            "context": "Secrets (Gitleaks)",
-            "integration_id": 15368
-          },
-          {
-            "context": "Vulnerable dependencies (Trivy on SBOM)",
-            "integration_id": 15368
-          },
-          {
-            "context": "analyze",
-            "integration_id": 15368
-          },
-          {
-            "context": "Review coverage",
+            "context": "Engineering Guardrails Gate",
             "integration_id": 15368
           }
         ]

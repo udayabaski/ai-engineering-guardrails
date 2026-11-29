@@ -1,0 +1,229 @@
+"""Tests for validate-configurations.py: each check must fail on the fault it exists to catch.
+
+Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
+"""
+import importlib.util
+import io
+import shutil
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "validate-configurations.py"
+spec = importlib.util.spec_from_file_location("validate_configurations", SCRIPT)
+vc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vc)
+ROOT = SCRIPT.parents[1]
+
+
+def gate_body(workflow: str) -> "tuple[set[str], str]":
+    _, needs, body = vc.gate_needs(ROOT / workflow)
+    return needs, body
+
+
+class GateFailsClosed(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_shipped_gates_pass_every_fixture(self):
+        for workflow in (".github/workflows/ci.yml", "java-spring-boot/.github/workflows/ci.yml"):
+            with self.subTest(workflow=workflow):
+                needs, body = gate_body(workflow)
+                self.assertEqual([], vc.gate_problems(body, needs))
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_filter_that_accepts_any_skipped_job_is_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        weakened = body.replace('.key == "review" and $event != "pull_request" and ', "")
+        self.assertNotEqual(body, weakened)
+        problems = vc.gate_problems(weakened, needs)
+        self.assertTrue(any("skipped" in p for p in problems), problems)
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_filter_without_the_empty_needs_guard_is_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        weakened = body.replace("length > 0 and ", "")
+        self.assertNotEqual(body, weakened)
+        self.assertIn("passes when no jobs", " ".join(vc.gate_problems(weakened, needs)))
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_filter_that_accepts_cancelled_is_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        weakened = body.replace('.value.result == "success"\n', '(.value.result == "success" or .value.result == "cancelled")\n')
+        self.assertNotEqual(body, weakened)
+        self.assertIn("cancelled", " ".join(vc.gate_problems(weakened, needs)))
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_filter_that_special_cases_another_job_is_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        weakened = body.replace('.value.result == "success"\n', '.value.result == "success" or .key == "security"\n')
+        self.assertNotEqual(body, weakened)
+        self.assertIn("security failure", " ".join(vc.gate_problems(weakened, needs)))
+
+    def test_neutralised_gate_steps_are_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        filter_end = body.rindex("'")
+        weakenings = {
+            "continue-on-error": body.replace("    timeout-minutes: 5\n", "    timeout-minutes: 5\n    continue-on-error: true\n"),
+            "after its jq filter": body[: filter_end + 1] + " || true\n",
+            "exactly one step": body + "      - run: echo ok\n",
+            "RESULTS": body.replace("${{ toJSON(needs) }}", "'{\"java\":{\"result\":\"success\"}}'"),
+            "not if": body.replace("      - name: Require every guardrail\n",
+                                        "      - name: Require every guardrail\n        if: ${{ false }}\n"),
+            "not if (on the dash line)": body.replace("      - name: Require every guardrail\n",
+                                                       "      - if: ${{ false }}\n        name: Require every guardrail\n"),
+            "shell": body.replace("        run: |\n", "        shell: true {0}\n        run: |\n"),
+            "end before its filter": body.replace("        run: |\n", "        run: |\n          exit 0\n"),
+        }
+        for label, weakened in weakenings.items():
+            expected = label.split(" (")[0]
+            with self.subTest(weakening=label):
+                self.assertNotEqual(body, weakened)
+                self.assertIn(expected, " ".join(vc.gate_problems(weakened, needs)))
+
+    def test_gate_without_always_is_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        problems = vc.gate_problems(body.replace("    if: always()\n", ""), needs)
+        self.assertTrue(any("always()" in p for p in problems), problems)
+
+
+class CodeownersMatching(unittest.TestCase):
+    OWNERS = [("**/pom.xml", ["@o"]), ("**/AGENTS.md", ["@o"]), ("**/.claude/", ["@o"]),
+              ("**/*pmd*.xml", ["@o"]), ("/java-spring-boot/config/", ["@o"])]
+
+    def test_whole_segment_matches(self):
+        for path in ("pom.xml", "java-spring-boot/pom.xml", "a/b/AGENTS.md", "java-spring-boot/.claude/settings.json",
+                     "java-spring-boot/.claude/hooks/guard-bash.sh", "x/config/pmd-ruleset.xml",
+                     "java-spring-boot/config/baseline/debt.json"):
+            with self.subTest(path=path):
+                self.assertTrue(vc.owned(self.OWNERS, path))
+
+    def test_near_miss_names_are_not_owned(self):
+        for path in ("java-spring-boot/notpom.xml", "java-spring-boot/legacy-pom.xml", "X-AGENTS.md",
+                     "java-spring-boot/my.claude/settings.json", "other/config/x.json"):
+            with self.subTest(path=path):
+                self.assertFalse(vc.owned(self.OWNERS, path))
+
+    def test_last_matching_line_wins_and_needs_an_owner(self):
+        entries = self.OWNERS + [("/java-spring-boot/pom.xml", [])]
+        self.assertFalse(vc.owned(entries, "java-spring-boot/pom.xml"))
+        self.assertTrue(vc.owned(entries, "other/pom.xml"))
+
+    def test_entries_parse_owners_and_skip_comments(self):
+        text = "# comment\n\n**/pom.xml   @a @b\n/docs/\n"
+        self.assertEqual([("**/pom.xml", ["@a", "@b"]), ("/docs/", [])], vc.codeowners_entries(text))
+
+
+FIXTURE_CI = """name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yml
+  gate:
+    name: Engineering Guardrails Gate
+    if: always()
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every guardrail
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "$RESULTS" | jq -e --arg event "$EVENT" '
+            to_entries | length > 0 and all(.[]; .value.result == "success"
+              or (.key == "review" and $event != "pull_request" and .value.result == "skipped"))'
+"""
+FIXTURE_BUILD = """name: Build
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Compile
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo build
+"""
+
+
+class WorkflowsOutsideTheGate(unittest.TestCase):
+    """main() on a fixture repository: each fault must be reported."""
+
+    def run_main(self, extra: "dict[str, str]", ruleset_check: str = "Engineering Guardrails Gate") -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = {".github/workflows/ci.yml": FIXTURE_CI, ".github/workflows/build.yml": FIXTURE_BUILD,
+                     ".github/CODEOWNERS": "/.github/ @o\n",
+                     ".github/rulesets/main.json": '{"rules": [{"type": "required_status_checks", "parameters": '
+                                                   '{"required_status_checks": [{"context": "%s"}]}}]}' % ruleset_check,
+                     **extra}
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8")
+            saved = vc.ROOT
+            vc.ROOT = root
+            try:
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    code = vc.main()
+            finally:
+                vc.ROOT = saved
+            return f"{code} {out.getvalue()}"
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_fixture_is_consistent(self):
+        self.assertTrue(self.run_main({}).startswith("0 "))
+
+    def test_workflow_with_its_own_pull_request_trigger(self):
+        extra = {".github/workflows/scan.yml": "name: Scan\non:\n  pull_request:\npermissions:\n  contents: read\n"
+                                               "jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"}
+        self.assertIn("scan.yml: runs on push or pull_request outside ci.yml", self.run_main(extra))
+
+    def test_inline_on_and_yaml_extension(self):
+        extra = {".github/workflows/scan.yaml": "name: Scan\non: [push, pull_request]\npermissions:\n  contents: read\n"
+                                                "jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"}
+        self.assertIn("scan.yaml: on: is not a block mapping", self.run_main(extra))
+
+    def test_reusable_workflow_not_called(self):
+        extra = {".github/workflows/orphan.yml": FIXTURE_BUILD.replace("Build", "Orphan")}
+        self.assertIn("orphan.yml: reusable workflow not called", self.run_main(extra))
+
+    def test_labels_from_the_event_payload(self):
+        build = FIXTURE_BUILD.replace("      - run: echo build\n", "      - run: echo build\n        env:\n"
+                                      "          X: ${{ contains(github.event.pull_request.labels.*.name, 'a') }}\n")
+        self.assertIn("reads labels from the event payload", self.run_main({".github/workflows/build.yml": build}))
+
+    def test_required_check_naming_a_reusable_caller(self):
+        self.assertIn("required check 'Build' matches no job", self.run_main({}, ruleset_check="Build"))
+
+
+class Triggers(unittest.TestCase):
+    def test_reads_events_from_the_on_block(self):
+        text = "name: X\non:\n  # comment\n  workflow_call:\n  schedule:\n    - cron: '1 2 * * *'\npermissions:\n  contents: read\n"
+        self.assertEqual({"workflow_call", "schedule"}, vc.triggers(text))
+
+    def test_inline_forms_are_not_block_mappings(self):
+        for text in ("on: pull_request\njobs:\n", "on: [push, pull_request]\njobs:\n"):
+            with self.subTest(text=text):
+                self.assertIsNone(vc.triggers(text))
+
+    def test_pull_request_with_types(self):
+        text = "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, labeled]\njobs:\n"
+        self.assertEqual({"push", "pull_request"}, vc.triggers(text))
+
+
+class Repository(unittest.TestCase):
+    def test_repository_is_consistent(self):
+        self.assertEqual(0, vc.main())
+
+
+if __name__ == "__main__":
+    unittest.main()

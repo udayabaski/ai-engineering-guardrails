@@ -1,0 +1,59 @@
+name: CI
+# One entry point for every guardrail. Each workflow below is reusable; the gate job at the end is
+# the only required status check, so adding a check means adding it here, not editing rulesets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  # A pull request's superseded runs are cancelled. Each push to main has its own group, so no
+  # commit on main loses its run or its scans (a shared group would replace a pending run).
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  java:
+    name: Java
+    uses: ./.github/workflows/java-spring-boot.yml
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
+  codeql:
+    name: CodeQL
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+  repository:
+    name: Repository
+    uses: ./.github/workflows/repository.yml
+  review:
+    name: Review
+    uses: ./.github/workflows/review.yml
+    permissions:
+      contents: read
+      pull-requests: read  # reads the escalation label when the job runs, not from the event
+  gate:
+    name: Engineering Guardrails Gate
+    # The single required check. always() so it also reports when a dependency failed, was cancelled
+    # or was skipped; every result is checked explicitly, so none of those can count as a pass.
+    if: always()
+    needs: [java, security, codeql, repository, review]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every guardrail
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          { echo '## Engineering Guardrails Gate'; echo '| Workflow | Result |'; echo '|---|---|'
+            echo "$RESULTS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'; } >> "$GITHUB_STEP_SUMMARY"
+          # Only the review may be skipped, and only outside pull requests (no diff to review).
+          echo "$RESULTS" | jq -e --arg event "$EVENT" '
+            to_entries | length > 0 and all(.[]; .value.result == "success"
+              or (.key == "review" and $event != "pull_request" and .value.result == "skipped"))'

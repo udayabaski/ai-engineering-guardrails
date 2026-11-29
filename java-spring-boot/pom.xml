@@ -125,6 +125,8 @@
         <configuration>
           <compilerArgs>
             <arg>-XDcompilePolicy=simple</arg>
+            <!-- Required by Error Prone on JDK 21 (harmless on 25); found by the Java 21 CI matrix. -->
+            <arg>-XDaddTypeAnnotationsToSymbol=true</arg>
             <arg>--should-stop=ifError=FLOW</arg>
             <arg>-Xplugin:ErrorProne -XepDisableWarningsInGeneratedCode -Xep:NullAway:ERROR -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true -Xep:BigDecimalEquals:ERROR -Xep:MissingCasesInEnumSwitch:ERROR -Xep:ModifyCollectionInEnhancedForLoop:ERROR -Xep:StreamResourceLeak:ERROR</arg>
           </compilerArgs>

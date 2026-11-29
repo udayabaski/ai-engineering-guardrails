@@ -7,7 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 cp_file=target/review-classpath.txt
-cli=$(find target/test-classes -name ReviewCli.class 2>/dev/null | head -1)
+# A fresh checkout has no target/ yet: find fails, which must not end the script (set -e, pipefail).
+cli=$(find target/test-classes -name ReviewCli.class 2>/dev/null | head -1 || true)
 if [[ -z "$cli" || ! -f $cp_file ]]; then
   ./mvnw -B -q test-compile dependency:build-classpath -Dmdep.outputFile="$cp_file" -Dmdep.includeScope=test >&2
   cli=$(find target/test-classes -name ReviewCli.class | head -1)

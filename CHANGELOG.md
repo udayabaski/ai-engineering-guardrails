@@ -5,7 +5,34 @@ the project has no tagged release yet.
 
 ## Unreleased
 
+### Changed
+- One required check: `ci.yml` calls every guardrail workflow (now reusable) and ends with the
+  **Engineering Guardrails Gate**, which runs `if: always()` and passes only if every workflow
+  succeeded; rulesets require only the gate. Scheduled scans keep their own schedules.
+- The benchmark smoke run and the Java 21/25 compatibility matrix are now required (through the
+  gate): a configuration that stops passing is no longer "Tested".
+- The Review job reads the `review-escalation-approved` label through the API when it runs (a
+  re-run reuses the event payload, so labels taken from the event were stale): approving an
+  escalation is now "add the label, re-run the failed Review job". Each push to `main` has its own
+  concurrency group, so no commit on `main` loses its run.
+- Root CODEOWNERS owns build files, gate configuration, agent instructions, registries and schemas in
+  any stack (`**/` patterns), including build wrappers and dependency manifests for Gradle, npm,
+  Python and Go.
+- Policy: how to change required checks without stranding pull requests (update the ruleset with
+  PUT, in order), and how to roll back.
+
 ### Added
+- `validate-configurations.py`: the gate must need every other job of its workflow, run with
+  `if: always()`, and its jq filter must fail closed against fixtures (failed, cancelled, skipped, no
+  jobs); only `ci.yml` may run on push or pull requests and every reusable workflow must be called
+  from it (`.yml` and `.yaml`; an `on:` that is not a block mapping is rejected); the gate step cannot
+  be neutralised (one step, no `continue-on-error`, `RESULTS` from `toJSON(needs)`, nothing after the
+  filter); required checks cannot name a reusable caller job; no workflow reads labels from the
+  event payload; every path the Java registry protects must be owned in the root CODEOWNERS
+  (whole-segment matching, last match wins). The validator has its own tests, run in CI, and each
+  check has a test that it fails on its fault.
+- Landing page: live CI badges, key measured figures, quick start, prerequisites (JDK, Git, Perl, jq, Python 3, Docker).
+- `AssistantCompatibilityTest`: agent and skill metadata each assistant needs for discovery (names match files, descriptions present, reviewers read-only in every format) and hook commands that exist.
 - Repository files: MIT `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md`, this changelog.
 - Shared schemas in `shared-engineering-policies/schemas/`: `guardrails.schema.json` (stack registry)
   and `review-result.schema.json` (reviewer output); the Java template's copies must match.

@@ -37,7 +37,7 @@ Each rule has exactly one gating owner. Other tools may report the same issue, b
 
 ## Adoption tiers
 - **Default gate (`./mvnw -B clean verify`, every change):** Enforcer, Error Prone, NullAway, tests, ArchUnit, Spotless, PMD, SpotBugs with FindSecBugs, the JaCoCo gate and the CycloneDX SBOM.
-- **CI jobs:** `quality.yml` (the default gate), `security.yml` (Gitleaks and Trivy, also daily), `codeql.yml` and Dependabot.
+- **CI:** `ci.yml` calls the reusable workflows `quality.yml` (the default gate), `security.yml` (Gitleaks and Trivy; also daily on its own), `codeql.yml` (also weekly) and `review.yml` (enterprise), then the **Engineering Guardrails Gate**; Dependabot proposes updates.
 - **Opt-in, not configured yet (add a Maven profile when adopted):** PIT mutation testing, OpenRewrite (`rewrite:dryRun`), OWASP Dependency-Check (needs an NVD API key; use it only if it replaces Trivy as the vulnerability owner).
 - **Add when the project needs it:** Testcontainers (first database or broker), JMH (first measured hot path; levels and run rules in [performance.md](performance.md)), Gatling or k6 (first deployed service), Trivy image scan (first container image), OpenTelemetry (first collector), JFR (built into the JDK: `-XX:StartFlightRecording`).
 - **Not used:** Checkstyle (overlaps Spotless and PMD). SonarQube is optional for organizations that already run it as a dashboard; it must not become a second gate.
@@ -78,7 +78,7 @@ Do not turn on rule sets wholesale. A rule enters the gate only with measured ev
 The first evaluation ran PMD's quickstart set (about 200 rules) plus 20 targeted rules, and every Error Prone warning, against 36 cases. Eleven rules qualified and ten were promoted; PMD's `NonExhaustiveSwitch` stays out because Error Prone's `MissingCasesInEnumSwitch` owns the same defect at compile time. Most of the rest never fired, and the style rules fired on almost every correct file: `MethodArgumentCouldBeFinal` reported 32 of 36 corrected variants.
 
 ## Merge policy
-All checks in `quality.yml`, `security.yml` and `codeql.yml` are required in branch protection; prevent agents from self-approving policy changes. Coverage minimums live in `pom.xml` and may only rise; set performance thresholds after establishing a baseline. Fail closed on missing required evidence.
+The rulesets require one check, the **Engineering Guardrails Gate** (`ci.yml`). It runs after every guardrail workflow with `if: always()` and passes only if each one succeeded: a failed, cancelled or unexpectedly skipped workflow blocks the merge. A new guardrail is added to `ci.yml` and the gate's `needs`, not to the rulesets; prevent agents from self-approving policy changes. Coverage minimums live in `pom.xml` and may only rise; set performance thresholds after establishing a baseline. Fail closed on missing required evidence.
 
 ## Protecting the gates
 Agents must not change the definition of success to achieve success. Gate configuration is protected at three levels, from weakest to strongest:
@@ -92,13 +92,26 @@ Agents must not change the definition of success to achieve success. Gate config
 Apply the two rulesets in `.github/rulesets/` once per repository (GitHub CLI, admin rights):
 
 ```sh
-for f in .github/rulesets/*.json; do gh api -X POST "repos/OWNER/REPO/rulesets" --input "$f"; done
+for f in .github/rulesets/*.json; do gh api -X POST "repos/OWNER/REPO/rulesets" --input "$f"; done   # first time only
 ```
 
-- `main-required-checks.json`: every change goes through a pull request; the CI checks must pass on an up-to-date branch; no force push or deletion. Nobody can bypass it, admins included.
+POST creates a ruleset. When a ruleset already exists, update it in place instead; a second POST
+adds another ruleset whose requirements stack on the first. List rulesets with
+`gh api repos/OWNER/REPO/rulesets`, then update one with
+`gh api -X PUT repos/OWNER/REPO/rulesets/ID --input FILE`.
+
+**Changing the required checks** (for example, moving from per-job checks to the gate): a pull request
+can only report the checks its own workflows define. So merge the last pull request that still
+reports the old checks, switch the ruleset with PUT, then merge the pull request that introduces the
+new checks, and re-run CI on open pull requests (bring them up to date with `main` first). To roll
+back, mirror it: PUT the previous required checks first, then merge the revert (it reports the old
+checks), then bring open pull requests up to date. In the other order the revert can never report
+the gate it removes, and the ruleset allows no bypass.
+
+- `main-required-checks.json`: every change goes through a pull request; the Engineering Guardrails Gate must pass on an up-to-date branch; no force push or deletion. Nobody can bypass it, admins included.
 - `main-code-owner-review.json`: one code-owner approval, dismissed when new commits are pushed. Repository admins may bypass it, through a pull request only, because a sole maintainer cannot approve their own pull request. Remove the bypass once a second code owner exists.
 
-The required check names must match the CI job names; a renamed job leaves the ruleset waiting for a check that never reports.
+The required check name must match the gate job's name; `scripts/validate-configurations.py` (in the framework repository) checks it, and that the gate needs every other job.
 
 Protected paths (hook prompt and CODEOWNERS): `pom.xml`, `.mvn/`, `mvnw*`, `config/`, `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, `.gitleaksignore`, `.trivyignore`, `AGENTS.md`, `CLAUDE.md`, `docs/policy.md`, `.claude/settings.json`, `.claude/hooks/`, `ArchitectureTest` and the reviewer, skill and instruction definitions (`docs/reviewers/`, `.claude/agents/`, `.claude/skills/`, `.codex/`, `.agents/`, `.github/agents/`, `.github/skills/`, `.github/copilot-instructions.md`), plus `scripts/` and `examples/` (seeded defects and candidate rules). CODEOWNERS also covers all of `src/test/`: a weakened test is a weakened gate, but ordinary test edits should not interrupt the agent with a prompt. Keep the hook and CODEOWNERS lists in sync.
 
@@ -107,7 +120,7 @@ Protected paths (hook prompt and CODEOWNERS): `pom.xml`, `.mvn/`, `mvnw*`, `conf
 |---|---|---|
 | Post-edit hook | After an agent edits a Java file | Spotless formats the file (`.claude/hooks/format-java.sh`) |
 | Local verify | Before commit or push | `./mvnw -B clean verify` |
-| Pull request | CI | `quality.yml`, `security.yml`, `codeql.yml` |
+| Pull request | CI | `ci.yml`: every guardrail workflow, then the Engineering Guardrails Gate |
 | Nightly | Scheduled | Trivy against new CVEs (`security.yml`); add PIT here when adopted |
 
 A finding exception (SpotBugs exclude filter, `.trivyignore`, `.gitleaksignore`, PMD/Error Prone suppression, lowered threshold) needs a tracked owner, reason, compensating control, expiry and human approval, recorded next to the exclusion. Never silently suppress findings.

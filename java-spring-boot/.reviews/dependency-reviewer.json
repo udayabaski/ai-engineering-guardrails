@@ -1,0 +1,27 @@
+{
+  "reviewer" : "dependency-reviewer",
+  "status" : "completed",
+  "summary" : "Final review of the whole change at head 09c2248 (diff origin/main...HEAD). Dependencies and build: the only build change is the compiler argument -XDaddTypeAnnotationsToSymbol=true in java-spring-boot/pom.xml. No dependency, plugin, version, repository, .mvn/, dependabot or scanner checksum changed (Gitleaks 8.30.1, Trivy 0.76.2). Every action is pinned to a full commit SHA; none was added or changed. Permissions are least privilege: contents: read by default; security-events: write only on the security and codeql calls and their upload jobs; pull-requests: read only on the review call and the Review coverage job. The label lookup (gh api .../labels?per_page=100, inputs through env) fails closed. Scanners: Trivy, Gitleaks, CodeQL and the SBOM still run on pull requests and on pushes through ci.yml, and on their own schedules. Nothing is skipped or weakened. The gate passes only when every needed job succeeded, and only review may be skipped outside pull requests. My previous LOW finding (a dash-line if: on the gate step) is fixed: gate_problems() now allows only the step keys name, env and run, on the dash line or at step indentation. Proven by scripts/test_validate_configurations.py GateFailsClosed.test_neutralised_gate_steps_are_rejected (cases 'not if', 'not if (on the dash line)', 'shell'); dropped, because Python evidence is not accepted. Earlier fixes, also proven by Python tests and dropped: WorkflowsOutsideTheGate and Triggers (validator rules 7 and 8: outside-gate triggers, inline on:, .yaml, orphaned reusable workflows, payload labels); CodeownersMatching; GateFailsClosed (fail-closed filter, if: always(), continue-on-error, extra steps, constant RESULTS, commands before or after the filter). Fixed in config with no test: per-commit concurrency on main, CODEOWNERS coverage of wrappers, manifests, registry configs and container files, advisory-job comments, label-scope docs. One residual LOW gap in the new allow-list is below.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "scripts/validate-configurations.py",
+    "line" : 109,
+    "category" : "GATE_NEUTRALISATION_GAP",
+    "description" : "The allow-list collects step keys with ^      (?:- |  )([A-Za-z_-]+):, so it only sees unquoted keys. YAML allows quoted keys. Failure scenario: the gate step in .github/workflows/ci.yml gains the line `        \"if\": ${{ false }}` (or 'if', or \"shell\": true {0}). The regex does not match it, so the key set stays {name, env, run}. The step count, RESULTS and the jq program are unchanged, so gate_problems() reports nothing. GitHub reads the key as if:, skips the step, and the Engineering Guardrails Gate reports success while security, codeql or java failed. Code-owner review on .github/ remains as a safeguard.",
+    "recommendation" : "Allow quoted keys in the pattern, e.g. ^      (?:- |  )[\"']?([A-Za-z_-]+)[\"']?\\s*:. Better, reject every line at the dash or step indentation that does not start with name:, env: or run:, and reject a flow-mapping step (- {...}). Add the quoted \"if\" case to test_neutralised_gate_steps_are_rejected.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "Whether a GITHUB_TOKEN with contents: read and pull-requests: read may call GET repos/{repo}/issues/{n}/labels for a pull request. It fails closed if not; this PR's own Review run was not observed.", "The Python validator and its tests were not run (read-only role); their CI results were not observed.", "Whether re-running only the failed Review job also re-runs the dependent gate job with this reusable-workflow layout.", "CVE, license and provenance evidence for current dependencies: no network access, and no dependency versions changed.", "Whether Error Prone needs -XDaddTypeAnnotationsToSymbol=true on JDK 21: based on prior knowledge only, not built.", "Whether the pinned action SHAs match their version comments: unchanged, not checked online.", "Whether the rulesets are applied to the live repository and code-owner review is active.", "Who can add review-escalation-approved (triage permission or higher): unchanged by this diff, not reviewed. The label is not bound to a diff, as documented." ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "09c2248c8e7be2aac2b1f6fa7815b959af8c3376",
+    "base" : "7453d3027d4174cca34fbf283f74a9c6abd5be6d",
+    "diff_fingerprint" : "sha256:4c80bc822cb44bbb0ceb9afe5d8fff71bfc67d91311a2880a0c258c8d1d45c5e",
+    "recorded_at" : "2026-11-29T16:08:21.496129Z"
+  }
+}

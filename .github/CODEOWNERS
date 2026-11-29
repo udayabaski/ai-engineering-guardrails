@@ -1,6 +1,52 @@
 # Changes to the definition of success need code-owner review.
 # Takes effect only with branch protection "Require review from Code Owners" on main.
 
+# Any stack, present or future: build files, gate configuration, agent instructions and registries.
+# (Exact per-stack paths follow; the last matching line wins, and every line has the same owner.)
+**/pom.xml                      @udayabaski
+**/*spotbugs*.xml               @udayabaski
+**/*pmd*.xml                    @udayabaski
+**/*checkstyle*.xml             @udayabaski
+**/AGENTS.md                    @udayabaski
+**/CLAUDE.md                    @udayabaski
+**/.claude/                     @udayabaski
+**/.codex/                      @udayabaski
+**/.agents/                     @udayabaski
+**/guardrails.yaml              @udayabaski
+**/*.schema.json                @udayabaski
+**/.trivyignore*                @udayabaski
+**/.gitleaksignore              @udayabaski
+# Build wrappers, dependency manifests and registry configuration (Maven, Gradle, npm/pnpm/yarn, Python, Go)
+**/mvnw*                        @udayabaski
+**/.mvn/                        @udayabaski
+**/gradlew*                     @udayabaski
+**/gradle/wrapper/              @udayabaski
+**/*.gradle                     @udayabaski
+**/*.gradle.kts                 @udayabaski
+**/package.json                 @udayabaski
+**/package-lock.json            @udayabaski
+**/pnpm-lock.yaml               @udayabaski
+**/yarn.lock                    @udayabaski
+**/pyproject.toml               @udayabaski
+**/requirements*.txt            @udayabaski
+**/uv.lock                      @udayabaski
+**/poetry.lock                  @udayabaski
+**/go.mod                       @udayabaski
+**/go.sum                       @udayabaski
+**/go.work*                     @udayabaski
+**/*.versions.toml             @udayabaski
+**/gradle.properties            @udayabaski
+**/.npmrc                       @udayabaski
+**/.yarnrc*                     @udayabaski
+**/Pipfile*                     @udayabaski
+**/setup.py                     @udayabaski
+**/setup.cfg                    @udayabaski
+**/pip.conf                     @udayabaski
+**/pip.ini                      @udayabaski
+# Container base images
+**/Dockerfile*                  @udayabaski
+**/Containerfile*               @udayabaski
+
 # Shared policy: changes it for every stack
 /shared-engineering-policies/   @udayabaski
 

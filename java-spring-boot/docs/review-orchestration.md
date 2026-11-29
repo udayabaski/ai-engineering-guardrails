@@ -57,7 +57,7 @@ The pull request fails unless:
 2. no HIGH or CRITICAL finding has verification status `required`;
 3. every `passed` verification names a test or rule that exists in the repository;
 4. every `policy_id` exists in `guardrails.yaml` (or is `OTHER`);
-5. no reviewer decided `ESCALATE`, unless a maintainer added the label `review-escalation-approved`.
+5. no reviewer decided `ESCALATE`, unless a maintainer added the label `review-escalation-approved` (then re-run the failed Review job in the Actions tab; the job reads the pull request's labels when it runs. The label is not bound to a diff: while it stays on the pull request it approves every later escalation too, so remove it once the escalation it was added for is resolved. Removing it does not re-run anything; the next push re-evaluates the review).
 
 Findings from different reviewers on the same file, line and category are merged. Unverified areas
 are reported as warnings. The summary appears in the job's step summary.
