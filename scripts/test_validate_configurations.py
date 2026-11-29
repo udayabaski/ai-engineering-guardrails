@@ -67,6 +67,9 @@ class GateFailsClosed(unittest.TestCase):
             "after its jq filter": body[: filter_end + 1] + " || true\n",
             "exactly one step": body + "      - run: echo ok\n",
             "RESULTS": body.replace("${{ toJSON(needs) }}", "'{\"java\":{\"result\":\"success\"}}'"),
+            "its own if:": body.replace("      - name: Require every guardrail\n",
+                                        "      - name: Require every guardrail\n        if: ${{ false }}\n"),
+            "end before its filter": body.replace("        run: |\n", "        run: |\n          exit 0\n"),
         }
         for expected, weakened in weakenings.items():
             with self.subTest(weakening=expected):

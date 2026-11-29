@@ -37,7 +37,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          approved=$(gh api "repos/$REPO/issues/$PR/labels" --jq 'any(.[]; .name == "review-escalation-approved")')
+          approved=$(gh api "repos/$REPO/issues/$PR/labels?per_page=100" --jq 'any(.[]; .name == "review-escalation-approved")')
           echo "approved=$approved" >> "$GITHUB_OUTPUT"
       - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}"
         env:

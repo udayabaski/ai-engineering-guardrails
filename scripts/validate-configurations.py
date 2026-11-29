@@ -103,8 +103,11 @@ def gate_problems(body: str, needs: "set[str]") -> "list[str]":
     if program.group(2).strip():
         problems.append("the gate runs something after its jq filter (|| true, a later command), so the "
                         "filter's exit status is not the step's")
-    if re.search(r"set \+e|\|\|", body.split("run: |", 1)[-1][: program.start()] if "run: |" in body else ""):
-        problems.append("the gate's run script masks failures (set +e or ||)")
+    run_start = body.find("run: |")
+    if run_start < 0 or re.search(r"\bexit\b|set \+e|\|\||;\s*true\b", body[run_start:program.start()]):
+        problems.append("the gate's run script can end before its filter or mask failures (exit, set +e, ||, ; true)")
+    if re.search(r"(?m)^        if:", steps):
+        problems.append("the gate's step has its own if:, so it could be skipped while the job passes")
     jq = shutil.which("jq")
     if not jq:
         return problems + ["jq is not installed, so the gate's filter could not be evaluated"]
