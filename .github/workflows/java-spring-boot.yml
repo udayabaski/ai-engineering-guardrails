@@ -118,7 +118,7 @@ jobs:
     name: Benchmarks build and smoke run
     # Builds the JMH module and runs every benchmark once, briefly, so none of them silently breaks.
     # Timings from shared runners are noise: published numbers come from docs/performance.md runs.
-    # Not a required check.
+    # Required through the Engineering Guardrails Gate: a benchmark that no longer builds or runs fails.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -139,7 +139,8 @@ jobs:
   compatibility:
     name: Compatibility (Java ${{ matrix.java }}, ${{ matrix.profile }} profile)
     # The tested configurations in docs/adoption.md: a project generated with each adoption profile
-    # passes its full gate on Java 21 and Java 25 with Spring Boot 4.2. Not a required check.
+    # passes its full gate on Java 21 and Java 25 with Spring Boot 4.2. Required
+    # through the Engineering Guardrails Gate: a configuration that stops passing is no longer "Tested".
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

@@ -5,11 +5,15 @@ on:
   push:
     branches: [main]
   pull_request:
+    # labeled/unlabeled: adding or removing review-escalation-approved must start a run, because a
+    # re-run reuses the original event payload and would not see the label change.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Superseded pull request runs are cancelled; runs on main never are (each commit keeps its scans).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   java:
     name: Java

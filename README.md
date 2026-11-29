@@ -191,6 +191,7 @@ This creates `../order-service`, a standalone project with every guardrail in pl
 2. **Push to a new GitHub repository, and in its settings:**
    - Protect `main` with the rulesets the project ships in `.github/rulesets/` (one required check, the Engineering Guardrails Gate; pull requests; code-owner review):
      `for f in .github/rulesets/*.json; do gh api -X POST repos/OWNER/REPO/rulesets --input "$f"; done`
+     (first time only; to change an existing ruleset, update it with PUT: [policy](java-spring-boot/docs/policy.md#protecting-the-gates))
    - Turn on secret scanning with push protection, and code scanning.
 3. **Start your assistant inside the project folder** so it loads the instructions, agents, skills and hooks. Then ask it to use the skills, for example "use implement-feature to add an endpoint that cancels an order".
 

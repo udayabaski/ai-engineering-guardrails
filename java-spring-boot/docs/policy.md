@@ -92,8 +92,19 @@ Agents must not change the definition of success to achieve success. Gate config
 Apply the two rulesets in `.github/rulesets/` once per repository (GitHub CLI, admin rights):
 
 ```sh
-for f in .github/rulesets/*.json; do gh api -X POST "repos/OWNER/REPO/rulesets" --input "$f"; done
+for f in .github/rulesets/*.json; do gh api -X POST "repos/OWNER/REPO/rulesets" --input "$f"; done   # first time only
 ```
+
+POST creates a ruleset. When a ruleset already exists, update it in place instead; a second POST
+adds another ruleset whose requirements stack on the first. List rulesets with
+`gh api repos/OWNER/REPO/rulesets`, then update one with
+`gh api -X PUT repos/OWNER/REPO/rulesets/ID --input FILE`.
+
+**Changing the required checks** (for example, moving from per-job checks to the gate): a pull request
+can only report the checks its own workflows define. So merge the last pull request that still
+reports the old checks, switch the ruleset with PUT, then merge the pull request that introduces the
+new checks, and re-run CI on open pull requests (bring them up to date with `main` first). To roll
+back, revert that pull request and restore the previous required checks with PUT together.
 
 - `main-required-checks.json`: every change goes through a pull request; the Engineering Guardrails Gate must pass on an up-to-date branch; no force push or deletion. Nobody can bypass it, admins included.
 - `main-code-owner-review.json`: one code-owner approval, dismissed when new commits are pushed. Repository admins may bypass it, through a pull request only, because a sole maintainer cannot approve their own pull request. Remove the bypass once a second code owner exists.
