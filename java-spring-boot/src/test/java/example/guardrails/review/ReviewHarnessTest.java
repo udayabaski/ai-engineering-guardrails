@@ -3,6 +3,7 @@ package example.guardrails.review;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import example.guardrails.SchemaValidator;
 import example.guardrails.review.Git.ChangedFile;
 import example.guardrails.review.ReviewGate.Decision;
 import example.guardrails.review.ReviewPlan.Plan;

@@ -64,6 +64,10 @@
           {
             "context": "Review coverage",
             "integration_id": 15368
+          },
+          {
+            "context": "Configuration consistency",
+            "integration_id": 15368
           }
         ]
       }

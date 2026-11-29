@@ -1,5 +1,6 @@
 package example.guardrails.review;
 
+import example.guardrails.SchemaValidator;
 import example.guardrails.review.ReviewGate.Decision;
 import example.guardrails.review.ReviewPlan.Plan;
 import java.io.IOException;

@@ -1,4 +1,4 @@
-package example.guardrails.review;
+package example.guardrails;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -8,13 +8,14 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Validates a document against the subset of JSON Schema that docs/review-result.schema.json uses
- * (type, required, properties, additionalProperties: false, items, enum, minimum). Reading the
- * schema file itself keeps the validator and the published contract from drifting apart.
+ * and shared-engineering-policies/schemas/ use (type, required, properties, additionalProperties as
+ * false or a schema, items, enum, minimum). Reading the schema file itself keeps the validator and
+ * the published contract from drifting apart.
  */
-final class SchemaValidator {
+public final class SchemaValidator {
   private SchemaValidator() {}
 
-  static List<String> validate(JsonNode schema, JsonNode value) {
+  public static List<String> validate(JsonNode schema, JsonNode value) {
     List<String> errors = new ArrayList<>();
     check(schema, value, "$", errors);
     return errors;
@@ -51,6 +52,12 @@ final class SchemaValidator {
                 field.getValue(),
                 path + "." + field.getKey(),
                 errors);
+          } else if (schema.path("additionalProperties").isObject()) {
+            check(
+                schema.get("additionalProperties"),
+                field.getValue(),
+                path + "." + field.getKey(),
+                errors);
           } else if (!schema.path("additionalProperties").asBoolean(true)) {
             errors.add(path + "." + field.getKey() + " is not allowed");
           }
@@ -68,6 +75,11 @@ final class SchemaValidator {
       case "string" -> {
         if (!value.isString()) {
           errors.add(path + " must be a string");
+        }
+      }
+      case "boolean" -> {
+        if (!value.isBoolean()) {
+          errors.add(path + " must be a boolean");
         }
       }
       case "integer" -> {

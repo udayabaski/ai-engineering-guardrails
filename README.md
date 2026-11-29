@@ -180,15 +180,37 @@ Adding guardrails to an **existing** project instead? See [Adopt in an existing 
 ## Repository layout
 ```
 ai-engineering-guardrails/
-├── scripts/new-java-project.sh    creates a new project from the Java blueprint
-├── shared-engineering-policies/   layer model, defect taxonomy, measurement protocol (all stacks)
-├── java-spring-boot/              the Java template: app, gates, agents, skills, hooks, CI
-│   ├── benchmarks/                JMH microbenchmarks and measured results
-│   └── reference/order-service/   advanced reference service (security, data, messaging, cache)
-├── python-fastapi/                planned
-├── typescript-nodejs/             planned
-└── go/                            planned
+├── LICENSE, CONTRIBUTING.md, SECURITY.md, CHANGELOG.md
+├── scripts/
+│   ├── new-java-project.sh            create a project from the Java template (--profile, --java)
+│   └── validate-configurations.py     repository-wide consistency (CI: Configuration consistency)
+├── shared-engineering-policies/       stack-neutral rules for every stack
+│   ├── layer-model.md, defect-taxonomy.md, measurement-protocol.md
+│   └── schemas/                       guardrails.schema.json, review-result.schema.json (canonical)
+├── java-spring-boot/                  the self-contained Java template
+│   ├── AGENTS.md, CLAUDE.md, .claude/, .codex/, .agents/, .github/   instructions, agents, skills, hooks, CI
+│   ├── guardrails.yaml                the stack's registry (validated against the shared schema)
+│   ├── config/, src/, docs/           gates, sample app, policies
+│   ├── tools/                         review orchestration and baseline mode (ship with the template)
+│   ├── examples/                      seeded defects, clean controls, candidate rules (framework only)
+│   ├── scripts/                       the seeded-defect harness (framework only)
+│   ├── benchmarks/                    JMH benchmarks and measured results (framework only)
+│   └── reference/order-service/       advanced reference service (framework only)
+├── python-fastapi/                    planned
+├── typescript-nodejs/                 planned
+└── go/                                planned
 ```
+
+**Why this shape.** Each stack template is self-contained: a project generated from it needs nothing
+from the rest of this repository, so everything a project runs (gates, agents, skills, hooks, review
+orchestration, baseline mode) lives inside the stack. What only proves the framework (seeded
+defects, the harness, benchmarks, the reference service) is dropped by the generator. Stack-neutral
+contracts (the taxonomy and the schemas) are canonical in `shared-engineering-policies/`; each stack
+keeps identical copies, and tests fail when they drift. Deliberately not split out yet: per-profile
+directories (profiles are marked blocks the generator removes, so there is one copy of every file),
+a root orchestration package and generated per-assistant adapters (worth extracting once a second
+stack needs them), and a root `experiments/` folder (the harness is stack-specific until results are
+compared across stacks).
 
 ## Learn more
 - [Java stack details](java-spring-boot/README.md): full toolset, tool ownership, adoption tiers

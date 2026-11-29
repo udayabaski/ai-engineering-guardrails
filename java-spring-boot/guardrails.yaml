@@ -109,6 +109,7 @@ protected_paths:
   - {path: guardrails.yaml, hook: true, codeowners: true}
   - {path: tools/, hook: true, codeowners: true}
   - {path: docs/review-result.schema.json, hook: true, codeowners: true}
+  - {path: docs/guardrails.schema.json, hook: true, codeowners: true}
   - {path: .github/workflows/, hook: true, codeowners: true}
   - {path: .github/rulesets/, hook: true, codeowners: true}
   - {path: .github/CODEOWNERS, hook: true, codeowners: true}
