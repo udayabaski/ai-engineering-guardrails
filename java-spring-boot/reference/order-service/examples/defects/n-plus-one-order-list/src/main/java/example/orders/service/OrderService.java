@@ -73,6 +73,10 @@ public class OrderService {
   @Transactional
   public OrderView place(CurrentUser user, String idempotencyKey, PlaceOrderCommand command) {
     String hash = sha256(command.canonical());
+    // A concurrent request with the same key waits here until the first one ends, then replays its
+    // order, instead of racing it for stock (it could fail as out of stock after the first one
+    // won).
+    idempotencyKeys.lockKey(user.tenantId() + "|" + user.userId() + "|" + idempotencyKey);
     var previous =
         idempotencyKeys.findByTenantIdAndCustomerIdAndKey(
             user.tenantId(), user.userId(), idempotencyKey);

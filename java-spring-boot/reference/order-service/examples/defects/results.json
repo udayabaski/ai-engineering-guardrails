@@ -64,6 +64,7 @@
         "archunit": [],
         "repo-tests": [
           "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
+          "OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",
           "OrderCacheTest.retryingACancelClearsAStaleEntry",
           "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
         ],
@@ -177,8 +178,10 @@
           "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
           "OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
           "OrderApiTest.unknownProductIsRejected",
-          "OrderCacheTest.aPaymentIsRetriedThroughARedisOutageUntilTheCacheIsCleared",
+          "OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",
           "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
+          "OrderCacheTest.anUnreadablePaymentIsDeadLetteredWithoutHoldingUpTheNextOne",
+          "OrderCacheTest.paymentsKeepFlowingDuringARedisOutageAndTheCacheIsClearedAfterIt",
           "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
           "OrderCacheTest.retryingACancelClearsAStaleEntry",
           "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",
@@ -297,8 +300,9 @@
           "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
           "OrderApiTest.responsesDoNotExposeInternalFields",
           "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",
-          "OrderCacheTest.aPaymentIsRetriedThroughARedisOutageUntilTheCacheIsCleared",
+          "OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",
           "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
+          "OrderCacheTest.paymentsKeepFlowingDuringARedisOutageAndTheCacheIsClearedAfterIt",
           "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
           "OrderCacheTest.retryingACancelClearsAStaleEntry",
           "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
@@ -857,6 +861,7 @@
         ],
         "repo-tests": [
           "OrderApiTest.aFailedItemReservesNothing",
+          "OrderApiTest.aRetryRacingForTheLastUnitsReplaysTheOrder",
           "OrderApiTest.replayingTheSameKeyReturnsTheSameOrderAndReservesOnce",
           "OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder",
           "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit"

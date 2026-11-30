@@ -1,8 +1,8 @@
 package example.orders.config;
 
+import example.orders.service.OrderCacheEvictions;
 import example.orders.service.OrderReader;
 import example.orders.service.OrderView;
-import java.time.Duration;
 import org.springframework.boot.cache.autoconfigure.RedisCacheManagerBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,7 +26,7 @@ public class CacheConfig {
   RedisCacheManagerBuilderCustomizer orderCache(JsonMapper json, RedisConnectionFactory redis) {
     RedisCacheConfiguration orders =
         RedisCacheConfiguration.defaultCacheConfig()
-            .entryTtl(Duration.ofMinutes(10))
+            .entryTtl(OrderCacheEvictions.TTL)
             .disableCachingNullValues()
             .serializeValuesWith(
                 SerializationPair.fromSerializer(

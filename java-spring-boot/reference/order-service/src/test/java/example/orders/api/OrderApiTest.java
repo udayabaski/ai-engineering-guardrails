@@ -124,15 +124,42 @@ class OrderApiTest extends IntegrationTest {
   }
 
   /**
-   * Guards the unique key under concurrency. The test holds the product row lock, so both requests
-   * pass the key lookup before either commits; then it releases the lock. One request places the
-   * order; the other gets 409 (retry to replay it), never a server error or a second order.
+   * Guards the unique key under concurrency. The test holds the product row lock, so the first
+   * request waits for stock while holding its key, and the second waits for the key. Once the lock
+   * is released, the first places the order and the second replays it: both 201, one order, stock
+   * reserved once.
    */
   @Test
   void simultaneousRequestsWithTheSameKeyPlaceOneOrder() throws Exception {
     String tenant = newTenant();
     product(tenant, "A", "1.00", 10);
-    List<Integer> statuses = new ArrayList<>();
+    List<MockHttpServletResponse> responses = sameKeyRace(tenant, "A", 2);
+
+    assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactly(201, 201);
+    assertThat(JsonPath.<String>read(responses.get(1).getContentAsString(), "$.id"))
+        .isEqualTo(JsonPath.<String>read(responses.get(0).getContentAsString(), "$.id"));
+    assertThat(available(tenant, "A")).isEqualTo(8);
+    assertThat(orders.findAll()).filteredOn(o -> o.getTenantId().equals(tenant)).hasSize(1);
+  }
+
+  /**
+   * Guards a retry that races the request it repeats for the last units: it must replay the order,
+   * not fail as out of stock (which is final, so a client would give up on an order that exists).
+   */
+  @Test
+  void aRetryRacingForTheLastUnitsReplaysTheOrder() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 2);
+    List<MockHttpServletResponse> responses = sameKeyRace(tenant, "A", 2);
+
+    assertThat(responses).extracting(MockHttpServletResponse::getStatus).containsExactly(201, 201);
+    assertThat(available(tenant, "A")).isZero();
+  }
+
+  /** Two requests from alice with key k1 for {@code quantity} of {@code sku}, made to overlap. */
+  private List<MockHttpServletResponse> sameKeyRace(String tenant, String sku, int quantity)
+      throws Exception {
+    List<MockHttpServletResponse> responses = new ArrayList<>();
     // The lock connection is closed (rolled back) before the pool waits for the requests.
     try (var pool = Executors.newFixedThreadPool(2);
         Connection lock =
@@ -148,40 +175,23 @@ class OrderApiTest extends IntegrationTest {
       for (int i = 0; i < 2; i++) {
         calls.add(
             pool.submit(() ->
-                place(customer(tenant, "alice"), "k1", items("A", 2)).andReturn().getResponse()));
+                place(customer(tenant, "alice"), "k1", items(sku, quantity))
+                    .andReturn()
+                    .getResponse()));
+        awaitRequestsWaitingOnTheProductLock(i + 1);
       }
-      awaitRequestsWaitingOnTheProductLock(2);
       lock.commit();
       for (var call : calls) {
-        MockHttpServletResponse response = call.get(30, TimeUnit.SECONDS);
-        statuses.add(response.getStatus());
-        if (response.getStatus() == 409) {
-          // Retryable, and distinguishable from out of stock without parsing the message.
-          assertThat(response.getContentAsString())
-              .contains(ApiExceptionHandler.KEY_IN_USE.toString());
-          assertThat(response.getHeader("Retry-After")).isEqualTo("1");
-        }
+        responses.add(call.get(30, TimeUnit.SECONDS));
       }
     }
-    assertThat(statuses).containsExactlyInAnyOrder(201, 409);
-    assertThat(available(tenant, "A")).isEqualTo(8);
-    assertThat(orders.findAll()).filteredOn(o -> o.getTenantId().equals(tenant)).hasSize(1);
-    // The retry replays the order the winner placed.
-    String placed =
-        orders.findAll().stream()
-            .filter(o -> o.getTenantId().equals(tenant))
-            .findFirst()
-            .orElseThrow()
-            .getId()
-            .toString();
-    assertThat(orderId(place(customer(tenant, "alice"), "k1", items("A", 2)))).isEqualTo(placed);
-    assertThat(available(tenant, "A")).isEqualTo(8);
+    return responses;
   }
 
   /**
-   * Waits until {@code sessions} requests are blocked updating a product row (the first behind the
-   * test's lock, the rest behind the first). Polls on its own connection: pg_stat_activity is a
-   * snapshot taken once per transaction, so it must not be read inside the lock's transaction.
+   * Waits until {@code sessions} requests are blocked on a product row or on an idempotency key
+   * held by another request. Polls on its own connection: pg_stat_activity is a snapshot taken once
+   * per transaction, so it must not be read inside the lock's transaction.
    */
   private void awaitRequestsWaitingOnTheProductLock(int sessions) throws Exception {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -191,7 +201,7 @@ class OrderApiTest extends IntegrationTest {
         PreparedStatement waiting =
             monitor.prepareStatement(
                 "select count(*) from pg_stat_activity where wait_event_type = 'Lock'"
-                    + " and query like 'update products %'")) {
+                    + " and (query like 'update products %' or query like '%pg_advisory_xact_lock%')")) {
       while (System.nanoTime() < deadline) {
         try (ResultSet rows = waiting.executeQuery()) {
           rows.next();

@@ -99,7 +99,7 @@ class OrderCacheTest extends IntegrationTest {
       assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(2));
     });
     assertThat(cacheErrors("get")).isEqualTo(errorsBefore + 1);
-    await().atMost(Duration.ofSeconds(5)).until(() -> !cachePolicy.bypassing());
+    await().atMost(Duration.ofSeconds(10)).until(() -> !cachePolicy.bypassing());
   }
 
   private void readAsAlice(String tenant, UUID id) throws Exception {
@@ -138,45 +138,100 @@ class OrderCacheTest extends IntegrationTest {
   }
 
   /**
-   * Guards payment retries through a Redis outage: the payment commits, its eviction fails, and the
-   * message is retried with back-off until Redis is back and the eviction succeeds. The outage
-   * outlasts Kafka's default retries (ten immediate attempts), which would skip the message and
-   * leave the order cached as PLACED.
+   * Guards payments during a Redis outage: they keep being recorded (a failed eviction does not
+   * fail or hold up the message), and once Redis is back the background retry clears the stale
+   * order. The second payment is behind the first on the same partition.
    */
   @Test
-  void aPaymentIsRetriedThroughARedisOutageUntilTheCacheIsCleared() throws Throwable {
+  void paymentsKeepFlowingDuringARedisOutageAndTheCacheIsClearedAfterIt() throws Throwable {
     String tenant = newTenant();
     product(tenant, "A", "1.00", 5);
-    UUID id = placeOrder(tenant, "alice", "A", 1);
-    readAsAlice(tenant, id);
-    String key = tenant + ":" + id;
+    UUID first = placeOrder(tenant, "alice", "A", 1);
+    UUID second = placeOrder(tenant, "alice", "A", 1);
+    readAsAlice(tenant, first);
+    String key = tenant + ":" + first;
     OrderView placed = orderCache().get(key, OrderView.class);
     assertThat(placed).isNotNull();
-    String payload =
-        "{\"messageId\":\""
-            + UUID.randomUUID()
-            + "\",\"tenantId\":\""
-            + tenant
-            + "\",\"orderId\":\""
-            + id
-            + "\",\"amount\":1.00}";
 
     whileRedisIsPaused(() -> {
-      kafka.send("payments.events", tenant, payload).join();
-      await().atMost(Duration.ofSeconds(30)).until(() -> paymentRows.countByOrderId(id) == 1);
-      // Ten immediate attempts of 500 ms each would be over by now.
-      Thread.sleep(Duration.ofSeconds(8));
+      sendPayment(tenant, first);
+      sendPayment(tenant, second);
+      // Each payment waits for one eviction timeout (500 ms), not for retries of the message.
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .until(() ->
+              paymentRows.countByOrderId(first) == 1 && paymentRows.countByOrderId(second) == 1);
     });
     // Paused, Redis kept the evictions that timed out and runs them now. In a real outage they are
-    // lost, so the stale entry is put back once they are done (the get waits behind them).
+    // lost, so the stale entry is put back once they are done (the get waits behind them): only
+    // the background retry can clear it.
     orderCache().get(key);
     orderCache().put(key, placed);
 
     await()
         .atMost(Duration.ofSeconds(60))
         .untilAsserted(() ->
-            mvc.perform(get("/orders/{id}", id).with(customer(tenant, "alice")))
+            mvc.perform(get("/orders/{id}", first).with(customer(tenant, "alice")))
                 .andExpect(jsonPath("$.status").value("PAID")));
+  }
+
+  /**
+   * Guards the partition against a message that can never succeed: it goes to the dead-letter topic
+   * at once, without retries, and the payment behind it is recorded within seconds.
+   */
+  @Test
+  void anUnreadablePaymentIsDeadLetteredWithoutHoldingUpTheNextOne() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 5);
+    UUID id = placeOrder(tenant, "alice", "A", 1);
+    double deadLettered = counter("orders.messages.dead.lettered", "topic", "payments.events");
+
+    kafka.send("payments.events", tenant, "{not json").join();
+    sendPayment(tenant, id);
+
+    await().atMost(Duration.ofSeconds(10)).until(() -> paymentRows.countByOrderId(id) == 1);
+    assertThat(counter("orders.messages.dead.lettered", "topic", "payments.events"))
+        .isEqualTo(deadLettered + 1);
+  }
+
+  /**
+   * Guards evictions while reads bypass Redis: a cancel inside the bypass window still evicts, so
+   * the stale order is not served once the window ends.
+   */
+  @Test
+  void aCancelDuringTheReadBypassStillEvicts() throws Throwable {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 5);
+    UUID id = placeOrder(tenant, "alice", "A", 1);
+    readAsAlice(tenant, id); // cached as PLACED
+    whileRedisIsPaused(() -> readAsAlice(tenant, id)); // a failed read starts the bypass
+    assertThat(cachePolicy.bypassing()).isTrue();
+
+    mvc.perform(post("/orders/{id}/cancel", id).with(customer(tenant, "alice")).with(csrf()))
+        .andExpect(status().isOk());
+    assertThat(cachePolicy.bypassing()).as("cancelled inside the bypass window").isTrue();
+
+    await().atMost(Duration.ofSeconds(10)).until(() -> !cachePolicy.bypassing());
+    mvc.perform(get("/orders/{id}", id).with(customer(tenant, "alice")))
+        .andExpect(jsonPath("$.status").value("CANCELLED"));
+  }
+
+  private void sendPayment(String tenant, UUID orderId) {
+    String payload =
+        "{\"messageId\":\""
+            + UUID.randomUUID()
+            + "\",\"tenantId\":\""
+            + tenant
+            + "\",\"orderId\":\""
+            + orderId
+            + "\",\"amount\":1.00}";
+    // Keyed by tenant: the messages of a test share a partition and are consumed in order.
+    kafka.send("payments.events", tenant, payload).join();
+  }
+
+  private double counter(String name, String tag, String value) {
+    var counter = meters.find(name).tag(tag, value).counter();
+    return counter == null ? 0 : counter.count();
   }
 
   private void whileRedisIsPaused(ThrowingCallable action) throws Throwable {

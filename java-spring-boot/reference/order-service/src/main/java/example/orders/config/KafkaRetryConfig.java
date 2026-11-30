@@ -1,30 +1,58 @@
 package example.orders.config;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
-import org.springframework.util.backoff.ExponentialBackOff;
+import org.springframework.util.backoff.FixedBackOff;
+import tools.jackson.core.JacksonException;
 
 /**
- * How a failed message is retried. The default (ten immediate attempts, then skip) gives up within
- * seconds, so a short Redis outage after a payment committed would leave the paid order cached as
- * unpaid. Back-off spreads the attempts over about ten minutes; a message that still fails goes to
- * the {@code <topic>.DLT} dead-letter topic instead of being dropped.
+ * How a failed message is handled. A few quick retries cover a transient failure; a message that
+ * still fails goes to {@code <topic>.DLT} instead of being dropped, and is counted in {@code
+ * orders.messages.dead.lettered}. A message that can never succeed (unreadable JSON, a missing
+ * field) skips the retries. Retries stay short because they block the partition: a cache outage
+ * never reaches this handler (payments evict in the background, see OrderCacheEvictions).
+ *
+ * <p>Replay: the payment consumer is idempotent by message id, so dead-lettered payments can be
+ * republished to {@code payments.events} once the cause is fixed.
  */
 @Configuration(proxyBeanMethods = false)
 public class KafkaRetryConfig {
-  static final long INITIAL_INTERVAL_MS = 1_000;
-  static final long MAX_INTERVAL_MS = 60_000;
-  static final long MAX_ELAPSED_MS = 600_000;
+  static final String DEAD_LETTERED = "orders.messages.dead.lettered";
+  static final long RETRY_INTERVAL_MS = 500;
+  static final long RETRIES = 4;
 
   @Bean
-  CommonErrorHandler kafkaErrorHandler(KafkaTemplate<String, String> kafka) {
-    ExponentialBackOff backOff = new ExponentialBackOff(INITIAL_INTERVAL_MS, 2.0);
-    backOff.setMaxInterval(MAX_INTERVAL_MS);
-    backOff.setMaxElapsedTime(MAX_ELAPSED_MS);
-    return new DefaultErrorHandler(new DeadLetterPublishingRecoverer(kafka), backOff);
+  CommonErrorHandler kafkaErrorHandler(
+      KafkaTemplate<String, String> kafka, MeterRegistry registry) {
+    // Named here, not left to the library default (which differs between versions), so it is
+    // always the topic KafkaTopicsConfig declares.
+    DeadLetterPublishingRecoverer deadLetters =
+        new DeadLetterPublishingRecoverer(
+            kafka,
+            (record, e) -> new TopicPartition(deadLetterTopic(record.topic()), record.partition()));
+    DefaultErrorHandler handler =
+        new DefaultErrorHandler(
+            (record, e) -> {
+              registry.counter(DEAD_LETTERED, "topic", record.topic()).increment();
+              deadLetters.accept(record, e);
+            },
+            new FixedBackOff(RETRY_INTERVAL_MS, RETRIES));
+    handler.addNotRetryableExceptions(
+        JacksonException.class,
+        IllegalArgumentException.class,
+        InvalidDataAccessApiUsageException.class);
+    return handler;
+  }
+
+  /** The dead-letter topic of {@code topic}. */
+  static String deadLetterTopic(String topic) {
+    return topic + ".DLT";
   }
 }

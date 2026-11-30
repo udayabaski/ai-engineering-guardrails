@@ -29,9 +29,16 @@ the project has no tagged release yet.
   timeout per window instead of two per read. A failed eviction still fails the request, after the
   change committed, and the retry is safe. The cache advice wraps the transaction advice
   explicitly, so this does not depend on bean order.
-- Order service: payment messages are retried with exponential back-off (about ten minutes), then
-  sent to `payments.events.DLT`, instead of ten immediate attempts and a skip: a Redis outage after
-  a payment committed no longer leaves the order cached as unpaid.
+- Order service: a payment's cache eviction never fails the Kafka message. It runs after commit;
+  if Redis is down it is counted (`orders.cache.eviction.failures`) and retried in the background
+  with back-off until it succeeds or the entry expires, so payments keep being recorded during a
+  Redis outage and the paid order is not left cached as unpaid.
+- Order service: a payment message that still fails after a few quick retries goes to
+  `payments.events.DLT` (counted in `orders.messages.dead.lettered`) instead of being skipped; one
+  that can never succeed (unreadable JSON, a missing field) goes there at once. Replaying it is
+  safe: the consumer is idempotent by message id.
+- Order service: requests with the same idempotency key are serialized by an advisory lock, so a
+  retry racing the original replays its order instead of failing as out of stock.
 - Order service: the two 409s of `POST /orders` have distinct problem types; "key in use" carries
   `Retry-After`.
 - Order service: stock rows are locked in SKU order when placing, cancelling and importing, so two
