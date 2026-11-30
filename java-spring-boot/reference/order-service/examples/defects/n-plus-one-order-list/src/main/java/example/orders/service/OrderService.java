@@ -19,6 +19,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -96,7 +98,7 @@ public class OrderService {
         .items()
         .forEach(item -> order.addLine(item.sku(), item.quantity(), reserve(user, item)));
     orders.save(order);
-    idempotencyKeys.save(
+    claimKey(
         new IdempotencyKeyEntity(
             UUID.randomUUID(),
             user.tenantId(),
@@ -161,9 +163,26 @@ public class OrderService {
               "OrderCancelled",
               json.writeValueAsString(view),
               clock.instant()));
-      reader.evict(user.tenantId(), id);
     }
+    // Evicted even when the order was already cancelled: a retry after a failed eviction clears it.
+    reader.evict(user.tenantId(), id);
     return OrderView.from(order);
+  }
+
+  /**
+   * Inserts the key now, not at commit, so a concurrent request with the same key that committed
+   * first is reported here as a conflict the client can retry, instead of a server error.
+   */
+  private void claimKey(IdempotencyKeyEntity key) {
+    try {
+      idempotencyKeys.saveAndFlush(key);
+    } catch (DataIntegrityViolationException e) {
+      String detail = String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage());
+      if (detail.contains(IdempotencyKeyEntity.UNIQUE_KEY)) {
+        throw new IdempotencyKeyInUseException(key.getKey(), e);
+      }
+      throw e;
+    }
   }
 
   private BigDecimal reserve(CurrentUser user, PlaceOrderCommand.Item item) {

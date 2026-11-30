@@ -9,12 +9,20 @@ the project has no tagged release yet.
 - Order service: an idempotency key belongs to one customer. Another customer of the same tenant
   who sent the same key and body used to receive the first customer's order; now it is a new
   order (`V3` migration: key unique per tenant, customer and key; existing keys take their order's
-  customer). Replay also checks ownership. Tests: another customer's key, another tenant's key,
-  simultaneous requests with one key, and the migration on a populated database.
+  customer). Replay also checks ownership. V3 is the expand step of an expand/contract change:
+  `customer_id` stays nullable so the previous version keeps working during a rolling deploy; a
+  later release sets it `NOT NULL`. Tests: another customer's key, another tenant's key, the
+  migration on a populated database, and an insert by the previous version after V3.
+- Order service: of two simultaneous requests with the same key, the one that loses gets 409 (retry
+  to replay the order) instead of 500. The key is inserted before commit, so the conflict is seen
+  inside the request. The test holds the product row lock so both requests always overlap.
 - Order service: a cancelled order could still be read as `PLACED` right after the cancel
   returned. Spring Data Redis evicts asynchronously by default, so the eviction could land after
   the next read; the cache writer now writes immediately. This made
   `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately` fail intermittently under load.
+  `OrderCacheTest` pauses Redis during a cancel to prove the eviction is synchronous, every run.
+  Cancel now evicts even an already-cancelled order, so retrying after a failed eviction clears the
+  stale entry, and Redis calls time out after 2 s.
   `OutboxPublisherTest` no longer assumes fewer than 100 pending events.
 - Review gate: a `CHANGES_REQUIRED` decision blocks, even with no findings; a review whose
   `reviewer` is not the reviewer it is filed under blocks; a HIGH or CRITICAL finding marked

@@ -1,6 +1,7 @@
 package example.orders.api;
 
 import example.orders.service.IdempotencyConflictException;
+import example.orders.service.IdempotencyKeyInUseException;
 import example.orders.service.InsufficientStockException;
 import example.orders.service.InventoryImportException;
 import example.orders.service.OrderNotFoundException;
@@ -20,6 +21,11 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(InsufficientStockException.class)
   ProblemDetail insufficientStock(InsufficientStockException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+  }
+
+  @ExceptionHandler(IdempotencyKeyInUseException.class)
+  ProblemDetail keyInUse(IdempotencyKeyInUseException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
   }
 

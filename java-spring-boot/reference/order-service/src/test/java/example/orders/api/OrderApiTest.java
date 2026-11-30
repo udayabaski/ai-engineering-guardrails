@@ -9,21 +9,28 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import example.orders.IntegrationTest;
-import jakarta.servlet.ServletException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** The orders API, end to end, against real PostgreSQL, Redis and Kafka. */
 class OrderApiTest extends IntegrationTest {
+  @Autowired PostgreSQLContainer postgres;
+
   private ResultActions place(RequestPostProcessor who, String key, String body) throws Exception {
     return mvc.perform(
         post("/orders")
@@ -108,39 +115,81 @@ class OrderApiTest extends IntegrationTest {
   }
 
   /**
-   * Guards the unique key under concurrency: two simultaneous requests with one key place one order
-   * and reserve stock once. The request that loses the race fails; it never places a second order.
+   * Guards the unique key under concurrency. The test holds the product row lock, so both requests
+   * pass the key lookup before either commits; then it releases the lock. One request places the
+   * order; the other gets 409 (retry to replay it), never a server error or a second order.
    */
   @Test
   void simultaneousRequestsWithTheSameKeyPlaceOneOrder() throws Exception {
     String tenant = newTenant();
     product(tenant, "A", "1.00", 10);
-    var start = new CountDownLatch(1);
-    try (var pool = Executors.newFixedThreadPool(2)) {
+    List<Integer> statuses = new ArrayList<>();
+    // The lock connection is closed (rolled back) before the pool waits for the requests.
+    try (var pool = Executors.newFixedThreadPool(2);
+        Connection lock =
+            DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+      lock.setAutoCommit(false);
+      try (PreparedStatement select =
+          lock.prepareStatement("select id from products where tenant_id = ? for update")) {
+        select.setString(1, tenant);
+        select.executeQuery().close();
+      }
       List<Future<Integer>> calls = new ArrayList<>();
       for (int i = 0; i < 2; i++) {
         calls.add(
-            pool.submit(() -> {
-              start.await();
-              try {
-                return place(customer(tenant, "alice"), "k1", items("A", 2))
+            pool.submit(() ->
+                place(customer(tenant, "alice"), "k1", items("A", 2))
                     .andReturn()
                     .getResponse()
-                    .getStatus();
-              } catch (ServletException e) {
-                return -1;
-              }
-            }));
+                    .getStatus()));
       }
-      start.countDown();
-      List<Integer> statuses = new ArrayList<>();
+      awaitRequestsWaitingOnTheProductLock(2);
+      lock.commit();
       for (var call : calls) {
         statuses.add(call.get(30, TimeUnit.SECONDS));
       }
-      assertThat(statuses).contains(201);
     }
+    assertThat(statuses).containsExactlyInAnyOrder(201, 409);
     assertThat(available(tenant, "A")).isEqualTo(8);
     assertThat(orders.findAll()).filteredOn(o -> o.getTenantId().equals(tenant)).hasSize(1);
+    // The retry replays the order the winner placed.
+    String placed =
+        orders.findAll().stream()
+            .filter(o -> o.getTenantId().equals(tenant))
+            .findFirst()
+            .orElseThrow()
+            .getId()
+            .toString();
+    assertThat(orderId(place(customer(tenant, "alice"), "k1", items("A", 2)))).isEqualTo(placed);
+    assertThat(available(tenant, "A")).isEqualTo(8);
+  }
+
+  /**
+   * Waits until {@code sessions} requests are blocked updating a product row (the first behind the
+   * test's lock, the rest behind the first). Polls on its own connection: pg_stat_activity is a
+   * snapshot taken once per transaction, so it must not be read inside the lock's transaction.
+   */
+  private void awaitRequestsWaitingOnTheProductLock(int sessions) throws Exception {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    try (Connection monitor =
+            DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        PreparedStatement waiting =
+            monitor.prepareStatement(
+                "select count(*) from pg_stat_activity where wait_event_type = 'Lock'"
+                    + " and query like 'update products %'")) {
+      while (System.nanoTime() < deadline) {
+        try (ResultSet rows = waiting.executeQuery()) {
+          rows.next();
+          if (rows.getInt(1) >= sessions) {
+            return;
+          }
+        }
+        Thread.sleep(Duration.ofMillis(20));
+      }
+    }
+    throw new AssertionError(sessions + " requests never reached the product row lock");
   }
 
   private static String orderId(ResultActions placed) throws Exception {

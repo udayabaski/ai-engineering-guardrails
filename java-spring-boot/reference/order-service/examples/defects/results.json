@@ -63,7 +63,9 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [
-          "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately"
+          "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
+          "OrderCacheTest.retryingACancelClearsAStaleEntry",
+          "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
         ],
         "gitleaks": [],
         "case-test": [
@@ -175,6 +177,8 @@
           "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
           "OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
           "OrderApiTest.unknownProductIsRejected",
+          "OrderCacheTest.retryingACancelClearsAStaleEntry",
+          "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",
           "OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly",
           "OrderNotifierTest.aFailingNotificationDoesNotFailTheOrder",
           "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit",
@@ -289,7 +293,9 @@
           "OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay",
           "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
           "OrderApiTest.responsesDoNotExposeInternalFields",
-          "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder"
+          "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",
+          "OrderCacheTest.retryingACancelClearsAStaleEntry",
+          "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
         ],
         "gitleaks": [],
         "case-test": [

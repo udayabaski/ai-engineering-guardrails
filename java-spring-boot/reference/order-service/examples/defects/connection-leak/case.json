@@ -17,6 +17,8 @@
     "repo-tests:OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
     "repo-tests:OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
     "repo-tests:OrderApiTest.unknownProductIsRejected",
+    "repo-tests:OrderCacheTest.retryingACancelClearsAStaleEntry",
+    "repo-tests:OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",
     "repo-tests:OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly",
     "repo-tests:OrderNotifierTest.aFailingNotificationDoesNotFailTheOrder",
     "repo-tests:OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit",

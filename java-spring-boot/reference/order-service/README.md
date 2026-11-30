@@ -44,13 +44,14 @@ fix.
 | Migrations apply to a populated database | `MigrationSafetyTest` (Flyway, real PostgreSQL) | `unsafe-migration` |
 | Object-level authorization | `OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder` | `missing-ownership-check` |
 | Tenant isolation | `OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder` | `cross-tenant-read` |
-| An idempotency key belongs to one customer: replay never returns another customer's order | `OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay`, `theSameKeyInAnotherTenantIsANewOrder`, `simultaneousRequestsWithTheSameKeyPlaceOneOrder` | – |
+| An idempotency key belongs to one customer: replay never returns another customer's order | `OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay`, `theSameKeyInAnotherTenantIsANewOrder` | – |
+| Simultaneous requests with one key place one order; the other gets 409, never 500 | `OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder` (holds the row lock so they always overlap) | `transactional-self-invocation` |
 | Entities never leave the service layer | ArchUnit `API_DOES_NOT_EXPOSE_ENTITIES`; FindSecBugs `ENTITY_LEAK`; serialization test | `entity-exposed-by-api` |
 | Configuration is validated at startup | `OrdersPropertiesTest` | `unvalidated-configuration` |
 | Async executor is bounded | `TaskExecutionConfigTest.executorIsBounded` | `unbounded-task-queue` |
 | Shutdown finishes running and queued async work | `TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork` | `shutdown-drops-async-work` |
 | Outbound HTTP has connect and read timeouts | `NotificationClientTest.slowServiceTimesOutQuickly` | `missing-http-timeouts` |
-| Cache is invalidated on change, after commit | `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately` | `cache-not-evicted` |
+| Cache is invalidated on change, after commit, before the response | `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately`; `OrderCacheTest` (Redis paused during the cancel; a retried cancel clears a stale entry) | `cache-not-evicted` |
 | Consumers are idempotent | `PaymentEventsTest` (real Kafka, duplicate delivery) | `non-idempotent-consumer` |
 | Connections are always returned to the pool | `OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool`; SpotBugs `ODR_OPEN_DATABASE_RESOURCE` | `connection-leak` |
 | Metric tags have bounded values | `OrderMetricsTest` | `high-cardinality-metric` |

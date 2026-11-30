@@ -8,7 +8,9 @@
   "evidence": "read-after-write test (OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately)",
   "on_target": [],
   "expect": [
-    "repo-tests:OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately"
+    "repo-tests:OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
+    "repo-tests:OrderCacheTest.retryingACancelClearsAStaleEntry",
+    "repo-tests:OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
   ],
   "fix_expect": [],
   "fix_is_source": true

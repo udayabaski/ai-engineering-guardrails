@@ -218,6 +218,7 @@ class ReviewHarnessTest {
         .singleElement()
         .asString()
         .contains("written by test-reviewer");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", impostor), true).passed()).isFalse();
   }
 
   @Test
