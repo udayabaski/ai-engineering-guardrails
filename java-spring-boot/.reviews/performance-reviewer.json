@@ -1,0 +1,40 @@
+{
+  "reviewer" : "performance-reviewer",
+  "status" : "completed",
+  "summary" : "Reviewed the whole of origin/main...HEAD (00e5d71), focusing on what round 7 changed: OrderCacheEvictions sweep/afterSweep, KafkaRetryConfig errorHandler/counted/backOffFor, and the lock_timeout handling in OrderService.lockKey. I followed the related call paths: PaymentService.record -> evictAfterCommit, CacheErrorPolicy, IdempotencyKeyRepository, V3, application.properties. The summary's claims check out against the code. sweepOnce drops every expired key first, then evicts until the first failure. afterSweep keeps sweepScheduled set and reschedules directly after a failure; after a clean pass it clears the flag and sweeps again if keys are pending. sweep() falls back to MAX_BACK_OFF in finally. The long Kafka back-off is limited to the four resource-unavailable exception types. counted() increments exactly one counter, keyed by the published flag, and lets a failed publish propagate. The named tests exist. Performance properties: the eviction thread is single and dedicated. During an outage there is one Redis probe per back-off interval (at most 30 s). The pending map is bounded (10k) and TTL-pruned. Kafka sleeps are capped at 30 s per interval with Hikari connection-timeout 5 s, so the consumer polls well within max.poll.interval.ms. Metric tags (topic, reason, operation) are low-cardinality. Remaining items are LOW hypotheses. The earlier MEDIUM on connection-pool saturation by same-key bursts is still a follow-up to measure under load, as already recorded.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
+    "line" : 95,
+    "category" : "UNBOUNDED_COLLECTION",
+    "description" : "markPending checks the size and then puts, without making the two one step. With the map at MAX_PENDING - 1, N payment listener/after-commit threads can each pass the size check before any of them puts, so the map can briefly exceed MAX_PENDING by up to the number of concurrent callers. The overshoot is bounded by caller concurrency (listener concurrency is 1 today, plus HTTP-free paths), so memory stays effectively bounded. The 'at most 10 000' guarantee and the dropped{reason=full} count are approximate rather than exact.",
+    "recommendation" : "Accept as a soft bound and document it, or reserve a slot with an AtomicInteger counter (incrementAndGet / decrement on remove) when a strict cap is needed.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "PERF-001",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderService.java",
+    "line" : 116,
+    "category" : "BOXING_IN_SORT",
+    "description" : "place() orders item indices for stock locking with IntStream.range(...).boxed().sorted(Comparator.comparing(i -> items.get(i).sku())), which allocates an Integer per item and a comparator lambda per order. Item count is capped by request validation and each reserve() is a database round trip, so this is a hypothesis with negligible expected impact. Level 2 (JMH) would close it: compare allocation per operation (gc.alloc.rate.norm) of the boxed sort against a primitive or List-of-items sort at the maximum item count.",
+    "recommendation" : "No change needed unless a JMH allocation benchmark shows it matters. If changed, sort a copy of the items by SKU and look up prices by SKU, keeping the request order for the lines.",
+    "verification" : {
+      "type" : "benchmark",
+      "status" : "not-applicable"
+    }
+  } ],
+  "unverified_areas" : [ "Test runs: the author reports ./mvnw -B clean verify (88 tests) and the seeded-defect harness (20/20) passing. I did not run or observe them.", "Whether keysArrivingDuringAnOutageDoNotCauseExtraProbes can detect a regression. The author states its race window is too small to fail reliably.", "No load test or profile exists for connection-pool saturation by same-key bursts. The key waits up to 2 s holding a pooled connection, and the product-row lock wait is unbounded after lock_timeout is restored. This is tracked as a measure-before-changing follow-up (level 4: p99 latency and Hikari pending threads with 10 pool connections under concurrent same-key and same-SKU requests).", "Recovery-time throughput of OrderCacheEvictions draining up to 10 000 keys serially (one Redis round trip each) is not measured. Level 3/4: drain duration and eviction-thread CPU after a simulated outage.", "Kafka consumer behaviour under a sustained database outage (5-minute back-off per record holding the partition, max.poll.interval.ms interaction) was reasoned from configuration and Spring Kafka semantics, not observed in an integration run.", "Spring Kafka DefaultErrorHandler internals (when the back-off function is evaluated, sleep vs pause) were not checked against the exact library version in use." ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "00e5d71d6391bc7b680cc00631f8ed330c1381b2",
+    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
+    "diff_fingerprint" : "sha256:430b6cb8cc7e431bc63bce06453c36241d5445007a803148b4ba9c52f49199ba",
+    "recorded_at" : "2026-11-30T21:14:08.767148Z"
+  }
+}

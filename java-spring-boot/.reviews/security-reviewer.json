@@ -1,0 +1,27 @@
+{
+  "reviewer" : "security-reviewer",
+  "status" : "completed",
+  "summary" : "I reviewed the whole diff origin/main...HEAD (head 00e5d71) for security, with a closer look at what changed in round 7 (KafkaRetryConfig, OrderCacheEvictions, tests, README). I found nothing at MEDIUM or above. Idempotency replay is scoped to the customer: the lookup is by (tenantId, customerId, key) and the order found is checked again with findByIdAndTenantId and the customer id, so another customer gets a not-found, never someone else's order. V3 backfills customer_id from the order it points to; this is safe because order_id is NOT NULL and has a foreign key to orders (V1). The new SQL is parameterized: the advisory lock uses :lock and set_config uses :timeout. Both are native queries with bind parameters, so no string concatenation reaches SQL. Cache keys include the tenant, and authorization still runs after the cache read. Eviction and cache-error logs carry counts and the cache name, not keys or order data. The Redis serializer is JSON bound to one type (OrderView), so there is no native deserialization. KafkaRetryConfig only changes retry classification. No dependency, security-configuration, actuator or endpoint-authorization changes. Negative tests exist: anotherCustomersKeyIsANewOrderNotAReplay, theSameKeyInAnotherTenantIsANewOrder, aReplayNeverReturnsAnotherCustomersOrder, aCustomerCannotReadOrCancelAnotherCustomersOrder, staffOfAnotherTenantCannotSeeTheOrder, endpointsRequireTheRightRole and aTokenWithoutTenantIsRejected. The round-7 test methods the summary names are present in KafkaRetryConfigTest, OrderCacheEvictionsTest and OrderApiTest. Three LOW items from the summary are already tracked as follow-ups, so I did not report them again: the ambiguous advisory-lock key string (a collision only serializes two requests and does not change which data is read), the replay 404 detail that includes the order id, and DLT payload exposure.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/IdempotencyKeyInUseException.java",
+    "line" : 11,
+    "category" : "REFLECTED_INPUT_IN_ERROR",
+    "description" : "The new 409 key-in-use problem detail puts the raw Idempotency-Key header (caller-controlled, up to 100 characters, any characters) into the response detail. IdempotencyConflictException (422) already did this before this PR. The response is application/problem+json and only goes back to the caller who sent the value, so I see no credible exploit. It would only matter if a downstream log pipeline or HTML error page rendered the detail without escaping.",
+    "recommendation" : "Optionally leave the key out of the problem detail. The client already knows which key it sent.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  } ],
+  "unverified_areas" : [ "I did not observe any test or build run. The author's reports are unverified: ./mvnw -B clean verify (88 tests), the seeded-defect harness with --check --write (20/20), and each new test failing once its fix is removed.", "I did not run the CodeQL, FindSecBugs, Gitleaks or Trivy results for this head.", "How the review gate (ReviewGate) is wired into CI and how the review-escalation-approved label behaves on GitHub: I checked the code only.", "Whether Kafka producers to payments.events are authenticated and trusted. PaymentService trusts the tenantId and orderId in the message, which predates this PR.", "Whether the V3 backfill and constraint swap are safe on production data volumes, and the stop-before-V3 deploy procedure (a maintainer decision, not enforced technically).", "Redis and Kafka transport security and ACLs, which depend on the deployment." ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "00e5d71d6391bc7b680cc00631f8ed330c1381b2",
+    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
+    "diff_fingerprint" : "sha256:430b6cb8cc7e431bc63bce06453c36241d5445007a803148b4ba9c52f49199ba",
+    "recorded_at" : "2026-11-30T21:14:09.428609Z"
+  }
+}
