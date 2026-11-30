@@ -187,6 +187,38 @@ class OrderApiTest extends IntegrationTest {
     assertThat(available(tenant, "A")).isEqualTo(5);
   }
 
+  /**
+   * Guards the key-wait bound: it applies to the wait for the key only. Once a request has its key,
+   * it waits for stock as long as it takes, so a stock row held longer than the 2 s key bound does
+   * not fail the order.
+   */
+  @Test
+  void theKeyWaitBoundDoesNotLimitTheWaitForStock() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 5);
+    MockHttpServletResponse response;
+    try (var pool = Executors.newSingleThreadExecutor();
+        Connection holder =
+            DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+      holder.setAutoCommit(false);
+      try (PreparedStatement select =
+          holder.prepareStatement("select id from products where tenant_id = ? for update")) {
+        select.setString(1, tenant);
+        select.executeQuery().close();
+      }
+      Future<MockHttpServletResponse> request =
+          pool.submit(() ->
+              place(customer(tenant, "alice"), "k1", items("A", 1)).andReturn().getResponse());
+      awaitRequestsWaitingOnTheProductLock(1);
+      Thread.sleep(Duration.ofSeconds(3)); // longer than the 2 s key bound
+      holder.commit();
+      response = request.get(10, TimeUnit.SECONDS);
+    }
+    assertThat(response.getStatus()).isEqualTo(201);
+    assertThat(available(tenant, "A")).isEqualTo(4);
+  }
+
   /** Two requests from alice with key k1 for {@code quantity} of {@code sku}, made to overlap. */
   private List<MockHttpServletResponse> sameKeyRace(String tenant, String sku, int quantity)
       throws Exception {

@@ -32,6 +32,7 @@ class OrderCacheEvictionsTest {
   static final class FlakyCache extends ConcurrentMapCache {
     volatile boolean down;
     volatile Duration hang = Duration.ZERO;
+    volatile boolean errorOnce;
     final AtomicInteger attempts = new AtomicInteger();
     final Set<Object> evicted = ConcurrentHashMap.newKeySet();
 
@@ -42,6 +43,10 @@ class OrderCacheEvictionsTest {
     @Override
     public void evict(Object key) {
       attempts.incrementAndGet();
+      if (errorOnce) {
+        errorOnce = false;
+        throw new AssertionError("an unexpected error, not a RuntimeException");
+      }
       if (!hang.isZero()) {
         try {
           Thread.sleep(hang);
@@ -144,6 +149,46 @@ class OrderCacheEvictionsTest {
     clock.now = clock.now.plus(OrderCacheEvictions.TTL).plusSeconds(1);
     await().atMost(Duration.ofSeconds(5)).until(() -> evictions.pending() == 0);
     assertThat(count(OrderCacheEvictions.DROPPED, "reason", "expired")).isEqualTo(1);
+  }
+
+  @Test
+  void anUnexpectedErrorDoesNotStopEvictions() {
+    cache.errorOnce = true;
+    evictions.evictAfterCommit("t", UUID.randomUUID());
+    await().atMost(Duration.ofSeconds(5)).until(() -> cache.attempts.get() >= 1);
+
+    UUID later = UUID.randomUUID();
+    evictions.evictAfterCommit("t", later);
+    await().atMost(Duration.ofSeconds(60)).until(() -> evictions.pending() == 0);
+    assertThat(cache.evicted).contains("t:" + later);
+  }
+
+  @Test
+  void keysArrivingDuringAnOutageDoNotCauseExtraProbes() throws InterruptedException {
+    cache.down = true;
+    evictions.evictAfterCommit("t", UUID.randomUUID());
+    await().atMost(Duration.ofSeconds(5)).until(() -> cache.attempts.get() >= 1);
+    long until = System.nanoTime() + Duration.ofMillis(600).toNanos();
+    while (System.nanoTime() < until) { // inside the first back-off interval (1 s)
+      evictions.evictAfterCommit("t", UUID.randomUUID());
+      Thread.sleep(Duration.ofMillis(5));
+    }
+    assertThat(cache.attempts.get()).isEqualTo(1);
+  }
+
+  @Test
+  void everyExpiredKeyIsDroppedEvenWhileRedisIsDown() {
+    cache.down = true;
+    for (int i = 0; i < 20; i++) {
+      evictions.evictAfterCommit("t", UUID.randomUUID());
+    }
+    await().atMost(Duration.ofSeconds(5)).until(() -> cache.attempts.get() >= 1);
+    clock.now = clock.now.plus(OrderCacheEvictions.TTL).plusSeconds(1);
+    UUID live = UUID.randomUUID();
+    evictions.evictAfterCommit("t", live); // still needed: not expired
+
+    await().atMost(Duration.ofSeconds(10)).until(() -> evictions.pending() == 1);
+    assertThat(count(OrderCacheEvictions.DROPPED, "reason", "expired")).isEqualTo(20);
   }
 
   @Test

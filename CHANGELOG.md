@@ -37,8 +37,9 @@ the project has no tagged release yet.
   `orders.cache.evictions.dropped`). Payments keep being recorded at full speed during an outage,
   and nothing shares the outbox scheduler.
 - Order service: a payment message that can never succeed (unreadable JSON, a missing field) goes
-  to `payments.events.DLT` at once; an unavailable database is retried with back-off for up to five
-  minutes; anything else gets a few quick retries, then the DLT. Dead-lettering is counted after
+  to `payments.events.DLT` at once; an unreachable database (no connection, or a connection lost in
+  a failover) is retried with back-off for up to five minutes, while a conflict such as a deadlock
+  gets the quick retries; anything else gets a few quick retries, then the DLT. Dead-lettering is counted after
   the publish succeeds (`orders.messages.dead.lettered`; failures in
   `orders.messages.dead.letter.failures`). Replaying is safe: the consumer is idempotent by message
   id.

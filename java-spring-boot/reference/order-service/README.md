@@ -18,7 +18,7 @@ cd java-spring-boot/reference/order-service
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| `POST` | `/orders` | customer | Requires an `Idempotency-Key` header (per customer). Reserves stock for every item or none. A repeat with the same key and body replays the order (201), also while the first request is still running (it waits for it); a different body is 422. 409 is out of stock (`type` `urn:orders:problem:out-of-stock`, final), or, should a key conflict still reach the database, `urn:orders:problem:idempotency-key-in-use` with `Retry-After: 1` (retry to replay) |
+| `POST` | `/orders` | customer | Requires an `Idempotency-Key` header (per customer). Reserves stock for every item or none. A repeat with the same key and body replays the order (201), also while the first request is still running (it waits for it, up to 2 s); a different body is 422. 409 is out of stock (`type` `urn:orders:problem:out-of-stock`, final), or `urn:orders:problem:idempotency-key-in-use` with `Retry-After: 1` when a request with the same key is still running after 2 s (retry to replay) |
 | `GET` | `/orders/{id}` | owner, or staff of the tenant | Another customer's or tenant's order is a 404, so ids do not leak |
 | `GET` | `/orders?page=&size=` | customer (own orders), staff (tenant) | The server caps `size` at `orders.max-page-size` |
 | `POST` | `/orders/{id}/cancel` | owner or staff | Releases stock; the cache is evicted after commit, before the response. If Redis is down the cancel is committed but the request fails (5xx); retrying is safe and evicts again |
@@ -29,11 +29,22 @@ Authentication is a JWT (resource server): `sub` is the user, the `tenant` claim
 `roles` claim `CUSTOMER` or `STAFF`. `src/main/resources/dev-jwt-public.pem` is a development key
 only; production sets `JWT_PUBLIC_KEY_LOCATION`.
 
-**Dead-lettered payments.** A payment message that fails after a few quick retries, or can never
-succeed, goes to `payments.events.DLT` and increments `orders.messages.dead.lettered{topic}`: alert
-on it. Once the cause is fixed, republish the messages to `payments.events`; the consumer ignores a
+**Dead-lettered payments.** A payment message that can never succeed goes to `payments.events.DLT`
+at once; one that fails for another reason gets a few quick retries first. While the database is
+unreachable (no connection, or a connection lost in a failover), a message is retried with back-off
+for up to five minutes, holding up its partition, before it is dead-lettered. Each dead letter
+increments `orders.messages.dead.lettered{topic}`: alert on it. Once the cause is fixed, republish the messages to `payments.events`; the consumer ignores a
 message id it has already recorded. Give the DLT the same ACLs as `payments.events` and a retention
 long enough to act on.
+
+**Alerts for degraded operation.**
+
+| Metric | Means | Alert when |
+|---|---|---|
+| `orders.messages.dead.letter.failures{topic}` | A dead letter could not be published; the record is retried and holds up its partition | above 0 |
+| `orders.cache.evictions.dropped{reason}` | A paid order may be served stale from the cache until its entry expires (at most 10 minutes) | rising |
+| `orders.cache.evictions.pending` | Evictions waiting for Redis | growing for several minutes |
+| `orders.cache.eviction.failures`, `orders.cache.errors{operation}` | Redis unavailable; reads fall back to the database | rising |
 
 **Deploying migration V3** (idempotency keys per customer): stop every instance of the previous
 version first. The previous version replays keys across customers, so it must not run against the

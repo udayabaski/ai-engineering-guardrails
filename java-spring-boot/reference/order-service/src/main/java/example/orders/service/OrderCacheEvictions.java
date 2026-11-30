@@ -16,6 +16,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -112,17 +113,30 @@ public class OrderCacheEvictions implements DisposableBean {
   }
 
   /**
-   * Runs on the executor thread. The sweep stays "scheduled" while it runs, so keys added meanwhile
-   * do not start another sweep: one decision at the end, either the next back-off probe or, after a
-   * clean pass, an immediate sweep for any keys added during it.
+   * Runs on the executor thread. The sweep stays "scheduled" from the moment it is requested until
+   * it has decided what comes next, so keys added meanwhile never start another sweep: after a
+   * failure the next probe waits for the back-off; after a clean pass, keys added during it are
+   * swept at once. Whatever happens, even an unexpected error, a next sweep is decided in {@code
+   * finally}, so evictions cannot stop for good.
    */
   private void sweep() {
+    @Nullable Duration retryIn = MAX_BACK_OFF; // if the pass ends unexpectedly
+    try {
+      retryIn = sweepOnce();
+    } finally {
+      afterSweep(retryIn);
+    }
+  }
+
+  /** One pass: drops expired keys, then evicts until the first failure. The back-off, or null. */
+  private @Nullable Duration sweepOnce() {
+    Instant now = clock.instant();
     for (Map.Entry<String, Instant> entry : List.copyOf(pending.entrySet())) {
-      if (entry.getValue().isBefore(clock.instant())) {
-        pending.remove(entry.getKey(), entry.getValue());
+      if (entry.getValue().isBefore(now) && pending.remove(entry.getKey(), entry.getValue())) {
         drop("expired");
-        continue;
       }
+    }
+    for (Map.Entry<String, Instant> entry : List.copyOf(pending.entrySet())) {
       try {
         target().evict(entry.getKey());
         pending.remove(entry.getKey(), entry.getValue());
@@ -134,15 +148,26 @@ public class OrderCacheEvictions implements DisposableBean {
             .addKeyValue("retryIn", retryIn)
             .setCause(e)
             .log("Cache eviction failed; retrying the pending evictions later");
-        sweepScheduled.set(false);
-        requestSweep(retryIn);
-        return;
+        return retryIn;
       }
     }
     backOff.set(Duration.ZERO);
+    return null;
+  }
+
+  private void afterSweep(@Nullable Duration retryIn) {
+    if (retryIn != null) {
+      // Still "scheduled": a key added now waits for this probe instead of forcing an early one.
+      try {
+        executor.schedule(this::sweep, retryIn.toMillis(), TimeUnit.MILLISECONDS);
+      } catch (RejectedExecutionException e) {
+        sweepScheduled.set(false);
+      }
+      return;
+    }
     sweepScheduled.set(false);
     if (!pending.isEmpty()) {
-      requestSweep(Duration.ZERO); // keys added during this sweep
+      requestSweep(Duration.ZERO); // keys added during this pass
     }
   }
 

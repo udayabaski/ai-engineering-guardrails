@@ -176,6 +176,7 @@
           "InventoryImportTest.importsAndRestocks",
           "InventoryImportTest.negativeOrIncompleteLinesAreRejected",
           "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
+          "OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock",
           "OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
           "OrderApiTest.unknownProductIsRejected",
           "OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",

@@ -15,6 +15,7 @@
     "repo-tests:InventoryImportTest.importsAndRestocks",
     "repo-tests:InventoryImportTest.negativeOrIncompleteLinesAreRejected",
     "repo-tests:OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
+    "repo-tests:OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock",
     "repo-tests:OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
     "repo-tests:OrderApiTest.unknownProductIsRejected",
     "repo-tests:OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",
