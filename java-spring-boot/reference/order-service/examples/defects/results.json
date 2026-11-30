@@ -177,6 +177,7 @@
           "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
           "OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
           "OrderApiTest.unknownProductIsRejected",
+          "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
           "OrderCacheTest.retryingACancelClearsAStaleEntry",
           "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",
           "OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly",
@@ -294,6 +295,7 @@
           "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
           "OrderApiTest.responsesDoNotExposeInternalFields",
           "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",
+          "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
           "OrderCacheTest.retryingACancelClearsAStaleEntry",
           "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
         ],

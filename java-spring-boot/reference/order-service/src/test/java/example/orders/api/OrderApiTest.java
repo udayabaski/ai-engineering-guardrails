@@ -9,12 +9,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import example.orders.IntegrationTest;
+import example.orders.persistence.IdempotencyKeyEntity;
+import example.orders.persistence.IdempotencyKeyRepository;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -30,6 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** The orders API, end to end, against real PostgreSQL, Redis and Kafka. */
 class OrderApiTest extends IntegrationTest {
   @Autowired PostgreSQLContainer postgres;
+  @Autowired IdempotencyKeyRepository idempotencyKeys;
 
   private ResultActions place(RequestPostProcessor who, String key, String body) throws Exception {
     return mvc.perform(
@@ -190,6 +197,69 @@ class OrderApiTest extends IntegrationTest {
       }
     }
     throw new AssertionError(sessions + " requests never reached the product row lock");
+  }
+
+  /**
+   * Guards the ownership check on replay, independently of the key lookup: a key row that points at
+   * another customer's order (inconsistent data, or a future lookup that is no longer scoped by
+   * customer) replays as not found, never as that customer's order.
+   */
+  @Test
+  void aReplayNeverReturnsAnotherCustomersOrder() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 5);
+    UUID alices = placeOrder(tenant, "alice", "A", 1);
+    String hash =
+        HexFormat.of()
+            .formatHex(
+                MessageDigest.getInstance("SHA-256")
+                    .digest("Ax1".getBytes(StandardCharsets.UTF_8)));
+    idempotencyKeys.save(
+        new IdempotencyKeyEntity(
+            UUID.randomUUID(), tenant, "bob", "k-bob", hash, alices, Instant.now()));
+
+    place(customer(tenant, "bob"), "k-bob", items("A", 1)).andExpect(status().isNotFound());
+  }
+
+  /**
+   * Guards lock ordering: two orders for the same products listed in opposite order must not
+   * deadlock. The test holds product A's row lock, so the first request waits for A while the
+   * second, if it locked B first, would hold B and wait for A; releasing A would then deadlock.
+   */
+  @Test
+  void ordersForTheSameProductsInOppositeOrderDoNotDeadlock() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 10);
+    product(tenant, "B", "1.00", 10);
+    String ab = "{\"items\":[{\"sku\":\"A\",\"quantity\":1},{\"sku\":\"B\",\"quantity\":1}]}";
+    String ba = "{\"items\":[{\"sku\":\"B\",\"quantity\":1},{\"sku\":\"A\",\"quantity\":1}]}";
+    List<Integer> statuses = new ArrayList<>();
+    try (var pool = Executors.newFixedThreadPool(2);
+        Connection lock =
+            DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+      lock.setAutoCommit(false);
+      try (PreparedStatement select =
+          lock.prepareStatement(
+              "select id from products where tenant_id = ? and sku = 'A' for update")) {
+        select.setString(1, tenant);
+        select.executeQuery().close();
+      }
+      Future<Integer> first =
+          pool.submit(() ->
+              place(customer(tenant, "alice"), "k-ab", ab).andReturn().getResponse().getStatus());
+      awaitRequestsWaitingOnTheProductLock(1);
+      Future<Integer> second =
+          pool.submit(() ->
+              place(customer(tenant, "bob"), "k-ba", ba).andReturn().getResponse().getStatus());
+      awaitRequestsWaitingOnTheProductLock(2);
+      lock.commit();
+      statuses.add(first.get(30, TimeUnit.SECONDS));
+      statuses.add(second.get(30, TimeUnit.SECONDS));
+    }
+    assertThat(statuses).containsExactly(201, 201);
+    assertThat(available(tenant, "A")).isEqualTo(8);
+    assertThat(available(tenant, "B")).isEqualTo(8);
   }
 
   private static String orderId(ResultActions placed) throws Exception {

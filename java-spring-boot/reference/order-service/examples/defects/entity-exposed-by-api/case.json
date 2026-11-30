@@ -19,6 +19,7 @@
     "repo-tests:OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
     "repo-tests:OrderApiTest.responsesDoNotExposeInternalFields",
     "repo-tests:OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",
+    "repo-tests:OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
     "repo-tests:OrderCacheTest.retryingACancelClearsAStaleEntry",
     "repo-tests:OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",
     "spotbugs:ENTITY_LEAK"

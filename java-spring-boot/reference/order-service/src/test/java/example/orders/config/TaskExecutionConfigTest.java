@@ -56,13 +56,14 @@ class TaskExecutionConfigTest {
     withProductionTaskProperties()
         .run(context -> {
           ThreadPoolTaskExecutor executor = context.getBean(ThreadPoolTaskExecutor.class);
+          // Tasks finish only once shutdown has begun, so the result never depends on timing:
+          // a graceful shutdown still runs the queued tasks; shutdownNow drops them first.
+          CountDownLatch release = new CountDownLatch(1);
           for (int i = 0; i < tasks; i++) {
             executor.execute(() -> {
               started.countDown();
               try {
-                // Long enough that queued work is still waiting when shutdown starts, even on a
-                // slow CI runner (at 100 ms the queue drained before the context finished closing).
-                Thread.sleep(Duration.ofMillis(400));
+                release.await();
                 finished.incrementAndGet();
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -70,7 +71,17 @@ class TaskExecutionConfigTest {
             });
           }
           assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+          Thread releaser =
+              Thread.ofPlatform()
+                  .daemon()
+                  .start(() -> {
+                    while (!executor.getThreadPoolExecutor().isShutdown()) {
+                      Thread.onSpinWait();
+                    }
+                    release.countDown();
+                  });
           context.close();
+          releaser.join(Duration.ofSeconds(5));
         });
     assertThat(finished.get()).as("tasks completed before shutdown finished").isEqualTo(tasks);
   }

@@ -10,11 +10,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.redis.testcontainers.RedisContainer;
 import example.orders.IntegrationTest;
+import example.orders.persistence.OrderStatus;
 import example.orders.service.OrderReader;
 import example.orders.service.OrderView;
+import io.lettuce.core.RedisCommandTimeoutException;
 import jakarta.servlet.ServletException;
 import java.util.Objects;
 import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -35,28 +38,51 @@ class OrderCacheTest extends IntegrationTest {
    * the stale entry is still cached, and the caller's next read could return PLACED.
    */
   @Test
-  void theEvictionIsDoneBeforeTheCancelReturns() throws Exception {
+  void theEvictionIsDoneBeforeTheCancelReturns() throws Throwable {
     String tenant = newTenant();
     product(tenant, "A", "1.00", 5);
     UUID id = placeOrder(tenant, "alice", "A", 1);
     mvc.perform(get("/orders/{id}", id).with(customer(tenant, "alice")))
         .andExpect(jsonPath("$.status").value("PLACED"));
 
-    var docker = redis.getDockerClient();
-    docker.pauseContainerCmd(redis.getContainerId()).exec();
-    try {
-      assertThatThrownBy(() ->
-              mvc.perform(
-                  post("/orders/{id}/cancel", id).with(customer(tenant, "alice")).with(csrf())))
-          .isInstanceOf(ServletException.class);
-    } finally {
-      docker.unpauseContainerCmd(redis.getContainerId()).exec();
-    }
+    whileRedisIsPaused(() ->
+        assertThatThrownBy(() ->
+                mvc.perform(
+                    post("/orders/{id}/cancel", id).with(customer(tenant, "alice")).with(csrf())))
+            .isInstanceOf(ServletException.class)
+            .hasRootCauseInstanceOf(RedisCommandTimeoutException.class));
+    // The cancel committed before the eviction failed: the request failed, the change did not.
+    assertThat(orders.findById(id).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    assertThat(available(tenant, "A")).isEqualTo(5);
 
     mvc.perform(post("/orders/{id}/cancel", id).with(customer(tenant, "alice")).with(csrf()))
         .andExpect(status().isOk());
     mvc.perform(get("/orders/{id}", id).with(customer(tenant, "alice")))
         .andExpect(jsonPath("$.status").value("CANCELLED"));
+    assertThat(available(tenant, "A")).isEqualTo(5);
+  }
+
+  /** Guards degraded reads: with Redis down, an order is still read, from the database. */
+  @Test
+  void readsFallBackToTheDatabaseWhileRedisIsDown() throws Throwable {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 5);
+    UUID id = placeOrder(tenant, "alice", "A", 1);
+
+    whileRedisIsPaused(() ->
+        mvc.perform(get("/orders/{id}", id).with(customer(tenant, "alice")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("PLACED")));
+  }
+
+  private void whileRedisIsPaused(ThrowingCallable action) throws Throwable {
+    var docker = redis.getDockerClient();
+    docker.pauseContainerCmd(redis.getContainerId()).exec();
+    try {
+      action.call();
+    } finally {
+      docker.unpauseContainerCmd(redis.getContainerId()).exec();
+    }
   }
 
   /**

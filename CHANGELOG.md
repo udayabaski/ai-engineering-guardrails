@@ -9,10 +9,11 @@ the project has no tagged release yet.
 - Order service: an idempotency key belongs to one customer. Another customer of the same tenant
   who sent the same key and body used to receive the first customer's order; now it is a new
   order (`V3` migration: key unique per tenant, customer and key; existing keys take their order's
-  customer). Replay also checks ownership. V3 is the expand step of an expand/contract change:
-  `customer_id` stays nullable so the previous version keeps working during a rolling deploy; a
-  later release sets it `NOT NULL`. Tests: another customer's key, another tenant's key, the
-  migration on a populated database, and an insert by the previous version after V3.
+  customer). Replay also checks ownership. **Deploy:** stop every instance of the previous version
+  before V3 runs (no rolling deploy, no application-only rollback after V3; fix forward). The
+  previous version replays keys across customers, so it must not run against the new schema.
+  Tests: another customer's key, another tenant's key, a key row pointing at another customer's
+  order, and the migration on a populated database.
 - Order service: of two simultaneous requests with the same key, the one that loses gets 409 (retry
   to replay the order) instead of 500. The key is inserted before commit, so the conflict is seen
   inside the request. The test holds the product row lock so both requests always overlap.
@@ -21,9 +22,16 @@ the project has no tagged release yet.
   the next read; the cache writer now writes immediately. This made
   `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately` fail intermittently under load.
   `OrderCacheTest` pauses Redis during a cancel to prove the eviction is synchronous, every run.
-  Cancel now evicts even an already-cancelled order, so retrying after a failed eviction clears the
-  stale entry, and Redis calls time out after 2 s.
+  Cancel, and a redelivered payment message, now evict even when nothing changed, so a retry after
+  a failed eviction clears the stale entry. Redis calls time out (2 s, connect 1 s). While Redis is
+  down, reads and cache puts fall back to the database (counted in `orders.cache.errors`); a failed
+  eviction still fails the request, after the change committed, and the retry is safe.
+- Order service: stock rows are locked in SKU order when placing and cancelling, so two orders
+  listing the same products in opposite order no longer deadlock (a 500).
   `OutboxPublisherTest` no longer assumes fewer than 100 pending events.
+- `TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork` no longer depends on timing: its
+  tasks finish only once shutdown has begun, so a graceful shutdown completes them and `shutdownNow`
+  drops them, on any machine. It sometimes missed the `shutdown-drops-async-work` defect.
 - Review gate: a `CHANGES_REQUIRED` decision blocks, even with no findings; a review whose
   `reviewer` is not the reviewer it is filed under blocks; a HIGH or CRITICAL finding marked
   `not-applicable` blocks until a maintainer accepts the risk (`review-escalation-approved`).

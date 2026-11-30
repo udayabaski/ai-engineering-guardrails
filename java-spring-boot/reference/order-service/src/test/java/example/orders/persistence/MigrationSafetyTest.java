@@ -63,13 +63,6 @@ class MigrationSafetyTest extends IntegrationTest {
         assertThat(rows.next()).isTrue();
         assertThat(rows.getString(1)).isEqualTo("c");
       }
-      // Expand step: the previous version, which does not set customer_id, can still insert keys.
-      statement.execute(
-          "insert into "
-              + SCHEMA
-              + ".idempotency_keys (id, tenant_id, idem_key, request_hash, order_id, created_at)"
-              + " values (gen_random_uuid(), 't', 'k2', 'h', '00000000-0000-0000-0000-000000000001',"
-              + " now())");
     }
   }
 }

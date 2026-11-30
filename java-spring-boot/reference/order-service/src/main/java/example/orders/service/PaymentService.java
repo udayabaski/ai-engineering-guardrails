@@ -39,6 +39,8 @@ public class PaymentService {
   @Transactional
   public boolean record(PaymentMessage message) {
     if (processed.existsById(message.messageId())) {
+      // A redelivery after a failed eviction must still clear the stale cached order.
+      reader.evict(message.tenantId(), message.orderId());
       return false;
     }
     processed.save(new ProcessedMessageEntity(message.messageId(), clock.instant()));

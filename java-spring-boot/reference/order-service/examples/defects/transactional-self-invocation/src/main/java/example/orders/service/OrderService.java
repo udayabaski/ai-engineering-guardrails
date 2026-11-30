@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -22,8 +23,9 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -103,9 +105,17 @@ public class OrderService {
             user.userId(),
             properties.currency(),
             clock.instant());
-    command
-        .items()
-        .forEach(item -> order.addLine(item.sku(), item.quantity(), reserve(user, item)));
+    // Stock rows are locked in one order (by SKU), whatever the order of the request, so two orders
+    // for the same products cannot deadlock. The lines keep the order of the request.
+    List<PlaceOrderCommand.Item> items = command.items();
+    BigDecimal[] prices = new BigDecimal[items.size()];
+    IntStream.range(0, items.size())
+        .boxed()
+        .sorted(Comparator.comparing(i -> items.get(i).sku()))
+        .forEach(i -> prices[i] = reserve(user, items.get(i)));
+    for (int i = 0; i < items.size(); i++) {
+      order.addLine(items.get(i).sku(), items.get(i).quantity(), prices[i]);
+    }
     orders.save(order);
     claimKey(
         new IdempotencyKeyEntity(
@@ -166,7 +176,11 @@ public class OrderService {
             .filter(o -> user.canSee(o.getCustomerId()))
             .orElseThrow(() -> new OrderNotFoundException(id));
     if (order.cancel()) {
-      for (OrderLineEntity line : order.getLines()) {
+      // Released in SKU order, the order place() locks them in, so they cannot deadlock.
+      for (OrderLineEntity line :
+          order.getLines().stream()
+              .sorted(Comparator.comparing(OrderLineEntity::getSku))
+              .toList()) {
         products.release(user.tenantId(), line.getSku(), line.getQuantity());
       }
       OrderView view = OrderView.from(order);
@@ -191,9 +205,11 @@ public class OrderService {
     try {
       idempotencyKeys.saveAndFlush(key);
     } catch (DataIntegrityViolationException e) {
-      String detail = String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage());
-      if (detail.contains(IdempotencyKeyEntity.UNIQUE_KEY)) {
-        throw new IdempotencyKeyInUseException(key.getKey(), e);
+      for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+        if (cause instanceof ConstraintViolationException violation
+            && IdempotencyKeyEntity.UNIQUE_KEY.equals(violation.getConstraintName())) {
+          throw new IdempotencyKeyInUseException(key.getKey(), e);
+        }
       }
       throw e;
     }

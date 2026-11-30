@@ -18,16 +18,20 @@ cd java-spring-boot/reference/order-service
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| `POST` | `/orders` | customer | Requires an `Idempotency-Key` header. Reserves stock for every item or none |
+| `POST` | `/orders` | customer | Requires an `Idempotency-Key` header (per customer). Reserves stock for every item or none. A repeat with the same key and body replays the order (201); a different body is 422; 409 is either out of stock, or the same key still in progress (retry to replay) |
 | `GET` | `/orders/{id}` | owner, or staff of the tenant | Another customer's or tenant's order is a 404, so ids do not leak |
 | `GET` | `/orders?page=&size=` | customer (own orders), staff (tenant) | The server caps `size` at `orders.max-page-size` |
-| `POST` | `/orders/{id}/cancel` | owner or staff | Releases stock; the cache is evicted after commit |
+| `POST` | `/orders/{id}/cancel` | owner or staff | Releases stock; the cache is evicted after commit, before the response. If Redis is down the cancel is committed but the request fails (5xx); retrying is safe and evicts again |
 | `GET` | `/orders/stats` | staff | Counts per status |
 | `POST` | `/admin/inventory` | staff | `text/csv` lines `sku,price,available`; all or nothing |
 
 Authentication is a JWT (resource server): `sub` is the user, the `tenant` claim the tenant, the
 `roles` claim `CUSTOMER` or `STAFF`. `src/main/resources/dev-jwt-public.pem` is a development key
 only; production sets `JWT_PUBLIC_KEY_LOCATION`.
+
+**Deploying migration V3** (idempotency keys per customer): stop every instance of the previous
+version first. The previous version replays keys across customers, so it must not run against the
+new schema: no rolling deploy and no application-only rollback after V3 (fix forward).
 
 ## Spring Boot rules and what enforces them
 
@@ -44,7 +48,7 @@ fix.
 | Migrations apply to a populated database | `MigrationSafetyTest` (Flyway, real PostgreSQL) | `unsafe-migration` |
 | Object-level authorization | `OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder` | `missing-ownership-check` |
 | Tenant isolation | `OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder` | `cross-tenant-read` |
-| An idempotency key belongs to one customer: replay never returns another customer's order | `OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay`, `theSameKeyInAnotherTenantIsANewOrder` | – |
+| An idempotency key belongs to one customer: replay never returns another customer's order | `OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay`, `theSameKeyInAnotherTenantIsANewOrder`, `aReplayNeverReturnsAnotherCustomersOrder` | – |
 | Simultaneous requests with one key place one order; the other gets 409, never 500 | `OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder` (holds the row lock so they always overlap) | `transactional-self-invocation` |
 | Entities never leave the service layer | ArchUnit `API_DOES_NOT_EXPOSE_ENTITIES`; FindSecBugs `ENTITY_LEAK`; serialization test | `entity-exposed-by-api` |
 | Configuration is validated at startup | `OrdersPropertiesTest` | `unvalidated-configuration` |
@@ -52,6 +56,8 @@ fix.
 | Shutdown finishes running and queued async work | `TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork` | `shutdown-drops-async-work` |
 | Outbound HTTP has connect and read timeouts | `NotificationClientTest.slowServiceTimesOutQuickly` | `missing-http-timeouts` |
 | Cache is invalidated on change, after commit, before the response | `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately`; `OrderCacheTest` (Redis paused during the cancel; a retried cancel clears a stale entry) | `cache-not-evicted` |
+| Reads survive a Redis outage (from the database) | `OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown` | – |
+| Stock rows are locked in one order: no deadlock between orders | `OrderApiTest.ordersForTheSameProductsInOppositeOrderDoNotDeadlock` (holds a row lock to force the interleaving) | – |
 | Consumers are idempotent | `PaymentEventsTest` (real Kafka, duplicate delivery) | `non-idempotent-consumer` |
 | Connections are always returned to the pool | `OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool`; SpotBugs `ODR_OPEN_DATABASE_RESOURCE` | `connection-leak` |
 | Metric tags have bounded values | `OrderMetricsTest` | `high-cardinality-metric` |
