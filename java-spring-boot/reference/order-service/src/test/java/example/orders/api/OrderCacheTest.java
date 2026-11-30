@@ -23,13 +23,19 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.ServletException;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 
 /**
@@ -43,6 +49,7 @@ class OrderCacheTest extends IntegrationTest {
   @Autowired PaymentService payments;
   @Autowired PaymentRepository paymentRows;
   @Autowired KafkaTemplate<String, String> kafka;
+  @Autowired ConsumerFactory<String, String> consumers;
 
   private Cache orderCache() {
     return Objects.requireNonNull(caches.getCache(OrderReader.CACHE));
@@ -130,49 +137,55 @@ class OrderCacheTest extends IntegrationTest {
         new PaymentMessage(UUID.randomUUID().toString(), tenant, id, new BigDecimal("1.00"));
     assertThat(payments.record(message)).isTrue();
 
+    await().atMost(Duration.ofSeconds(10)).until(() -> orderCache().get(key) == null);
+
     orderCache().put(key, placed); // what a failed eviction leaves behind
     assertThat(payments.record(message)).isFalse();
 
-    mvc.perform(get("/orders/{id}", id).with(customer(tenant, "alice")))
-        .andExpect(jsonPath("$.status").value("PAID"));
+    // Payments evict in the background: shortly after, not before record() returns.
+    await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(() ->
+            mvc.perform(get("/orders/{id}", id).with(customer(tenant, "alice")))
+                .andExpect(jsonPath("$.status").value("PAID")));
   }
 
   /**
-   * Guards payments during a Redis outage: they keep being recorded (a failed eviction does not
-   * fail or hold up the message), and once Redis is back the background retry clears the stale
-   * order. The second payment is behind the first on the same partition.
+   * Guards payments during a Redis outage: they keep being recorded at full speed (the consumer
+   * never waits for Redis, and no message fails), and once Redis is back the pending evictions are
+   * done. Ten payments, each of which would wait for a 500 ms eviction timeout if it were evicted
+   * on the consumer thread, are all recorded within 3 s.
    */
   @Test
   void paymentsKeepFlowingDuringARedisOutageAndTheCacheIsClearedAfterIt() throws Throwable {
     String tenant = newTenant();
-    product(tenant, "A", "1.00", 5);
-    UUID first = placeOrder(tenant, "alice", "A", 1);
-    UUID second = placeOrder(tenant, "alice", "A", 1);
-    readAsAlice(tenant, first);
-    String key = tenant + ":" + first;
-    OrderView placed = orderCache().get(key, OrderView.class);
-    assertThat(placed).isNotNull();
+    product(tenant, "A", "1.00", 20);
+    List<UUID> paid = new ArrayList<>();
+    for (int i = 0; i < 10; i++) {
+      paid.add(placeOrder(tenant, "alice", "A", 1));
+    }
+    readAsAlice(tenant, paid.getFirst()); // cached as PLACED
+    double deadLettered = counter("orders.messages.dead.lettered", "topic", "payments.events");
+    double failures = counter("orders.cache.eviction.failures");
 
     whileRedisIsPaused(() -> {
-      sendPayment(tenant, first);
-      sendPayment(tenant, second);
-      // Each payment waits for one eviction timeout (500 ms), not for retries of the message.
+      paid.forEach(id -> sendPayment(tenant, id));
       await()
-          .atMost(Duration.ofSeconds(10))
-          .until(() ->
-              paymentRows.countByOrderId(first) == 1 && paymentRows.countByOrderId(second) == 1);
+          .atMost(Duration.ofSeconds(3))
+          .until(() -> paid.stream().allMatch(id -> paymentRows.countByOrderId(id) == 1));
+      await()
+          .atMost(Duration.ofSeconds(5))
+          .until(() -> counter("orders.cache.eviction.failures") > failures);
     });
-    // Paused, Redis kept the evictions that timed out and runs them now. In a real outage they are
-    // lost, so the stale entry is put back once they are done (the get waits behind them): only
-    // the background retry can clear it.
-    orderCache().get(key);
-    orderCache().put(key, placed);
+    assertThat(counter("orders.messages.dead.lettered", "topic", "payments.events"))
+        .as("no payment failed")
+        .isEqualTo(deadLettered);
 
     await()
         .atMost(Duration.ofSeconds(60))
-        .untilAsserted(() ->
-            mvc.perform(get("/orders/{id}", first).with(customer(tenant, "alice")))
-                .andExpect(jsonPath("$.status").value("PAID")));
+        .until(() -> meters.get("orders.cache.evictions.pending").gauge().value() == 0);
+    mvc.perform(get("/orders/{id}", paid.getFirst()).with(customer(tenant, "alice")))
+        .andExpect(jsonPath("$.status").value("PAID"));
   }
 
   /**
@@ -192,6 +205,30 @@ class OrderCacheTest extends IntegrationTest {
     await().atMost(Duration.ofSeconds(10)).until(() -> paymentRows.countByOrderId(id) == 1);
     assertThat(counter("orders.messages.dead.lettered", "topic", "payments.events"))
         .isEqualTo(deadLettered + 1);
+    assertThat(deadLetterValues(tenant)).containsExactly("{not json");
+  }
+
+  /** The values of the records with this key on payments.events.DLT. */
+  private List<String> deadLetterValues(String key) {
+    try (Consumer<String, String> consumer =
+        consumers.createConsumer("dlt-check-" + UUID.randomUUID(), "")) {
+      List<TopicPartition> partitions =
+          consumer.partitionsFor("payments.events.DLT").stream()
+              .map(info -> new TopicPartition(info.topic(), info.partition()))
+              .toList();
+      consumer.assign(partitions);
+      consumer.seekToBeginning(partitions);
+      List<String> values = new ArrayList<>();
+      long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+      while (values.isEmpty() && System.nanoTime() < deadline) {
+        for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
+          if (key.equals(record.key())) {
+            values.add(record.value());
+          }
+        }
+      }
+      return values;
+    }
   }
 
   /**
@@ -229,8 +266,8 @@ class OrderCacheTest extends IntegrationTest {
     kafka.send("payments.events", tenant, payload).join();
   }
 
-  private double counter(String name, String tag, String value) {
-    var counter = meters.find(name).tag(tag, value).counter();
+  private double counter(String name, String... tags) {
+    var counter = meters.find(name).tags(tags).counter();
     return counter == null ? 0 : counter.count();
   }
 

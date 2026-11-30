@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.stream.IntStream;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -32,6 +34,9 @@ import tools.jackson.databind.json.JsonMapper;
 /** Placing, reading, listing and cancelling orders. */
 @Service
 public class OrderService {
+  /** How long a request waits for another request with the same idempotency key. */
+  static final Duration KEY_LOCK_TIMEOUT = Duration.ofSeconds(2);
+
   private final OrderRepository orders;
   private final ProductRepository products;
   private final IdempotencyKeyRepository idempotencyKeys;
@@ -76,7 +81,7 @@ public class OrderService {
     // A concurrent request with the same key waits here until the first one ends, then replays its
     // order, instead of racing it for stock (it could fail as out of stock after the first one
     // won).
-    idempotencyKeys.lockKey(user.tenantId() + "|" + user.userId() + "|" + idempotencyKey);
+    lockKey(user.tenantId() + "|" + user.userId() + "|" + idempotencyKey, idempotencyKey);
     var previous =
         idempotencyKeys.findByTenantIdAndCustomerIdAndKey(
             user.tenantId(), user.userId(), idempotencyKey);
@@ -200,6 +205,22 @@ public class OrderService {
       }
       throw e;
     }
+  }
+
+  /**
+   * Holds the key's advisory lock until the transaction ends, waiting at most {@link
+   * #KEY_LOCK_TIMEOUT}: a request queued behind a slow one for the same key gives up (409, retry)
+   * instead of holding a pooled connection.
+   */
+  private void lockKey(String lock, String idempotencyKey) {
+    String previous = idempotencyKeys.lockTimeout();
+    idempotencyKeys.changeLockTimeout(KEY_LOCK_TIMEOUT.toMillis() + "ms");
+    try {
+      idempotencyKeys.lockKey(lock);
+    } catch (PessimisticLockingFailureException e) {
+      throw new IdempotencyKeyInUseException(idempotencyKey, e);
+    }
+    idempotencyKeys.changeLockTimeout(previous);
   }
 
   /** Whether the violation is the idempotency key's unique constraint, and nothing else. */

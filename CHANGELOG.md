@@ -29,16 +29,23 @@ the project has no tagged release yet.
   timeout per window instead of two per read. A failed eviction still fails the request, after the
   change committed, and the retry is safe. The cache advice wraps the transaction advice
   explicitly, so this does not depend on bean order.
-- Order service: a payment's cache eviction never fails the Kafka message. It runs after commit;
-  if Redis is down it is counted (`orders.cache.eviction.failures`) and retried in the background
-  with back-off until it succeeds or the entry expires, so payments keep being recorded during a
-  Redis outage and the paid order is not left cached as unpaid.
-- Order service: a payment message that still fails after a few quick retries goes to
-  `payments.events.DLT` (counted in `orders.messages.dead.lettered`) instead of being skipped; one
-  that can never succeed (unreadable JSON, a missing field) goes there at once. Replaying it is
-  safe: the consumer is idempotent by message id.
+- Order service: a payment never waits for Redis. After commit, the consumer only records the
+  order's key in a bounded, de-duplicated set of pending evictions; one dedicated thread evicts
+  them, and while Redis is down probes once per back-off interval (1 s doubling to 30 s), not once
+  per key. A key is dropped when the set is full or its entry would have expired anyway (metrics
+  `orders.cache.evictions.pending`, `orders.cache.eviction.failures`,
+  `orders.cache.evictions.dropped`). Payments keep being recorded at full speed during an outage,
+  and nothing shares the outbox scheduler.
+- Order service: a payment message that can never succeed (unreadable JSON, a missing field) goes
+  to `payments.events.DLT` at once; an unavailable database is retried with back-off for up to five
+  minutes; anything else gets a few quick retries, then the DLT. Dead-lettering is counted after
+  the publish succeeds (`orders.messages.dead.lettered`; failures in
+  `orders.messages.dead.letter.failures`). Replaying is safe: the consumer is idempotent by message
+  id.
 - Order service: requests with the same idempotency key are serialized by an advisory lock, so a
-  retry racing the original replays its order instead of failing as out of stock.
+  retry racing the original replays its order instead of failing as out of stock. A request that
+  waits more than 2 s for its key gets 409 key-in-use (`Retry-After`) instead of holding a
+  connection.
 - Order service: the two 409s of `POST /orders` have distinct problem types; "key in use" carries
   `Retry-After`.
 - Order service: stock rows are locked in SKU order when placing, cancelling and importing, so two

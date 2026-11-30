@@ -156,6 +156,37 @@ class OrderApiTest extends IntegrationTest {
     assertThat(available(tenant, "A")).isZero();
   }
 
+  /**
+   * Guards the wait for a key: a request queued behind another with the same key gives up after the
+   * bound with a retryable 409 instead of holding a pooled connection indefinitely.
+   */
+  @Test
+  void aRequestWaitingTooLongForItsKeyGets409() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 5);
+    MockHttpServletResponse response;
+    // The pool is closed after the holder: whatever the request does, the lock is released first,
+    // so a request that would wait forever cannot hang the test.
+    try (var pool = Executors.newSingleThreadExecutor();
+        Connection holder =
+            DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        PreparedStatement lock =
+            holder.prepareStatement("select pg_advisory_lock(hashtextextended(?, 0))")) {
+      lock.setString(1, tenant + "|alice|k1"); // what another request for the key holds
+      lock.executeQuery().close();
+
+      Future<MockHttpServletResponse> request =
+          pool.submit(() ->
+              place(customer(tenant, "alice"), "k1", items("A", 1)).andReturn().getResponse());
+      response = request.get(10, TimeUnit.SECONDS); // the bound is 2 s
+    }
+    assertThat(response.getStatus()).isEqualTo(409);
+    assertThat(response.getContentAsString()).contains(ApiExceptionHandler.KEY_IN_USE.toString());
+    assertThat(response.getHeader("Retry-After")).isEqualTo("1");
+    assertThat(available(tenant, "A")).isEqualTo(5);
+  }
+
   /** Two requests from alice with key k1 for {@code quantity} of {@code sku}, made to overlap. */
   private List<MockHttpServletResponse> sameKeyRace(String tenant, String sku, int quantity)
       throws Exception {

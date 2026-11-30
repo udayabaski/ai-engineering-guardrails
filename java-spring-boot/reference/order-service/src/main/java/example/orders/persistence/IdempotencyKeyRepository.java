@@ -19,4 +19,10 @@ public interface IdempotencyKeyRepository extends JpaRepository<IdempotencyKeyEn
       value = "select count(*) from (select pg_advisory_xact_lock(hashtextextended(:lock, 0))) l",
       nativeQuery = true)
   long lockKey(@Param("lock") String lock);
+
+  @Query(value = "select current_setting('lock_timeout')", nativeQuery = true)
+  String lockTimeout();
+
+  @Query(value = "select set_config('lock_timeout', :timeout, true)", nativeQuery = true)
+  String changeLockTimeout(@Param("timeout") String timeout);
 }

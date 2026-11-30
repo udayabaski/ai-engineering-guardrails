@@ -55,7 +55,7 @@ fix.
 | Object-level authorization | `OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder` | `missing-ownership-check` |
 | Tenant isolation | `OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder` | `cross-tenant-read` |
 | An idempotency key belongs to one customer: replay never returns another customer's order | `OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay`, `theSameKeyInAnotherTenantIsANewOrder`, `aReplayNeverReturnsAnotherCustomersOrder` | – |
-| Simultaneous requests with one key place one order; the other gets 409, never 500 | `OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder` (holds the row lock so they always overlap) | `transactional-self-invocation` |
+| Simultaneous requests with one key place one order; the other waits and replays it (201), also when it raced for the last units; a request that waits more than 2 s gets 409 key-in-use, never 500 | `OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder`, `aRetryRacingForTheLastUnitsReplaysTheOrder` (hold the row lock so they always overlap), `aRequestWaitingTooLongForItsKeyGets409` | `transactional-self-invocation` |
 | Entities never leave the service layer | ArchUnit `API_DOES_NOT_EXPOSE_ENTITIES`; FindSecBugs `ENTITY_LEAK`; serialization test | `entity-exposed-by-api` |
 | Configuration is validated at startup | `OrdersPropertiesTest` | `unvalidated-configuration` |
 | Async executor is bounded | `TaskExecutionConfigTest.executorIsBounded` | `unbounded-task-queue` |

@@ -30,10 +30,11 @@ import org.springframework.context.annotation.Configuration;
  *       outage does not take reads down.
  *   <li>After such a failure, cached reads skip Redis for {@code orders.cache.bypass-for} (30 s by
  *       default), so during an outage only one read per window waits for the Redis timeout.
- *   <li>Evictions never skip Redis and never degrade. They run after commit, inside the
- *       transaction-aware cache, so their failures do not reach this error handler: they fail the
- *       request after the change committed, and the caller's retry (cancel and payment redelivery
- *       always evict) clears the stale order once Redis is back.
+ *   <li>Evictions never skip Redis. A cancel evicts inside the transaction-aware cache, after
+ *       commit, so its failure does not reach this error handler: the request fails after the
+ *       change committed, and retrying the cancel (which always evicts) clears the stale order.
+ *       Payments evict through OrderCacheEvictions instead, which never fails the message and
+ *       retries in the background.
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)

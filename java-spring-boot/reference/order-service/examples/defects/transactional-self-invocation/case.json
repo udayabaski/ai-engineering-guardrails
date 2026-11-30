@@ -12,6 +12,7 @@
   "expect": [
     "archunit:PROXY_METHODS_ARE_NOT_SELF_INVOKED",
     "repo-tests:OrderApiTest.aFailedItemReservesNothing",
+    "repo-tests:OrderApiTest.aRequestWaitingTooLongForItsKeyGets409",
     "repo-tests:OrderApiTest.aRetryRacingForTheLastUnitsReplaysTheOrder",
     "repo-tests:OrderApiTest.replayingTheSameKeyReturnsTheSameOrderAndReservesOnce",
     "repo-tests:OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder",

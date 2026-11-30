@@ -10,6 +10,8 @@ import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.util.backoff.ExponentialBackOff;
 import tools.jackson.core.JacksonException;
 
 /**
@@ -38,6 +40,24 @@ class KafkaRetryConfigTest {
   @Test
   void transientFailuresAreRetried() {
     assertThat(handler().removeClassification(TransientDataAccessResourceException.class)).isNull();
+  }
+
+  @Test
+  void anUnavailableDatabaseIsRetriedLonger() {
+    var backOff =
+        KafkaRetryConfig.backOffFor(
+            new RuntimeException(new TransientDataAccessResourceException("connection refused")));
+    assertThat(backOff)
+        .isInstanceOfSatisfying(
+            ExponentialBackOff.class,
+            exponential -> assertThat(exponential.getMaxElapsedTime()).isEqualTo(300_000));
+    assertThat(KafkaRetryConfig.backOffFor(new CannotCreateTransactionException("down")))
+        .isInstanceOf(ExponentialBackOff.class);
+  }
+
+  @Test
+  void otherFailuresGetTheQuickRetries() {
+    assertThat(KafkaRetryConfig.backOffFor(new IllegalStateException("bug"))).isNull();
   }
 
   @Test

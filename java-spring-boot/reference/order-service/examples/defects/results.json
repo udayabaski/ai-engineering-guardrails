@@ -861,6 +861,7 @@
         ],
         "repo-tests": [
           "OrderApiTest.aFailedItemReservesNothing",
+          "OrderApiTest.aRequestWaitingTooLongForItsKeyGets409",
           "OrderApiTest.aRetryRacingForTheLastUnitsReplaysTheOrder",
           "OrderApiTest.replayingTheSameKeyReturnsTheSameOrderAndReservesOnce",
           "OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder",
