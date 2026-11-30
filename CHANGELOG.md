@@ -5,6 +5,21 @@ the project has no tagged release yet.
 
 ## Unreleased
 
+### Fixed
+- Order service: an idempotency key belongs to one customer. Another customer of the same tenant
+  who sent the same key and body used to receive the first customer's order; now it is a new
+  order (`V3` migration: key unique per tenant, customer and key; existing keys take their order's
+  customer). Replay also checks ownership. Tests: another customer's key, another tenant's key,
+  simultaneous requests with one key, and the migration on a populated database.
+- Order service: a cancelled order could still be read as `PLACED` right after the cancel
+  returned. Spring Data Redis evicts asynchronously by default, so the eviction could land after
+  the next read; the cache writer now writes immediately. This made
+  `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately` fail intermittently under load.
+  `OutboxPublisherTest` no longer assumes fewer than 100 pending events.
+- Review gate: a `CHANGES_REQUIRED` decision blocks, even with no findings; a review whose
+  `reviewer` is not the reviewer it is filed under blocks; a HIGH or CRITICAL finding marked
+  `not-applicable` blocks until a maintainer accepts the risk (`review-escalation-approved`).
+
 ### Changed
 - One required check: `ci.yml` calls every guardrail workflow (now reusable) and ends with the
   **Engineering Guardrails Gate**, which runs `if: always()` and passes only if every workflow

@@ -44,6 +44,7 @@ fix.
 | Migrations apply to a populated database | `MigrationSafetyTest` (Flyway, real PostgreSQL) | `unsafe-migration` |
 | Object-level authorization | `OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder` | `missing-ownership-check` |
 | Tenant isolation | `OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder` | `cross-tenant-read` |
+| An idempotency key belongs to one customer: replay never returns another customer's order | `OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay`, `theSameKeyInAnotherTenantIsANewOrder`, `simultaneousRequestsWithTheSameKeyPlaceOneOrder` | – |
 | Entities never leave the service layer | ArchUnit `API_DOES_NOT_EXPOSE_ENTITIES`; FindSecBugs `ENTITY_LEAK`; serialization test | `entity-exposed-by-api` |
 | Configuration is validated at startup | `OrdersPropertiesTest` | `unvalidated-configuration` |
 | Async executor is bounded | `TaskExecutionConfigTest.executorIsBounded` | `unbounded-task-queue` |

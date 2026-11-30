@@ -173,6 +173,7 @@
           "InventoryImportTest.importsAndRestocks",
           "InventoryImportTest.negativeOrIncompleteLinesAreRejected",
           "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
+          "OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
           "OrderApiTest.unknownProductIsRejected",
           "OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly",
           "OrderNotifierTest.aFailingNotificationDoesNotFailTheOrder",
@@ -285,6 +286,7 @@
         ],
         "repo-tests": [
           "OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder",
+          "OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay",
           "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
           "OrderApiTest.responsesDoNotExposeInternalFields",
           "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder"
@@ -843,6 +845,7 @@
         "repo-tests": [
           "OrderApiTest.aFailedItemReservesNothing",
           "OrderApiTest.replayingTheSameKeyReturnsTheSameOrderAndReservesOnce",
+          "OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder",
           "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit"
         ],
         "gitleaks": [],

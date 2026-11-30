@@ -6,5 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 /** Idempotency keys. */
 public interface IdempotencyKeyRepository extends JpaRepository<IdempotencyKeyEntity, UUID> {
-  Optional<IdempotencyKeyEntity> findByTenantIdAndKey(String tenantId, String key);
+  Optional<IdempotencyKeyEntity> findByTenantIdAndCustomerIdAndKey(
+      String tenantId, String customerId, String key);
 }

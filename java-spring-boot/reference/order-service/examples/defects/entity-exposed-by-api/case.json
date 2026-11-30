@@ -15,6 +15,7 @@
     "archunit:API_DOES_NOT_EXPOSE_ENTITIES",
     "archunit:LAYERS_ARE_RESPECTED",
     "repo-tests:OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder",
+    "repo-tests:OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay",
     "repo-tests:OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
     "repo-tests:OrderApiTest.responsesDoNotExposeInternalFields",
     "repo-tests:OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",

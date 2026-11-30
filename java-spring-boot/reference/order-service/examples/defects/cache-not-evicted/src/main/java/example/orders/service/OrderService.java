@@ -73,7 +73,9 @@ public class OrderService {
   @Transactional
   public OrderView place(CurrentUser user, String idempotencyKey, PlaceOrderCommand command) {
     String hash = sha256(command.canonical());
-    var previous = idempotencyKeys.findByTenantIdAndKey(user.tenantId(), idempotencyKey);
+    var previous =
+        idempotencyKeys.findByTenantIdAndCustomerIdAndKey(
+            user.tenantId(), user.userId(), idempotencyKey);
     if (previous.isPresent()) {
       if (!MessageDigest.isEqual(
           previous.get().getRequestHash().getBytes(StandardCharsets.UTF_8),
@@ -83,6 +85,7 @@ public class OrderService {
       UUID orderId = previous.get().getOrderId();
       return orders
           .findByIdAndTenantId(orderId, user.tenantId())
+          .filter(o -> user.userId().equals(o.getCustomerId()))
           .map(OrderView::from)
           .orElseThrow(() -> new OrderNotFoundException(orderId));
     }
@@ -101,6 +104,7 @@ public class OrderService {
         new IdempotencyKeyEntity(
             UUID.randomUUID(),
             user.tenantId(),
+            user.userId(),
             idempotencyKey,
             hash,
             order.getId(),

@@ -7,8 +7,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import example.orders.IntegrationTest;
+import jakarta.servlet.ServletException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
@@ -66,6 +74,79 @@ class OrderApiTest extends IntegrationTest {
 
     place(customer(tenant, "alice"), "k1", items("A", 2))
         .andExpect(status().isUnprocessableContent());
+  }
+
+  /**
+   * Guards object-level authorization on replay: another customer of the same tenant who sends the
+   * same key and body places their own order and never receives the first customer's.
+   */
+  @Test
+  void anotherCustomersKeyIsANewOrderNotAReplay() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 10);
+    String alices = orderId(place(customer(tenant, "alice"), "k1", items("A", 2)));
+
+    String bobs = orderId(place(customer(tenant, "bob"), "k1", items("A", 2)));
+    assertThat(bobs).isNotEqualTo(alices);
+    assertThat(available(tenant, "A")).isEqualTo(6);
+    mvc.perform(get("/orders/{id}", bobs).with(customer(tenant, "bob"))).andExpect(status().isOk());
+  }
+
+  /** Guards tenant isolation on replay: the same customer id and key in another tenant is new. */
+  @Test
+  void theSameKeyInAnotherTenantIsANewOrder() throws Exception {
+    String first = newTenant();
+    String second = newTenant();
+    product(first, "A", "1.00", 10);
+    product(second, "A", "1.00", 10);
+    String firstOrder = orderId(place(customer(first, "alice"), "k1", items("A", 2)));
+
+    String secondOrder = orderId(place(customer(second, "alice"), "k1", items("A", 2)));
+    assertThat(secondOrder).isNotEqualTo(firstOrder);
+    assertThat(available(first, "A")).isEqualTo(8);
+    assertThat(available(second, "A")).isEqualTo(8);
+  }
+
+  /**
+   * Guards the unique key under concurrency: two simultaneous requests with one key place one order
+   * and reserve stock once. The request that loses the race fails; it never places a second order.
+   */
+  @Test
+  void simultaneousRequestsWithTheSameKeyPlaceOneOrder() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 10);
+    var start = new CountDownLatch(1);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      List<Future<Integer>> calls = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        calls.add(
+            pool.submit(() -> {
+              start.await();
+              try {
+                return place(customer(tenant, "alice"), "k1", items("A", 2))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+              } catch (ServletException e) {
+                return -1;
+              }
+            }));
+      }
+      start.countDown();
+      List<Integer> statuses = new ArrayList<>();
+      for (var call : calls) {
+        statuses.add(call.get(30, TimeUnit.SECONDS));
+      }
+      assertThat(statuses).contains(201);
+    }
+    assertThat(available(tenant, "A")).isEqualTo(8);
+    assertThat(orders.findAll()).filteredOn(o -> o.getTenantId().equals(tenant)).hasSize(1);
+  }
+
+  private static String orderId(ResultActions placed) throws Exception {
+    return JsonPath.read(
+        placed.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(),
+        "$.id");
   }
 
   /** Guards the transaction boundary: a failing item must undo the reservations before it. */
