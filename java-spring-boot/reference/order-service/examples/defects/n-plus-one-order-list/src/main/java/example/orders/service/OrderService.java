@@ -191,14 +191,22 @@ public class OrderService {
     try {
       idempotencyKeys.saveAndFlush(key);
     } catch (DataIntegrityViolationException e) {
-      for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-        if (cause instanceof ConstraintViolationException violation
-            && IdempotencyKeyEntity.UNIQUE_KEY.equals(violation.getConstraintName())) {
-          throw new IdempotencyKeyInUseException(key.getKey(), e);
-        }
+      if (isKeyConflict(e)) {
+        throw new IdempotencyKeyInUseException(key.getKey(), e);
       }
       throw e;
     }
+  }
+
+  /** Whether the violation is the idempotency key's unique constraint, and nothing else. */
+  static boolean isKeyConflict(Throwable e) {
+    for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+      if (cause instanceof ConstraintViolationException violation
+          && IdempotencyKeyEntity.UNIQUE_KEY.equals(violation.getConstraintName())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private BigDecimal reserve(CurrentUser user, PlaceOrderCommand.Item item) {

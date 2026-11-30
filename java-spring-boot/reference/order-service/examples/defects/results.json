@@ -177,6 +177,8 @@
           "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
           "OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
           "OrderApiTest.unknownProductIsRejected",
+          "OrderCacheTest.aPaymentIsRetriedThroughARedisOutageUntilTheCacheIsCleared",
+          "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
           "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
           "OrderCacheTest.retryingACancelClearsAStaleEntry",
           "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",
@@ -295,6 +297,8 @@
           "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
           "OrderApiTest.responsesDoNotExposeInternalFields",
           "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",
+          "OrderCacheTest.aPaymentIsRetriedThroughARedisOutageUntilTheCacheIsCleared",
+          "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
           "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
           "OrderCacheTest.retryingACancelClearsAStaleEntry",
           "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
@@ -749,6 +753,7 @@
         ],
         "archunit": [],
         "repo-tests": [
+          "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
           "PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce"
         ],
         "gitleaks": [],

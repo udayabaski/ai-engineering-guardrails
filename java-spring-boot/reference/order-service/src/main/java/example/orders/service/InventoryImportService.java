@@ -3,8 +3,10 @@ package example.orders.service;
 import example.orders.persistence.ProductEntity;
 import example.orders.persistence.ProductRepository;
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,14 +25,19 @@ public class InventoryImportService {
   @Transactional(rollbackFor = InventoryImportException.class)
   public int importCsv(String tenantId, String csv) throws InventoryImportException {
     List<String> lines = csv.lines().toList();
-    int imported = 0;
-    for (int i = 0; i < lines.size(); i++) {
-      if (!lines.get(i).isBlank()) {
-        upsert(tenantId, i + 1, lines.get(i));
-        imported++;
-      }
+    // Stock rows are locked in SKU order, as when orders are placed and cancelled, so an import
+    // and an order for the same products cannot deadlock. Each line is still validated and
+    // written in turn; the transaction makes the import all or nothing.
+    List<Integer> order =
+        IntStream.range(0, lines.size())
+            .filter(i -> !lines.get(i).isBlank())
+            .boxed()
+            .sorted(Comparator.comparing(i -> lines.get(i).split(",", -1)[0].trim()))
+            .toList();
+    for (int i : order) {
+      upsert(tenantId, i + 1, lines.get(i));
     }
-    return imported;
+    return order.size();
   }
 
   private void upsert(String tenantId, int lineNo, String line) throws InventoryImportException {

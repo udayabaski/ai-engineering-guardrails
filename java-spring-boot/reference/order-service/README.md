@@ -18,7 +18,7 @@ cd java-spring-boot/reference/order-service
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| `POST` | `/orders` | customer | Requires an `Idempotency-Key` header (per customer). Reserves stock for every item or none. A repeat with the same key and body replays the order (201); a different body is 422; 409 is either out of stock, or the same key still in progress (retry to replay) |
+| `POST` | `/orders` | customer | Requires an `Idempotency-Key` header (per customer). Reserves stock for every item or none. A repeat with the same key and body replays the order (201); a different body is 422; 409 is either out of stock (`type` `urn:orders:problem:out-of-stock`, final) or the same key still in progress (`type` `urn:orders:problem:idempotency-key-in-use`, `Retry-After: 1`; the retry replays the order) |
 | `GET` | `/orders/{id}` | owner, or staff of the tenant | Another customer's or tenant's order is a 404, so ids do not leak |
 | `GET` | `/orders?page=&size=` | customer (own orders), staff (tenant) | The server caps `size` at `orders.max-page-size` |
 | `POST` | `/orders/{id}/cancel` | owner or staff | Releases stock; the cache is evicted after commit, before the response. If Redis is down the cancel is committed but the request fails (5xx); retrying is safe and evicts again |
@@ -56,8 +56,9 @@ fix.
 | Shutdown finishes running and queued async work | `TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork` | `shutdown-drops-async-work` |
 | Outbound HTTP has connect and read timeouts | `NotificationClientTest.slowServiceTimesOutQuickly` | `missing-http-timeouts` |
 | Cache is invalidated on change, after commit, before the response | `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately`; `OrderCacheTest` (Redis paused during the cancel; a retried cancel clears a stale entry) | `cache-not-evicted` |
-| Reads survive a Redis outage (from the database) | `OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown` | – |
-| Stock rows are locked in one order: no deadlock between orders | `OrderApiTest.ordersForTheSameProductsInOppositeOrderDoNotDeadlock` (holds a row lock to force the interleaving) | – |
+| Reads survive a Redis outage (from the database); after a failure, reads skip Redis for `orders.cache.bypass-for` (30 s) | `OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown` (five reads with Redis paused stay under the timeout) | – |
+| A payment whose eviction failed is retried with back-off until it succeeds (dead-letter topic after about ten minutes) | `OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry`, `aPaymentIsRetriedThroughARedisOutageUntilTheCacheIsCleared` | – |
+| Stock rows are locked in SKU order by every writer (place, cancel, import): no deadlock | `OrderApiTest.ordersForTheSameProductsInOppositeOrderDoNotDeadlock`, `aCancelAndAnOrderForTheSameProductsDoNotDeadlock`, `anImportAndAnOrderForTheSameProductsDoNotDeadlock` (each holds a row lock to force the interleaving) | – |
 | Consumers are idempotent | `PaymentEventsTest` (real Kafka, duplicate delivery) | `non-idempotent-consumer` |
 | Connections are always returned to the pool | `OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool`; SpotBugs `ODR_OPEN_DATABASE_RESOURCE` | `connection-leak` |
 | Metric tags have bounded values | `OrderMetricsTest` | `high-cardinality-metric` |

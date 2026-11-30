@@ -24,10 +24,18 @@ the project has no tagged release yet.
   `OrderCacheTest` pauses Redis during a cancel to prove the eviction is synchronous, every run.
   Cancel, and a redelivered payment message, now evict even when nothing changed, so a retry after
   a failed eviction clears the stale entry. Redis calls time out (2 s, connect 1 s). While Redis is
-  down, reads and cache puts fall back to the database (counted in `orders.cache.errors`); a failed
-  eviction still fails the request, after the change committed, and the retry is safe.
-- Order service: stock rows are locked in SKU order when placing and cancelling, so two orders
-  listing the same products in opposite order no longer deadlock (a 500).
+  down, reads and cache puts fall back to the database (counted in `orders.cache.errors`), and after
+  a failure cached reads skip Redis for `orders.cache.bypass-for` (30 s), so an outage costs one
+  timeout per window instead of two per read. A failed eviction still fails the request, after the
+  change committed, and the retry is safe. The cache advice wraps the transaction advice
+  explicitly, so this does not depend on bean order.
+- Order service: payment messages are retried with exponential back-off (about ten minutes), then
+  sent to `payments.events.DLT`, instead of ten immediate attempts and a skip: a Redis outage after
+  a payment committed no longer leaves the order cached as unpaid.
+- Order service: the two 409s of `POST /orders` have distinct problem types; "key in use" carries
+  `Retry-After`.
+- Order service: stock rows are locked in SKU order when placing, cancelling and importing, so two
+  writers for the same products in opposite order no longer deadlock (a 500).
   `OutboxPublisherTest` no longer assumes fewer than 100 pending events.
 - `TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork` no longer depends on timing: its
   tasks finish only once shutdown has begun, so a graceful shutdown completes them and `shutdownNow`

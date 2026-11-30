@@ -8,6 +8,7 @@
   "evidence": "duplicate-delivery test (PaymentEventsTest)",
   "on_target": [],
   "expect": [
+    "repo-tests:OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
     "repo-tests:PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce",
     "spotbugs:URF_UNREAD_FIELD"
   ],

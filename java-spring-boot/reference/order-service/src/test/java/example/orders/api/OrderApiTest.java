@@ -23,12 +23,14 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -142,19 +144,23 @@ class OrderApiTest extends IntegrationTest {
         select.setString(1, tenant);
         select.executeQuery().close();
       }
-      List<Future<Integer>> calls = new ArrayList<>();
+      List<Future<MockHttpServletResponse>> calls = new ArrayList<>();
       for (int i = 0; i < 2; i++) {
         calls.add(
             pool.submit(() ->
-                place(customer(tenant, "alice"), "k1", items("A", 2))
-                    .andReturn()
-                    .getResponse()
-                    .getStatus()));
+                place(customer(tenant, "alice"), "k1", items("A", 2)).andReturn().getResponse()));
       }
       awaitRequestsWaitingOnTheProductLock(2);
       lock.commit();
       for (var call : calls) {
-        statuses.add(call.get(30, TimeUnit.SECONDS));
+        MockHttpServletResponse response = call.get(30, TimeUnit.SECONDS);
+        statuses.add(response.getStatus());
+        if (response.getStatus() == 409) {
+          // Retryable, and distinguishable from out of stock without parsing the message.
+          assertThat(response.getContentAsString())
+              .contains(ApiExceptionHandler.KEY_IN_USE.toString());
+          assertThat(response.getHeader("Retry-After")).isEqualTo("1");
+        }
       }
     }
     assertThat(statuses).containsExactlyInAnyOrder(201, 409);
@@ -262,6 +268,104 @@ class OrderApiTest extends IntegrationTest {
     assertThat(available(tenant, "B")).isEqualTo(8);
   }
 
+  /**
+   * Guards lock ordering between cancel and place: an order for [A, B] is placed while an order
+   * listed as [B, A] is cancelled. The test holds A's row lock; the order waits for A first, then
+   * the cancel. A cancel that released B first would hold B, so once A is released the order would
+   * take A and wait for B while the cancel waits for A: a deadlock.
+   */
+  @Test
+  void aCancelAndAnOrderForTheSameProductsDoNotDeadlock() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 10);
+    product(tenant, "B", "1.00", 10);
+    String ba = "{\"items\":[{\"sku\":\"B\",\"quantity\":1},{\"sku\":\"A\",\"quantity\":1}]}";
+    String ab = "{\"items\":[{\"sku\":\"A\",\"quantity\":1},{\"sku\":\"B\",\"quantity\":1}]}";
+    String cancelled = orderId(place(customer(tenant, "alice"), "k-ba", ba));
+
+    List<Integer> statuses =
+        whileProductIsLocked(
+            tenant,
+            "A",
+            () -> place(customer(tenant, "bob"), "k-ab", ab).andReturn().getResponse().getStatus(),
+            () ->
+                mvc.perform(
+                        post("/orders/{id}/cancel", cancelled)
+                            .with(customer(tenant, "alice"))
+                            .with(csrf()))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
+
+    assertThat(statuses).containsExactly(201, 200);
+    assertThat(available(tenant, "A")).isEqualTo(9);
+    assertThat(available(tenant, "B")).isEqualTo(9);
+  }
+
+  /**
+   * Guards lock ordering between an inventory import and an order: an order for [A, B] waits for A
+   * first, then "B, A" is imported. An import that locked B first would deadlock like the cancel
+   * above.
+   */
+  @Test
+  void anImportAndAnOrderForTheSameProductsDoNotDeadlock() throws Exception {
+    String tenant = newTenant();
+    product(tenant, "A", "1.00", 10);
+    product(tenant, "B", "1.00", 10);
+    String ab = "{\"items\":[{\"sku\":\"A\",\"quantity\":1},{\"sku\":\"B\",\"quantity\":1}]}";
+
+    List<Integer> statuses =
+        whileProductIsLocked(
+            tenant,
+            "A",
+            () -> place(customer(tenant, "bob"), "k-ab", ab).andReturn().getResponse().getStatus(),
+            () ->
+                mvc.perform(
+                        post("/admin/inventory")
+                            .with(staff(tenant))
+                            .with(csrf())
+                            .contentType("text/csv")
+                            .content("B,1.00,50\nA,1.00,50\n"))
+                    .andReturn()
+                    .getResponse()
+                    .getStatus());
+
+    assertThat(statuses).containsExactly(201, 200);
+  }
+
+  /**
+   * Holds {@code sku}'s row lock, starts each request in turn once the previous one is waiting for
+   * a product lock, then releases the lock and returns the statuses in request order.
+   */
+  @SafeVarargs
+  private List<Integer> whileProductIsLocked(
+      String tenant, String sku, Callable<Integer>... requests) throws Exception {
+    List<Integer> statuses = new ArrayList<>();
+    try (var pool = Executors.newFixedThreadPool(requests.length);
+        Connection lock =
+            DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+      lock.setAutoCommit(false);
+      try (PreparedStatement select =
+          lock.prepareStatement(
+              "select id from products where tenant_id = ? and sku = ? for update")) {
+        select.setString(1, tenant);
+        select.setString(2, sku);
+        select.executeQuery().close();
+      }
+      List<Future<Integer>> calls = new ArrayList<>();
+      for (int i = 0; i < requests.length; i++) {
+        calls.add(pool.submit(requests[i]));
+        awaitRequestsWaitingOnTheProductLock(i + 1);
+      }
+      lock.commit();
+      for (var call : calls) {
+        statuses.add(call.get(30, TimeUnit.SECONDS));
+      }
+    }
+    return statuses;
+  }
+
   private static String orderId(ResultActions placed) throws Exception {
     return JsonPath.read(
         placed.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(),
@@ -276,7 +380,9 @@ class OrderApiTest extends IntegrationTest {
     product(tenant, "B", "1.00", 0);
     String body = "{\"items\":[{\"sku\":\"A\",\"quantity\":1},{\"sku\":\"B\",\"quantity\":1}]}";
 
-    place(customer(tenant, "alice"), "k1", body).andExpect(status().isConflict());
+    place(customer(tenant, "alice"), "k1", body)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.type").value(ApiExceptionHandler.OUT_OF_STOCK.toString()));
     assertThat(available(tenant, "A")).isEqualTo(5);
     assertThat(orders.findAll()).noneMatch(o -> o.getTenantId().equals(tenant));
   }

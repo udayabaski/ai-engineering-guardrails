@@ -17,6 +17,8 @@
     "repo-tests:OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
     "repo-tests:OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
     "repo-tests:OrderApiTest.unknownProductIsRejected",
+    "repo-tests:OrderCacheTest.aPaymentIsRetriedThroughARedisOutageUntilTheCacheIsCleared",
+    "repo-tests:OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
     "repo-tests:OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
     "repo-tests:OrderCacheTest.retryingACancelClearsAStaleEntry",
     "repo-tests:OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",

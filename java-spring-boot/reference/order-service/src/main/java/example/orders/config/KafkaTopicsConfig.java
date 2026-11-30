@@ -17,4 +17,10 @@ public class KafkaTopicsConfig {
   NewTopic paymentsTopic(OrdersProperties properties) {
     return TopicBuilder.name(properties.topics().payments()).partitions(3).build();
   }
+
+  /** Where payment messages go after retries run out; same partitions, so partition N maps to N. */
+  @Bean
+  NewTopic paymentsDeadLetterTopic(OrdersProperties properties) {
+    return TopicBuilder.name(properties.topics().payments() + ".DLT").partitions(3).build();
+  }
 }
