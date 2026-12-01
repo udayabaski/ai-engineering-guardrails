@@ -72,6 +72,7 @@ Measured, not asserted: 46 seeded defects with corrected variants, plus 6 clean 
 
 ```sh
 python3 -I scripts/detect_defects.py --jobs 4 --check        # reproduce; fails if any detection changes
+python3 -I scripts/detect_defects.py --check --shard 1/2      # half of the cases (CI runs both halves in parallel)
 python3 -I scripts/detect_defects.py --jobs 4 --cost 3 --write # regenerate RESULTS.md with costs
 ```
 

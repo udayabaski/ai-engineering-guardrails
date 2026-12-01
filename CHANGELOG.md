@@ -5,6 +5,15 @@ the project has no tagged release yet.
 
 ## Unreleased
 
+### Changed
+- CI: the order-service seeded-defect job runs as two parallel shards
+  (`detect_defects.py --shard K/N`, whole cases per shard; only shard 1 runs the clean baseline).
+  One job took 58.6 of its 60 minutes after #18.
+
+### Fixed
+- `deadlock-lock-order`: `TransfersTest` forces the interleaving instead of relying on 200,000
+  racing transfers, so it detects the defect on every run (it sometimes missed it in CI).
+
 ### Fixed
 - Order service: an idempotency key belongs to one customer. Another customer of the same tenant
   who sent the same key and body used to receive the first customer's order; now it is a new

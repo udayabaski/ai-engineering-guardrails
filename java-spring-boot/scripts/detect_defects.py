@@ -535,6 +535,8 @@ def check(case: Case, results: dict[str, Result]) -> list[str]:
     problems = []
     pairs = (("control", "expect"),) if case.kind == "control" else (("defect", "expect"), ("fix", "fix_expect"))
     for variant, key in pairs:
+        if variant not in results:
+            continue  # run by another --shard
         expected = set(case.meta.get(key, []))
         result = results[variant]
         if result.findings["gitleaks"] == [NOT_RUN]:
@@ -859,6 +861,9 @@ def main() -> int:
                         help="deliberately skip the gitleaks layer (reported as NOT_RUN)")
     parser.add_argument("--skip-baseline", action="store_true", help="skip the clean-repository run")
     parser.add_argument("--keep", action="store_true", help="keep temporary directories for debugging")
+    parser.add_argument("--shard", metavar="K/N",
+                        help="run only every Nth case (and control), starting at the Kth (1-based), to split a run "
+                             "across parallel CI jobs; only shard 1 runs the clean baseline")
     args = parser.parse_args()
 
     global PROJECT, CASES_DIR, CONTROLS_DIR, ARCH_FQN
@@ -878,6 +883,19 @@ def main() -> int:
         parser.error("--candidates needs the baseline run to measure noise on the clean application")
     if args.write and args.case:
         parser.error("--write needs a full run; do not combine it with --case")
+    shard = None
+    if args.shard:
+        try:
+            k, n = (int(x) for x in args.shard.split("/"))
+        except ValueError:
+            parser.error("--shard takes K/N, for example 1/2")
+        if not 1 <= k <= n:
+            parser.error("--shard K/N needs 1 <= K <= N")
+        if args.write or args.candidates:
+            parser.error("--write and --candidates need a full run; do not combine them with --shard")
+        shard = (k, n)
+        if k != 1:
+            args.skip_baseline = True
     cases = load_cases(args.case)
     controls = [] if args.candidates else load_controls(args.case)
     if args.case:
@@ -909,6 +927,11 @@ def main() -> int:
             print("\n".join(f"  {n}" for n in sorted(noise)), file=sys.stderr)
             return 2
 
+    if shard:
+        # Whole cases per shard (defect and fix together), alternating, so the shards stay even.
+        k, n = shard
+        cases, controls = cases[k - 1::n], controls[k - 1::n]
+        print(f"shard {k}/{n}: {len(cases)} case(s), {len(controls)} control(s)", file=sys.stderr, flush=True)
     jobs = [(c, v) for c in cases for v in ("defect", "fix")] + [(c, "control") for c in controls]
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = [(c, v, pool.submit(run_case, c, v, args.gitleaks, args.keep, args.candidates)) for c, v in jobs]
