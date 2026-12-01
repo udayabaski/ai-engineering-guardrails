@@ -47,6 +47,7 @@ jobs:
           name: review-evidence
           path: ${{ runner.temp }}/review-evidence/
           if-no-files-found: ignore
+          overwrite: true # a re-run of this job replaces the earlier attempt's reports
           retention-days: 7
   review:
     name: Review coverage
@@ -68,7 +69,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+          # No Maven cache: jobs that run pull request code can save one, and this job must not run
+          # anything they wrote. Plugins and dependencies download fresh, checksum-verified.
       - name: Read maintainer approvals
         env:
           GH_TOKEN: ${{ github.token }}

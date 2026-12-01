@@ -237,6 +237,28 @@ class ReviewHarnessTest {
   }
 
   @Test
+  void gitattributesCannotHideAFilesContent(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Path filter = repo.resolve("src/main/java/a/web/TenantFilter.java");
+    Files.createDirectories(filter.getParent());
+    Files.writeString(filter, "class TenantFilter {\n}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    Files.writeString(repo.resolve(".gitattributes"), "*.java binary\n");
+    Files.writeString(
+        filter, "class TenantFilter {\n  @PreAuthorize(\"permitAll()\") void check() {}\n}\n");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "hide");
+
+    Plan plan = new ReviewPlan(REGISTRY).classify(Git.parse(git.diff(git.mergeBase("main"))));
+
+    assertThat(plan.reviewers()).containsKey("security-reviewer");
+  }
+
+  @Test
   void parseKeepsContentThatLooksLikeAHeaderAndQuotedNames() {
     String diff =
         """

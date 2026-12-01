@@ -328,6 +328,44 @@ class TestEvidenceTest {
   }
 
   @Test
+  void aLocalRunNeverReadsTheEarlierRunsReportsOrFailure() throws Exception {
+    project("reference/order-service");
+    Path out = out();
+    List<String> cited = List.of("OrderApiTest#rejectsReplay");
+
+    assertThat(evidence((p, t, reports, l, d) -> report(reports)).verify(cited, out).values())
+        .allMatch(Optional::isEmpty);
+    assertThat(evidence((p, t, r, l, d) -> {}).verify(cited, out).get(cited.getFirst()))
+        .as("this run wrote no report")
+        .hasValueSatisfying(p -> assertThat(p).contains("did not run"));
+
+    evidence(
+            (p, t, r, l, d) -> {
+              throw new IOException("did not finish");
+            })
+        .verify(cited, out);
+    assertThat(evidence((p, t, reports, l, d) -> report(reports)).verify(cited, out).values())
+        .as("the earlier failure is gone")
+        .allMatch(Optional::isEmpty);
+  }
+
+  @Test
+  void anOversizedReportIsNotRead() throws Exception {
+    project("reference/order-service");
+    var result =
+        evidence(
+                (p, t, reports, l, d) -> {
+                  Files.createDirectories(reports);
+                  Files.write(
+                      reports.resolve("TEST-example.orders.api.OrderApiTest.xml"),
+                      new byte[11 * 1024 * 1024]);
+                })
+            .verify(List.of("OrderApiTest#rejectsReplay"), out());
+    assertThat(result.get("OrderApiTest#rejectsReplay"))
+        .hasValueSatisfying(p -> assertThat(p).contains("over 10 MB"));
+  }
+
+  @Test
   void aReportFromAnEarlierRunIsNotEvidence() throws Exception {
     Path project = project("reference/order-service");
     report(project.resolve("target/surefire-reports")); // left over, or planted in the project

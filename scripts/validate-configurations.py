@@ -23,7 +23,8 @@
      request author, in a comment nobody edited (labels in the event payload are frozen: a re-run
      reuses the payload, so an approval given after the run would have no effect).
      The gate's job decides from reports another job produced (review.sh gate --evidence-dir) and
-     never runs the cited tests itself, since they execute the pull request's code.
+     never runs the cited tests itself, since they execute the pull request's code, and restores no
+     cache those jobs could have written.
   9. No build output (a target/ directory) is committed anywhere.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
@@ -223,6 +224,9 @@ def main() -> int:
                 if not gate_jobs or any("--evidence-dir" not in j or "review.sh evidence" in j for j in gate_jobs):
                     problems.append(f"{wf.relative_to(ROOT)}: the gate must read reports from a separate evidence "
                                     "job (review.sh gate --evidence-dir) and never run review.sh evidence itself")
+                if any(re.search(r"(?m)^\s*cache:|actions/cache", j) for j in gate_jobs):
+                    problems.append(f"{wf.relative_to(ROOT)}: the gate's job restores a cache, which jobs running "
+                                    "pull request code can write; the gate must build from fresh downloads")
                 if not any("review.sh evidence" in j for j in jobs if j not in gate_jobs):
                     problems.append(f"{wf.relative_to(ROOT)}: no job runs review.sh evidence for the gate to read")
                 if "author_association" in text:

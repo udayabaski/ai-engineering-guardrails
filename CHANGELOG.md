@@ -30,7 +30,8 @@ the project has no tagged release yet.
   committed build output under `target/` and rebuilds the gate before each gate run; the gate's
   classpath excludes `target/classes`, and reports are parsed with the JDK's own XML parser. The
   classifier diffs with `--text`, so `.gitattributes` cannot hide a file's content. The
-  configuration validator requires the two-job split and rejects committed `target/` output.
+  configuration validator requires the two-job split, forbids a cache in the gate's job (jobs that
+  run pull request code can write the Maven cache), and rejects committed `target/` output.
 
 ### Changed
 - CI: the order-service seeded-defect job runs as two parallel shards

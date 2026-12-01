@@ -100,8 +100,8 @@ longer used; a pull request that relied on it fails until a maintainer posts the
 A sole maintainer cannot approve their own pull request this way. That is deliberate: fix the
 finding, or use the repository's admin merge bypass, which GitHub records.
 
-Re-run the failed jobs: GitHub re-runs the evidence job too, so an approval takes about as long as
-the first run.
+Re-run the failed jobs. If the evidence job succeeded, only Review coverage runs again and reads
+the reports it already uploaded, so an approval takes a few minutes; if it failed, it runs again too.
 
 Findings from different reviewers on the same file, line and category are merged. Unverified areas
 are reported as warnings. The summary appears in the job's step summary.
@@ -121,10 +121,12 @@ are reported as warnings. The summary appears in the job's step summary.
   another maintainer's credentials could post one too; posting approvals is a human action, and
   agents must not do it (AGENTS.md: never bypass a gate).
 - **A test result is only as honest as the code under test.** A cited test executes the change's
-  production code, which could forge its own test report in the evidence job. It cannot reach the
-  gate: the gate runs in another job, builds itself from code-owned sources, reads only the report
-  files the cited tests name (no symlinks, one plain line of any failure text), and runs no pull
-  request code. The human review of the change is the remaining check.
+  production code, which could forge any report in the evidence job's artifact, so a passing cited
+  test does not replace a code owner's review of the fix for a HIGH or CRITICAL finding. The code
+  under test does not reach the gate itself: the gate runs in another job on a fresh runner, builds
+  from code-owned sources with no cache (jobs that run pull request code can write the Maven
+  cache), reads only the report files the cited tests name (regular files up to 10 MB, one plain
+  line of any failure text), and runs no pull request code. The validator keeps it that way.
 - **Evidence is a test.** A static-analysis rule is evidence when a test enforces it (ArchUnit rules
   are tests: `ArchitectureTest#RULE_NAME`); PMD and SpotBugs rules are not run by the gate.
 - **A reviewer finding is not proof.** The gate makes sure reviews happened and were closed with

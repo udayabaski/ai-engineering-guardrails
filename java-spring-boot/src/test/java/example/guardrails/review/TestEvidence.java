@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,9 @@ final class TestEvidence {
 
   private static final Pattern NAME =
       Pattern.compile("^([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)(?:#([A-Za-z_$][\\w$]*))?");
+
+  /** Reports come from the pull request's code run: never parse an unbounded one. */
+  private static final long MAX_REPORT_BYTES = 10L * 1024 * 1024;
 
   private final Path root;
   private final Runner runner;
@@ -134,6 +138,7 @@ final class TestEvidence {
         .forEach(t -> byProject.computeIfAbsent(t.project(), p -> new ArrayList<>()).add(t));
     for (Map.Entry<Path, List<Target>> entry : byProject.entrySet()) {
       Path dir = evidenceDir(out, entry.getKey());
+      deleteRecursively(dir); // a report or failure from an earlier run never counts
       Path reports = dir.resolve("reports");
       Files.createDirectories(reports);
       Path log = dir.resolve("maven.log");
@@ -179,13 +184,28 @@ final class TestEvidence {
       if (Files.isRegularFile(failure, LinkOption.NOFOLLOW_LINKS)) {
         problem = Optional.of(target.name() + ": " + oneLine(Files.readString(failure)));
       } else if (!Files.isDirectory(reports, LinkOption.NOFOLLOW_LINKS)) {
-        problem = Optional.of(target.name() + " did not run (no evidence run for its project)");
+        problem =
+            Optional.of(
+                target.name()
+                    + " did not run (no evidence run for its project; see the Review evidence job"
+                    + " and its review-evidence artifact)");
       } else {
         problem = outcome(target, reports);
       }
       result.put(entry.getKey(), problem);
     }
     return result;
+  }
+
+  private static void deleteRecursively(Path dir) throws IOException {
+    if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+      return;
+    }
+    try (Stream<Path> walk = Files.walk(dir)) { // does not follow symbolic links
+      for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
+        Files.delete(path);
+      }
+    }
   }
 
   /**
@@ -300,6 +320,9 @@ final class TestEvidence {
     int ran = 0;
     for (Path report : files) {
       try {
+        if (Files.size(report) > MAX_REPORT_BYTES) {
+          return Optional.of(target.name() + ": test report over 10 MB, not read");
+        }
         // The JDK's own parser: newInstance() would consult META-INF/services and system
         // properties.
         var factory = DocumentBuilderFactory.newDefaultInstance();
