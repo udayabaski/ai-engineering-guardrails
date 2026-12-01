@@ -18,7 +18,9 @@
   7. Nothing runs outside the gate: ci.yml is the only workflow triggered by push or pull_request, and
      every reusable workflow is called from it. A workflow's on: must be a block mapping, so its
      events can be read.
-  8. Review workflows read maintainer approvals when the job runs, never labels from the event
+  8. Review workflows read maintainer approvals when the job runs, never labels from the event;
+     an approval counts only from someone with admin or maintain permission who is not the pull
+     request author, in a comment nobody edited
      payload (a re-run reuses the payload, so an approval given after the run would have no effect).
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
@@ -188,6 +190,21 @@ def main() -> int:
             if "pull_request.labels" in text:
                 problems.append(f"{wf.relative_to(ROOT)}: reads labels from the event payload, which a re-run "
                                 "reuses; read them through the API when the job runs")
+            if "REVIEW_APPROVALS" in text:
+                # Approval comments must be filtered by real permission, never the author's own or edited.
+                required = {"collaborators/$login/permission": "checks each approver's permission",
+                            '"admin"': "accepts admin", '"maintain"': "accepts maintain",
+                            "PR_AUTHOR": "excludes the pull request author",
+                            "REVIEW_PR_AUTHOR": "passes the pull request author to the gate",
+                            ".created_at == .updated_at": "drops edited comments",
+                            '.user.type == "User"': "drops bots"}
+                for needle, what in required.items():
+                    if needle not in text:
+                        problems.append(f"{wf.relative_to(ROOT)}: the approvals step no longer {what} "
+                                        f"(expected {needle!r})")
+                if "author_association" in text:
+                    problems.append(f"{wf.relative_to(ROOT)}: filters approvals by author_association, which "
+                                    "is not repository access; check the approver's permission instead")
             if "pull_request" in events:
                 names |= job_names(wf)
             if wf.name != "ci.yml" and events & {"push", "pull_request", "pull_request_target", "merge_group"}:

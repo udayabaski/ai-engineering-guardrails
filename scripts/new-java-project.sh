@@ -93,8 +93,9 @@ cd "$dir"
 #      scripts/    the seeded-defect harness that produces that evidence
 #      reference/  the reference order service (a pattern library to copy from, not a dependency)
 #      benchmarks/ the JMH benchmarks behind docs/performance.md (copy the module to add your own)
+#      .reviews/   this repository's recorded reviews, bound to its own diffs
 #    The project keeps every gate, test, agent, skill, hook and CI workflow.
-rm -rf examples scripts reference benchmarks docs/experiment.md
+rm -rf examples scripts reference benchmarks docs/experiment.md .reviews
 perl -0pi -e 's/\n\s*reference\/\*\/pom\.xml \| reference\/\*\/config\/\* \| reference\/\*\/src\/test\/\* \| \\//' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/\*\)/)/' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS

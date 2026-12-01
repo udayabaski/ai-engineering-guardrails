@@ -15,6 +15,7 @@
   <version>0.1.0-SNAPSHOT</version>
 
   <properties>
+    <surefire.reportsDirectory>${project.build.directory}/surefire-reports</surefire.reportsDirectory>
     <java.version>25</java.version>
     <!-- Tool versions not managed by the Spring Boot parent. Dependabot keeps these current. -->
     <archunit.version>1.5.1</archunit.version>
@@ -159,6 +160,9 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+          <!-- The review gate sets surefire.reportsDirectory to a fresh directory of its own, so
+               a report it reads is one Surefire wrote in that run. -->
+          <reportsDirectory>${surefire.reportsDirectory}</reportsDirectory>
         </configuration>
       </plugin>
 

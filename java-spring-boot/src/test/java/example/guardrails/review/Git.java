@@ -47,7 +47,16 @@ final class Git {
   String diff(String mergeBase) throws IOException, InterruptedException {
     List<String> args =
         new ArrayList<>(
-            List.of("diff", "--no-color", "--no-ext-diff", "--relative", mergeBase, "HEAD"));
+            // --no-renames: a moved file is a full delete plus a full add, so its content is
+            // classified even when the move leaves it unchanged (e.g. out of src/main).
+            List.of(
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-renames",
+                "--relative",
+                mergeBase,
+                "HEAD"));
     args.addAll(List.of(SCOPE));
     return run(args.toArray(String[]::new));
   }
@@ -96,6 +105,7 @@ final class Git {
     List<ChangedFile> files = new ArrayList<>();
     String current = null;
     String previous = null;
+    boolean inHunk = false;
     List<String> added = new ArrayList<>();
     List<String> removed = new ArrayList<>();
     for (String line : diff.split("\n", -1)) {
@@ -103,21 +113,50 @@ final class Git {
         if (current != null) {
           files.add(file(current, previous, added, removed));
         }
+        // Provisional names; the ---/+++ and rename headers below are authoritative.
         int b = line.lastIndexOf(" b/");
-        current = line.substring(b + 3);
-        previous = line.substring("diff --git a/".length(), b);
+        current = b < 0 ? line : unquote(line.substring(b + 1)).substring(2);
+        previous = current;
+        inHunk = false;
         added = new ArrayList<>();
         removed = new ArrayList<>();
-      } else if (current != null && line.startsWith("+") && !line.startsWith("+++")) {
-        added.add(line.substring(1));
-      } else if (current != null && line.startsWith("-") && !line.startsWith("---")) {
-        removed.add(line.substring(1));
+      } else if (current != null && !inHunk) {
+        if (line.startsWith("@@")) {
+          inHunk = true;
+        } else if (line.startsWith("rename from ")) {
+          previous = unquote(line.substring("rename from ".length()));
+        } else if (line.startsWith("rename to ")) {
+          current = unquote(line.substring("rename to ".length()));
+        } else if (line.startsWith("--- ") && !line.equals("--- /dev/null")) {
+          previous = unquote(line.substring(4)).substring(2);
+        } else if (line.startsWith("+++ ") && !line.equals("+++ /dev/null")) {
+          current = unquote(line.substring(4)).substring(2);
+        } else if (line.equals("+++ /dev/null")) {
+          current = previous; // a deleted file keeps its name
+        }
+      } else if (current != null) {
+        // Inside a hunk every +/- line is content, even "--- x" (a removed "-- x" SQL comment).
+        if (line.startsWith("+")) {
+          added.add(line.substring(1));
+        } else if (line.startsWith("-")) {
+          removed.add(line.substring(1));
+        } else if (line.startsWith("diff ")) {
+          inHunk = false;
+        }
       }
     }
     if (current != null) {
       files.add(file(current, previous, added, removed));
     }
     return files;
+  }
+
+  /** Git quotes names with special characters ("a/x\ty"); unescape the common cases. */
+  private static String unquote(String name) {
+    if (name.length() >= 2 && name.startsWith("\"") && name.endsWith("\"")) {
+      return name.substring(1, name.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\");
+    }
+    return name;
   }
 
   private static ChangedFile file(

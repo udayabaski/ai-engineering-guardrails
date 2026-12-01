@@ -15,7 +15,15 @@ the project has no tagged release yet.
   nested projects (`reference/order-service`), which the old patterns missed.
 - Escalations and set-aside HIGH/CRITICAL findings are approved by a maintainer's pull request
   comment naming the diff fingerprint (`/approve-review sha256:... escalation <reviewer>`), not the
-  `review-escalation-approved` label: an approval no longer carries over to later pushes.
+  `review-escalation-approved` label: an approval no longer carries over to later pushes. Only
+  someone with admin or maintain permission who is not the pull request author counts, and an
+  edited comment never does; the summary names the approver.
+- Evidence runs share a 20-minute budget and read reports from a fresh directory; a failed or hung
+  run is reported with the rest of the summary, and Maven output is kept as a job artifact.
+- The classifier diffs with `--no-renames`, so moving a file out of `src/main` unchanged is still
+  classified by its content; diff headers are recognised only outside hunks (a removed `-- ...` SQL
+  comment is content) and quoted file names are parsed.
+- `.reviews/` is code-owned. Breaking: open pull requests that relied on the label need the comment.
 
 ### Changed
 - CI: the order-service seeded-defect job runs as two parallel shards

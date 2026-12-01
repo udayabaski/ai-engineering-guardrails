@@ -64,9 +64,13 @@ The pull request fails unless:
    unless a maintainer accepted that risk for this diff (see *Maintainer approval* below);
 4. every `passed` verification names a test that **ran and passed on this commit**: the gate runs each
    cited test (`OrderApiTest#method`, `OrderApiTest.method`, a fully qualified name, or a class, which
-   must pass all its tests) in its own Maven project and reads the Surefire report. A test that does
-   not exist, does not compile, fails or is skipped does not count, and a report left from an earlier
-   run is deleted first. Seeded-defect fixtures (`examples/`) are not evidence;
+   must pass all its tests, including `@Nested` ones) in its own Maven project and reads the Surefire
+   report from a fresh directory created for that run. A test that does not exist, does not compile,
+   fails, errors or is skipped does not count, and neither does a report from an earlier run.
+   Seeded-defect fixtures (`examples/`) are not evidence. All runs share a 20-minute budget
+   (`REVIEW_EVIDENCE_MINUTES`), below the job's 30 minutes, so a hung run is reported as evidence
+   that did not hold, with the rest of the summary. Each project's Maven output is kept in
+   `target/review-evidence/` and uploaded as the `review-evidence` artifact when the job fails;
 5. every `policy_id` exists in `guardrails.yaml` (or is `OTHER`);
 6. no reviewer decided `ESCALATE`, unless a maintainer approved that escalation for this diff.
 
@@ -82,9 +86,17 @@ post as a pull request comment, for example:
 ```
 
 Add the reason below the line, then re-run the failed Review job: it reads the comments when it
-runs, and counts only those by owners, members and collaborators (write access). The approval names
-the diff fingerprint, so any later push makes it stale: approving one escalation never approves the
-next. The label `review-escalation-approved` is no longer used.
+runs. A comment counts only if its author has **admin or maintain** permission on the repository
+(checked through the API; being an organization member or a collaborator is not enough), is not the
+pull request author, is not a bot, and the comment was never edited (post a new one instead). The
+approval names the diff fingerprint, so any later push makes it stale: approving one escalation never
+approves the next. The summary names who approved what. The label `review-escalation-approved` is no
+longer used; a pull request that relied on it fails until a maintainer posts the comment.
+
+A sole maintainer cannot approve their own pull request this way. That is deliberate: fix the
+finding, or use the repository's admin merge bypass, which GitHub records.
+
+Re-running the job runs the cited tests again, so an approval takes about as long as the first run.
 
 Findings from different reviewers on the same file, line and category are merged. Unverified areas
 are reported as warnings. The summary appears in the job's step summary.
@@ -92,16 +104,21 @@ are reported as warnings. The summary appears in the job's step summary.
 ## Limits (version 1)
 
 - **The coding agent relays the reviewer's output.** It could fabricate or edit a review before
-  recording it. The gate narrows this: cited tests must run and pass on the commit, the binding is
-  computed by the tool, and the review files are part of the pull request a human reviews.
+  recording it, for example citing a passing test that does not prove the fix. The gate narrows
+  this: cited tests must run and pass on the commit, the binding is computed by the tool, the summary
+  lists each cited test, and `.reviews/` is code-owned, so a changed review needs a code owner.
   The next step is to run the required reviewers in CI (headless, read-only tools) so the gate
   consumes reviews the coding agent never touched.
 - **Triggers are patterns.** A risky change that matches no trigger needs no review. Tune triggers
   from missed findings, and keep `implement-feature` step 2 (the agent adds reviewers the plan
   missed).
 - **An approval comment comes from the maintainer's account.** An agent that can post comments with
-  the maintainer's credentials could post one too; posting approvals is a human action, and agents
-  must not do it (AGENTS.md: never bypass a gate).
+  another maintainer's credentials could post one too; posting approvals is a human action, and
+  agents must not do it (AGENTS.md: never bypass a gate).
+- **Code under test runs in the evidence run.** A cited test that passes executes the change's
+  production code, which could in principle write a forged report into the run's report directory.
+  The directory is fresh and outside the project, which makes this harder, not impossible; the
+  human review of the change is the remaining check.
 - **Evidence is a test.** A static-analysis rule is evidence when a test enforces it (ArchUnit rules
   are tests: `ArchitectureTest#RULE_NAME`); PMD and SpotBugs rules are not run by the gate.
 - **A reviewer finding is not proof.** The gate makes sure reviews happened and were closed with

@@ -3,9 +3,10 @@ name: Review
 # classifier, guardrails.yaml) must have a completed review, valid against
 # docs/review-result.schema.json and bound to this exact diff; unverified HIGH/CRITICAL findings and
 # unresolved escalations block, and every test cited as evidence is run here and must pass. A
-# maintainer resolves an escalation (or accepts a set-aside HIGH finding) with a pull request comment
-# that names the diff fingerprint, as the failed job prints it, then re-runs the failed Review job:
-# comments are read when the job runs, so the approval counts only for the diff it names.
+# maintainer (admin or maintain permission, not the pull request author) resolves an escalation (or
+# accepts a set-aside HIGH finding) with a pull request comment that names the diff fingerprint, as
+# the failed job prints it, then re-runs the failed Review job: comments are read when the job runs,
+# so the approval counts only for the diff it names.
 on:
   # Called by ci.yml (the single required check, Engineering Guardrails Gate).
   workflow_call:
@@ -37,12 +38,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        # Only comments by owners, members and collaborators (people with write access) count.
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        # Only unedited comments by people with admin or maintain permission on this repository
+        # count, never the pull request author's or a bot's (being a member is not having access).
         run: |
+          comments="$RUNNER_TEMP/review-comments.jsonl"
           gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
-            --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER"
-                  or .author_association == "COLLABORATOR") | {author: .user.login, body: .body}' \
-            > "$RUNNER_TEMP/review-approvals.jsonl"
+            --jq '.[] | select(.user.type == "User" and .created_at == .updated_at)
+                  | {author: .user.login, body: .body, created_at: .created_at, updated_at: .updated_at}
+                  | @json' > "$comments"
+          : > "$RUNNER_TEMP/review-approvals.jsonl"
+          for login in $(jq -r '.author' "$comments" | sort -u); do
+            [[ "$login" =~ ^[A-Za-z0-9-]+$ ]] || continue
+            [[ "${login,,}" == "${PR_AUTHOR,,}" ]] && continue
+            # 404 for someone who is not a collaborator: no permission.
+            role=$(gh api "repos/$REPO/collaborators/$login/permission" --jq '.role_name') || role=none
+            if [[ "$role" == "admin" || "$role" == "maintain" ]]; then
+              jq -c --arg login "$login" 'select(.author == $login)' "$comments" \
+                >> "$RUNNER_TEMP/review-approvals.jsonl"
+            fi
+          done
       - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}"
         env:
           REVIEW_APPROVALS: ${{ runner.temp }}/review-approvals.jsonl
+          REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          # Shared by all evidence runs; below the job limit, so the gate always writes its summary.
+          REVIEW_EVIDENCE_MINUTES: '20'
+      - name: Keep evidence logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-evidence
+          path: target/review-evidence/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -201,6 +201,20 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
                                       "          X: ${{ contains(github.event.pull_request.labels.*.name, 'a') }}\n")
         self.assertIn("reads labels from the event payload", self.run_main({".github/workflows/build.yml": build}))
 
+    def test_approvals_step_that_drops_a_filter(self):
+        shipped = (Path(__file__).resolve().parents[1] / ".github/workflows/review.yml").read_text(encoding="utf-8")
+        self.assertNotIn("approvals step", self.run_main({".github/workflows/review.yml": shipped,
+                         ".github/workflows/ci.yml": FIXTURE_CI.replace("./.github/workflows/build.yml",
+                                                                         "./.github/workflows/review.yml")}))
+        weakened = shipped.replace("[[ \"${login,,}\" == \"${PR_AUTHOR,,}\" ]] && continue\n", "") \
+            .replace("PR_AUTHOR: ${{ github.event.pull_request.user.login }}", "") \
+            .replace(" and .created_at == .updated_at", "")
+        out = self.run_main({".github/workflows/review.yml": weakened})
+        self.assertIn("no longer excludes the pull request author", out)
+        self.assertIn("no longer drops edited comments", out)
+        legacy = shipped.replace('.user.type == "User"', '.author_association == "MEMBER"')
+        self.assertIn("filters approvals by author_association", self.run_main({".github/workflows/review.yml": legacy}))
+
     def test_required_check_naming_a_reusable_caller(self):
         self.assertIn("required check 'Build' matches no job", self.run_main({}, ruleset_check="Build"))
 

@@ -36,7 +36,7 @@ jobs:
     uses: ./.github/workflows/review.yml
     permissions:
       contents: read
-      pull-requests: read  # reads the escalation label when the job runs, not from the event
+      pull-requests: read  # reads approval comments when the job runs, not from the event
   gate:
     name: Engineering Guardrails Gate
     # The single required check. always() so it also reports when a dependency failed, was cancelled

@@ -1,17 +1,18 @@
 package example.guardrails.review;
 
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A maintainer's decisions that the gate cannot make: resolving an escalation, or accepting the
  * risk of a HIGH or CRITICAL finding set aside as not-applicable. Each is a pull request comment by
- * a maintainer (the workflow keeps only comments by owners, members and collaborators) that names
- * the exact diff it approves:
+ * someone with admin or maintain permission who is not the pull request author, naming the exact
+ * diff it approves:
  *
  * <pre>
  *   /approve-review sha256:&lt;diff fingerprint&gt; escalation &lt;reviewer&gt;
@@ -46,24 +47,47 @@ final class Approvals {
   }
 
   /**
-   * The keys approved for {@code fingerprint}, from comments given as JSON lines {@code {"author":
-   * ..., "body": ...}}. Approvals for any other fingerprint are ignored.
+   * The keys approved for {@code fingerprint}, each with its approver, from comments given as JSON
+   * lines {@code {"author": ..., "body": ..., "created_at": ..., "updated_at": ...}}. The workflow
+   * passes only comments by people with admin or maintain permission; this also ignores, as a
+   * second line of defence, comments by the pull request author or a bot, edited comments (their
+   * text may not be what the approver wrote), unreadable lines, and approvals for any other
+   * fingerprint.
    */
-  static Set<String> parse(String jsonLines, String fingerprint) {
+  static Map<String, String> parse(String jsonLines, String fingerprint, String pullRequestAuthor) {
     JsonMapper json = JsonMapper.builder().build();
-    Set<String> approved = new LinkedHashSet<>();
+    Map<String, String> approved = new LinkedHashMap<>();
     for (String line : jsonLines.split("\n")) {
       if (line.isBlank()) {
         continue;
       }
-      JsonNode comment = json.readTree(line);
-      Matcher m = LINE.matcher(comment.path("body").asString(""));
+      JsonNode comment;
+      try {
+        comment = json.readTree(line);
+      } catch (JacksonException e) {
+        continue;
+      }
+      String author = comment.path("author").asString("");
+      boolean edited =
+          comment.has("updated_at")
+              && !comment
+                  .path("updated_at")
+                  .asString("")
+                  .equals(comment.path("created_at").asString(""));
+      if (author.isBlank()
+          || author.equalsIgnoreCase(pullRequestAuthor)
+          || author.endsWith("[bot]")
+          || edited) {
+        continue;
+      }
+      Matcher m = LINE.matcher(comment.path("body").asString("").replace("\r\n", "\n"));
       while (m.find()) {
         if (m.group(1).equals(fingerprint)) {
-          approved.add(
+          approved.putIfAbsent(
               m.group(3) != null
                   ? escalation(m.group(3))
-                  : finding(m.group(4).replaceAll("\\s+", " ")));
+                  : finding(m.group(4).replaceAll("\\s+", " ")),
+              author);
         }
       }
     }

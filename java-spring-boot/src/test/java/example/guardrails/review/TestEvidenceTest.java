@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,19 +22,37 @@ class TestEvidenceTest {
 
   private final List<String> runs = new ArrayList<>();
 
-  /** Writes a report for OrderApiTest: rejectsReplay passes, flaky fails, ignored is skipped. */
-  private void report(Path project) throws IOException {
-    Path reports = project.resolve("target/surefire-reports");
+  /**
+   * Writes the report a run of OrderApiTest would: rejectsReplay passes, flaky fails, crashes
+   * errors, ignored is skipped, a parameterized test has one passing and one failing invocation,
+   * and another passes every invocation.
+   */
+  private static void report(Path reports) throws IOException {
     Files.createDirectories(reports);
     Files.writeString(
         reports.resolve("TEST-example.orders.api.OrderApiTest.xml"),
         """
         <testsuite name="example.orders.api.OrderApiTest">
-          <testcase name="rejectsReplay" classname="example.orders.api.OrderApiTest"/>
-          <testcase name="flaky" classname="example.orders.api.OrderApiTest"><failure/></testcase>
-          <testcase name="ignored" classname="example.orders.api.OrderApiTest"><skipped/></testcase>
+          <testcase name="rejectsReplay"/>
+          <testcase name="rejectsReplayAll"/>
+          <testcase name="flaky"><failure message="expected 403 but was 200"/></testcase>
+          <testcase name="crashes"><error message="Could not start container"/></testcase>
+          <testcase name="ignored"><skipped/></testcase>
+          <testcase name="validates(String)[1]"/>
+          <testcase name="validates(String)[2]"><failure/></testcase>
+          <testcase name="accepts(String)[1]"/>
+          <testcase name="accepts(String)[2]"/>
         </testsuite>
         """);
+  }
+
+  private static void passingClass(Path reports, String fqn, String... failing) throws IOException {
+    Files.createDirectories(reports);
+    StringBuilder xml = new StringBuilder("<testsuite><testcase name=\"works\"/>");
+    for (String name : failing) {
+      xml.append("<testcase name=\"").append(name).append("\"><failure/></testcase>");
+    }
+    Files.writeString(reports.resolve("TEST-" + fqn + ".xml"), xml.append("</testsuite>"));
   }
 
   private Path project(String dir) throws IOException {
@@ -44,12 +63,15 @@ class TestEvidenceTest {
     return project;
   }
 
+  private TestEvidence evidence(TestEvidence.Runner runner) {
+    return new TestEvidence(root, runner, root.resolve("logs"), Duration.ofMinutes(20));
+  }
+
   private Map<String, Optional<String>> verify(String... evidence) throws Exception {
-    return new TestEvidence(
-            root,
-            (project, tests) -> {
+    return evidence(
+            (project, tests, reports, log, timeout) -> {
               runs.add(root.relativize(project) + " " + tests);
-              report(project);
+              report(reports);
             })
         .verify(List.of(evidence));
   }
@@ -74,20 +96,124 @@ class TestEvidenceTest {
     project("reference/order-service");
 
     var result =
-        verify("OrderApiTest#nonExistentTest", "OrderApiTest#flaky", "OrderApiTest#ignored");
+        verify(
+            "OrderApiTest#nonExistentTest",
+            "OrderApiTest#flaky",
+            "OrderApiTest#crashes",
+            "OrderApiTest#ignored");
 
     assertThat(result.get("OrderApiTest#nonExistentTest"))
         .hasValueSatisfying(p -> assertThat(p).contains("did not run"));
     assertThat(result.get("OrderApiTest#flaky"))
-        .hasValueSatisfying(p -> assertThat(p).contains("did not pass (failure)"));
+        .hasValueSatisfying(
+            p -> assertThat(p).contains("did not pass (failure: expected 403 but was 200)"));
+    assertThat(result.get("OrderApiTest#crashes"))
+        .hasValueSatisfying(
+            p -> assertThat(p).contains("did not pass (error: Could not start container)"));
     assertThat(result.get("OrderApiTest#ignored"))
         .hasValueSatisfying(p -> assertThat(p).contains("did not pass (skipped)"));
   }
 
   @Test
+  void parameterizedTestsCountEveryInvocationAndNamesMatchExactly() throws Exception {
+    project("reference/order-service");
+
+    var result = verify("OrderApiTest#accepts", "OrderApiTest#validates", "OrderApiTest#rejects");
+
+    assertThat(result.get("OrderApiTest#accepts")).isEmpty();
+    assertThat(result.get("OrderApiTest#validates"))
+        .hasValueSatisfying(p -> assertThat(p).contains("did not pass (failure)"));
+    // rejectsReplay and rejectsReplayAll passed, but no test is named rejects
+    assertThat(result.get("OrderApiTest#rejects"))
+        .hasValueSatisfying(p -> assertThat(p).contains("no such test"));
+  }
+
+  @Test
   void aWholeClassMustPassEveryTest() throws Exception {
     project("reference/order-service");
-    assertThat(verify("OrderApiTest").get("OrderApiTest")).isPresent();
+    assertThat(verify("OrderApiTest").get("OrderApiTest"))
+        .hasValueSatisfying(p -> assertThat(p).contains("did not pass"));
+  }
+
+  @Test
+  void aWholeClassHoldsOnlyIfItsNestedClassesPassToo() throws Exception {
+    project("reference/order-service");
+    String fqn = "example.orders.api.OrderApiTest";
+
+    var holds =
+        evidence(
+                (p, tests, reports, log, timeout) -> {
+                  passingClass(reports, fqn);
+                  passingClass(reports, fqn + "$Replays");
+                })
+            .verify(List.of("OrderApiTest"));
+    var nestedFails =
+        evidence(
+                (p, tests, reports, log, timeout) -> {
+                  passingClass(reports, fqn);
+                  passingClass(reports, fqn + "$Replays", "rejectsOtherCustomer");
+                })
+            .verify(List.of("OrderApiTest", "OrderApiTest#rejectsOtherCustomer"));
+    var noTests =
+        evidence(
+                (p, tests, reports, log, timeout) -> {
+                  Files.createDirectories(reports);
+                  Files.writeString(reports.resolve("TEST-" + fqn + ".xml"), "<testsuite/>");
+                })
+            .verify(List.of("OrderApiTest"));
+
+    assertThat(holds.get("OrderApiTest")).isEmpty();
+    assertThat(nestedFails.values())
+        .allSatisfy(p -> assertThat(p).hasValueSatisfying(m -> assertThat(m).contains("failure")));
+    assertThat(noTests.get("OrderApiTest"))
+        .hasValueSatisfying(p -> assertThat(p).contains("no such test"));
+  }
+
+  @Test
+  void eachProjectRunsOnlyItsOwnTests() throws Exception {
+    project("");
+    Path other = root.resolve("reference/billing-service/src/test/java/example/billing");
+    Files.createDirectories(other);
+    Files.writeString(other.resolve("InvoiceTest.java"), "class InvoiceTest {}");
+
+    var result =
+        evidence(
+                (project, tests, reports, log, timeout) -> {
+                  runs.add(root.relativize(project) + " " + tests);
+                  report(reports);
+                  passingClass(reports, "example.billing.InvoiceTest");
+                })
+            .verify(List.of("OrderApiTest#rejectsReplay", "InvoiceTest#works"));
+
+    assertThat(result.values()).allMatch(Optional::isEmpty);
+    assertThat(runs)
+        .containsExactlyInAnyOrder(
+            " example.orders.api.OrderApiTest#rejectsReplay",
+            "reference/billing-service example.billing.InvoiceTest#works");
+  }
+
+  @Test
+  void aRunThatFailsOrRunsOutOfTimeDoesNotHoldButIsReported() throws Exception {
+    project("reference/order-service");
+
+    var failed =
+        evidence(
+                (p, tests, reports, log, timeout) -> {
+                  throw new IOException("did not finish within 20 min");
+                })
+            .verify(List.of("OrderApiTest#rejectsReplay"));
+    var noBudget =
+        new TestEvidence(
+                root,
+                (p, tests, reports, log, timeout) -> report(reports),
+                root.resolve("logs"),
+                Duration.ZERO)
+            .verify(List.of("OrderApiTest#rejectsReplay"));
+
+    assertThat(failed.get("OrderApiTest#rejectsReplay"))
+        .hasValueSatisfying(p -> assertThat(p).contains("did not finish within 20 min", "logs"));
+    assertThat(noBudget.get("OrderApiTest#rejectsReplay"))
+        .hasValueSatisfying(p -> assertThat(p).contains("time budget"));
   }
 
   @Test
@@ -114,10 +240,10 @@ class TestEvidenceTest {
   @Test
   void aReportFromAnEarlierRunIsNotEvidence() throws Exception {
     Path project = project("reference/order-service");
-    report(project); // left over from an earlier run
+    report(project.resolve("target/surefire-reports")); // left over, or planted in the project
 
     var result =
-        new TestEvidence(root, (p, tests) -> {}) // this run produces no report (e.g. no compile)
+        evidence((p, tests, reports, log, timeout) -> {}) // this run writes no report
             .verify(List.of("OrderApiTest#rejectsReplay"));
 
     assertThat(result.get("OrderApiTest#rejectsReplay"))

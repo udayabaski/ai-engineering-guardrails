@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,11 +36,42 @@ public final class ReviewCli {
 
   private ReviewCli() {}
 
-  public static void main(String[] args) throws Exception {
-    System.exit(run(Path.of("").toAbsolutePath(), args, System.in));
+  /**
+   * What the gate takes from its surroundings, so a test can supply it: how cited tests run, the
+   * pull request's approval comments (JSON lines) and author, the time all evidence runs share, and
+   * where their output goes.
+   */
+  record Env(
+      TestEvidence.Runner runner,
+      String approvalComments,
+      String pullRequestAuthor,
+      Duration evidenceBudget,
+      Path logs) {
+
+    /**
+     * The workflow's environment: REVIEW_APPROVALS names the comments file, REVIEW_PR_AUTHOR the
+     * pull request author, REVIEW_EVIDENCE_MINUTES the evidence budget (default 20, below the job's
+     * 30-minute limit so the gate always reports).
+     */
+    static Env fromSystem(Path project) throws IOException {
+      String file = System.getenv("REVIEW_APPROVALS");
+      String minutes = System.getenv("REVIEW_EVIDENCE_MINUTES");
+      String author = System.getenv("REVIEW_PR_AUTHOR");
+      return new Env(
+          TestEvidence.maven(),
+          file == null || file.isBlank() ? "" : Files.readString(Path.of(file)),
+          author == null ? "" : author,
+          Duration.ofMinutes(minutes == null || minutes.isBlank() ? 20 : Long.parseLong(minutes)),
+          project.resolve("target/review-evidence"));
+    }
   }
 
-  static int run(Path project, String[] args, java.io.InputStream stdin) throws Exception {
+  public static void main(String[] args) throws Exception {
+    Path project = Path.of("").toAbsolutePath();
+    System.exit(run(project, args, System.in, Env.fromSystem(project)));
+  }
+
+  static int run(Path project, String[] args, java.io.InputStream stdin, Env env) throws Exception {
     String command = args.length > 0 ? args[0] : "plan";
     String base = option(args, "--base", "origin/main");
     Git git = new Git(project);
@@ -51,7 +83,7 @@ public final class ReviewCli {
     return switch (command) {
       case "plan" -> printPlan(plan);
       case "record" -> record(project, git, option(args, "--reviewer", ""), mergeBase, diff, stdin);
-      case "gate" -> gate(project, registry, plan, diff, approvalComments());
+      case "gate" -> gate(project, registry, plan, diff, env);
       default -> {
         System.err.println("usage: review.sh plan|record --reviewer NAME|gate [--base REF]");
         yield 2;
@@ -116,18 +148,8 @@ public final class ReviewCli {
     return 0;
   }
 
-  /**
-   * Maintainer comments on the pull request, as JSON lines, from the file named by REVIEW_APPROVALS
-   * (written by the Review workflow); none when it is not set.
-   */
-  private static String approvalComments() throws IOException {
-    String file = System.getenv("REVIEW_APPROVALS");
-    return file == null || file.isBlank() ? "" : Files.readString(Path.of(file));
-  }
-
-  private static int gate(
-      Path project, JsonNode registry, Plan plan, String diff, String approvalComments)
-      throws IOException, InterruptedException {
+  private static int gate(Path project, JsonNode registry, Plan plan, String diff, Env env)
+      throws IOException {
     Map<String, JsonNode> reviews = new HashMap<>();
     Path dir = project.resolve(Git.REVIEWS_DIR);
     if (Files.isDirectory(dir)) {
@@ -162,7 +184,9 @@ public final class ReviewCli {
       }
     }
     Map<String, Optional<String>> evidence =
-        new TestEvidence(project, TestEvidence.maven()).verify(cited);
+        new TestEvidence(project, env.runner(), env.logs(), env.evidenceBudget()).verify(cited);
+    Map<String, String> approvals =
+        Approvals.parse(env.approvalComments(), fingerprint, env.pullRequestAuthor());
     Decision decision =
         ReviewGate.decide(
             plan,
@@ -171,7 +195,7 @@ public final class ReviewCli {
             schema,
             policyIds,
             e -> evidence.getOrDefault(e, Optional.of("not verified")),
-            Approvals.parse(approvalComments, fingerprint));
+            approvals.keySet());
     StringBuilder report = new StringBuilder("## Review coverage\n\n");
     report.append("Risk: **").append(plan.risk()).append("**");
     report.append(
@@ -181,6 +205,14 @@ public final class ReviewCli {
             ? "No reviewer required.\n"
             : "Required: " + String.join(", ", plan.reviewers().keySet()) + "\n");
     decision.findings().forEach(f -> report.append("- ").append(f).append('\n'));
+    evidence.forEach((cite, problem) ->
+        report
+            .append(problem.isEmpty() ? "- evidence held: " : "- evidence did not hold: ")
+            .append(cite)
+            .append(problem.map(p -> " (" + p + ")").orElse(""))
+            .append('\n'));
+    approvals.forEach((key, approver) ->
+        report.append("- approved by @").append(approver).append(": ").append(key).append('\n'));
     decision.warnings().forEach(w -> report.append("- warning: ").append(w).append('\n'));
     decision.problems().forEach(p -> report.append("- **blocking:** ").append(p).append('\n'));
     report.append(

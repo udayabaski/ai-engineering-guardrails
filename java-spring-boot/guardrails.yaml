@@ -139,6 +139,8 @@ protected_paths:
   # Architecture rules prompt on edit; all other tests only need review, so routine test work is not interrupted.
   - {path: src/test/java/*/ArchitectureTest.java, hook: true, codeowners: false}
   - {path: src/test/, hook: false, codeowners: true}
+  # Recorded reviews are written by tools/review/review.sh record; the gate trusts them, so changes need a code owner.
+  - {path: .reviews/, hook: false, codeowners: true}
 
 # Present only in the framework repository; scripts/new-java-project.sh removes this section.
 framework_protected_paths:
