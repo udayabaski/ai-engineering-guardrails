@@ -19,19 +19,19 @@ public class PaymentService {
   private final ProcessedMessageRepository processed;
   private final PaymentRepository payments;
   private final OrderRepository orders;
-  private final OrderReader reader;
+  private final OrderCacheEvictions evictions;
   private final Clock clock;
 
   public PaymentService(
       ProcessedMessageRepository processed,
       PaymentRepository payments,
       OrderRepository orders,
-      OrderReader reader,
+      OrderCacheEvictions evictions,
       Clock clock) {
     this.processed = processed;
     this.payments = payments;
     this.orders = orders;
-    this.reader = reader;
+    this.evictions = evictions;
     this.clock = clock;
   }
 
@@ -39,6 +39,8 @@ public class PaymentService {
   @Transactional
   public boolean record(PaymentMessage message) {
     if (processed.existsById(message.messageId())) {
+      // A redelivery must still clear a cached order whose eviction has not succeeded yet.
+      evictions.evictAfterCommit(message.tenantId(), message.orderId());
       return false;
     }
     processed.save(new ProcessedMessageEntity(message.messageId(), clock.instant()));
@@ -53,7 +55,7 @@ public class PaymentService {
         .findByIdAndTenantId(message.orderId(), message.tenantId())
         .ifPresent(order -> {
           order.markPaid();
-          reader.evict(message.tenantId(), message.orderId());
+          evictions.evictAfterCommit(message.tenantId(), message.orderId());
         });
     return true;
   }

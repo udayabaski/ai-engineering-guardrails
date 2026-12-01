@@ -1,27 +1,66 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Complete review of the whole change at head 09c2248. The earlier LOW finding is partly fixed. gate_problems() now accepts only the step keys name, env and run (matched on the dash line or at step indentation), so a step-level if: (indented or on the dash line), shell: or uses: is rejected. This is proven by scripts/test_validate_configurations.py GateFailsClosed.test_neutralised_gate_steps_are_rejected (subtests 'not if', 'not if (on the dash line)', 'shell'). Python tests are not accepted as evidence, so they are named here instead of marked passed. The env sub-keys (10-space indent) and run-block lines are correctly outside the key pattern. One narrower residual of the same kind remains: a custom shell can still reach the gate step through `defaults: run: shell:` at job or workflow level, which the validator does not inspect. Everything else from earlier rounds still holds. The gate runs with if: always() and fails closed on failed, cancelled and skipped jobs and on empty needs, with fixtures for every needed job. Permissions are least privilege, and scheduled scans keep their triggers. Pull request runs cancel superseded runs, and each push to main has its own group. policy.md documents the cutover and rollback order. The escalation label is read when the job runs, through `gh api` with pull-requests: read on that job only and values passed through env. If the call fails, the job fails, and the label not being bound to a diff is documented. Workflows outside the gate, .yaml files, inline on: forms, payload labels and reusable caller names as required checks are all rejected, with negative tests. No HIGH or CRITICAL issue remains.",
+  "summary" : "Delta 8f620a7 is test-only in effect. The public @Autowired constructor still passes MAX_BACK_OFF (30 s), so production retry timing is unchanged. The package-private 4-argument constructor only shortens the retry after an unexpected failure in OrderCacheEvictionsTest. orders.cache.bypass-for=2s is set only in application-test.properties; the production default stays 30s (CacheErrorPolicy @Value). There are no changes to probes, management exposure, logging payloads, metric labels, deployment config, secrets or rollback. The CI timeout was deliberately left at 60 minutes, and no quality gate was weakened. anUnexpectedErrorDoesNotStopEvictions still fails if the finally rescheduling is removed: no sweep is rescheduled, so the 5 s await on pending()==0 cannot pass. Remaining findings are LOW: a tighter timing margin in two Redis-pause integration tests, an undemonstrated CI time margin, the production retry delay not being pinned by a test, and an unexpected Error in the sweep not being logged.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "MEDIUM",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 109,
-    "category" : "GATE_WEAKENING_RESIDUAL",
-    "description" : "Input: an edit that leaves the gate step untouched but adds `defaults:\n  run:\n    shell: true {0}` at the top level of ci.yml, or the same `defaults:` block at job level inside the gate job (4-space indent). State: the new allow-list covers only the step's own keys, and the validator never inspects `defaults` or `shell` anywhere else (only the problem message mentions shell). Every other gate check still passes: one step, RESULTS from toJSON(needs), the filter last, nothing masking before it, and no step keys besides name/env/run. Wrong outcome: the step runs `true <script>` and succeeds without evaluating the filter, so the single required check reports success while dependencies failed, and the configuration check still passes. CODEOWNERS review of /.github/ remains as a control.",
-    "recommendation" : "In gate_problems(), also reject a job-level `defaults:` in the gate body, and in main() reject a top-level `defaults:` with `shell:` in any workflow containing the gate. Alternatively, accept only an allow-list of keys at the gate's job level (name, if, needs, runs-on, timeout-minutes, steps). Add both cases to GateFailsClosed.test_neutralised_gate_steps_are_rejected.",
+    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/api/OrderCacheTest.java",
+    "line" : 249,
+    "category" : "TEST_TIMING_MARGIN",
+    "description" : "In aCancelDuringTheReadBypassStillEvicts, the bypass window starts when the read on paused Redis times out (500 ms). After that, the docker unpause call and the POST /cancel (database transaction plus after-commit eviction) must both finish before bypass-for ends, or the assertion 'cancelled inside the bypass window' fails. Lowering bypass-for from 3 s to 2 s cuts that margin by a third. On a loaded shared runner (the seeded-defect job starts PostgreSQL, Kafka and Redis for each variant), a slow docker unpause can push the cancel past the window and fail correct code. In the harness, that flake shows up as a spurious detection or a case.json mismatch. readsFallBackToTheDatabaseWhileRedisIsDown (line 108) has the same dependency: if the window ends during the five reads, a second get error is counted.",
+    "recommendation" : "Make the assertion independent of wall-clock speed. For example, check that the cancel happened before cachePolicy's bypass deadline using the policy's clock, or pause Redis again around the cancel. Or confirm stability with repeated runs of OrderCacheTest on a CI runner before relying on 2 s.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : ".github/workflows/java-spring-boot.yml",
+    "line" : 100,
+    "category" : "CI_TIME_BUDGET",
+    "description" : "The order-service-defects job was cancelled at 60 minutes on the PR, so its full uncapped duration is unknown. The delta saves about 32 s of test time per suite run, which is roughly 10 to 11 minutes across about 20 serial variants. If the PR run would have needed more than about 70 minutes, or if runner variance (39 minutes on main) adds more than the saving, the job still times out. Correct code would then fail a required check, and engineers may be tempted to raise the limit or skip the job.",
+    "recommendation" : "Merge only after a green run of order-service-defects on 8f620a7. Record its duration and margin to 60 minutes in the PR, and track job duration so later test additions do not silently consume the margin.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
+    "line" : 69,
+    "category" : "UNTESTED_PRODUCTION_DEFAULT",
+    "description" : "Every unit test now builds the object through the package-private constructor with a 100 ms delay. Nothing pins the production value that the @Autowired constructor passes. A later edit could pass Duration.ZERO or a tiny value there, and an Error that recurs on every pass would then turn the single eviction thread into a hot loop, burning CPU and probing Redis constantly. No test would fail.",
+    "recommendation" : "Add an assertion that the public constructor uses MAX_BACK_OFF, or expose the value as a named constant that the constructor and a test both reference.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
+    "line" : 133,
+    "category" : "SILENT_FAILURE",
+    "description" : "When sweepOnce throws an Error rather than a RuntimeException (for example OutOfMemoryError, or an AssertionError as in the test), the finally block reschedules the sweep. The Error itself propagates into the ScheduledFuture, which nobody reads, so it is neither logged nor counted. If the Error recurs, evictions silently retry every 30 s. Operators see only a growing orders.cache.evictions.pending gauge and never the cause.",
+    "recommendation" : "Catch Throwable in sweep() just to log it once (without payload) and increment a counter, for example orders.cache.eviction.failures tagged reason=unexpected, then rethrow or continue.",
     "verification" : {
       "type" : "unit-test",
       "status" : "required"
     }
   } ],
-  "unverified_areas" : [ "Whether `GET /repos/{owner}/{repo}/issues/{n}/labels` accepts a GITHUB_TOKEN with only pull-requests: read (if not, escalations cannot be approved: fail closed, not a bypass)", "That 'Re-run failed jobs' on the reusable Review job re-runs both Review coverage and the dependent gate, and that the newer gate check run is the one the ruleset evaluates", "Live GitHub ruleset state and the actual check-run names (no network access)", "GitHub behaviour of the expression-based concurrency group, whether always() jobs run after cancellation, and whether YAML anchors or merge keys (not matched by the key allow-list) are accepted in workflows", "scripts/test_validate_configurations.py and validate-configurations.py were read, not run; the jq-dependent tests skip without jq, while main() fails closed without it", "Generator marker stripping in java-spring-boot/.github/workflows/ci.yml for the essential and standard profiles, including the review permissions block inside the enterprise markers", "Whether scheduled security.yml and codeql.yml runs still fire after the move to workflow_call (triggers present; runs not observed)", "Runner-minute and latency cost of making the benchmark smoke run and the 6-cell compatibility matrix required (estimated from timeouts, not measured)", "pom.xml -XDaddTypeAnnotationsToSymbol=true flag, TaskExecutionConfigTest timing (core 2, 10 x 400 ms, about 2 s against a 20 s await-termination) and the review.sh `|| true` change: read, not run", "Runtime service concerns (health probes, logging, metrics, secrets injection, deployment) are not touched by this diff" ],
+  "unverified_areas" : [ "Test execution: I could not observe ./mvnw -B clean verify (the author reports 88 tests passing) or the reported drop from 66 s to 34 s.", "CI: no run of the order-service-defects job on head 8f620a7 was observable, so its duration and margin to the 60-minute limit are unknown.", "Seeded-defect harness: I could not observe whether all cases still match case.json with bypass-for=2s and the 100 ms retry, in particular cases that depend on Redis-pause timing.", "Flakiness: I could not measure how long the docker pause/unpause calls and cancel request in OrderCacheTest take on GitHub-hosted runners.", "Spring constructor selection: I confirmed by reading that @Autowired marks the public constructor, but did not check it at runtime (context startup)." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "09c2248c8e7be2aac2b1f6fa7815b959af8c3376",
-    "base" : "7453d3027d4174cca34fbf283f74a9c6abd5be6d",
-    "diff_fingerprint" : "sha256:4c80bc822cb44bbb0ceb9afe5d8fff71bfc67d91311a2880a0c258c8d1d45c5e",
-    "recorded_at" : "2026-11-29T16:08:21.256448Z"
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
+    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:30.277740Z"
   }
 }

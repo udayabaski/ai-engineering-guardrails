@@ -202,6 +202,45 @@ class ReviewHarnessTest {
   }
 
   @Test
+  void changesRequestedBlockEvenWithoutFindings() {
+    ObjectNode rejected = bound(review("security-reviewer", "CHANGES_REQUIRED"), "sha256:current");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", rejected), false).problems())
+        .singleElement()
+        .asString()
+        .contains("requested changes");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", rejected), true).passed()).isFalse();
+  }
+
+  @Test
+  void aReviewFiledUnderAnotherReviewersNameIsRejected() {
+    ObjectNode impostor = bound(review("test-reviewer", "APPROVED"), "sha256:current");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", impostor), false).problems())
+        .singleElement()
+        .asString()
+        .contains("written by test-reviewer");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", impostor), true).passed()).isFalse();
+  }
+
+  @Test
+  void aHighFindingSetAsideAsNotApplicableNeedsAHuman() {
+    for (String severity : List.of("HIGH", "CRITICAL")) {
+      ObjectNode setAside = bound(review("security-reviewer", "APPROVED"), "sha256:current");
+      finding(setAside, severity, "not-applicable", null);
+      assertThat(gate(SECURITY, Map.of("security-reviewer", setAside), false).problems())
+          .as(severity)
+          .singleElement()
+          .asString()
+          .contains("human decision");
+      assertThat(gate(SECURITY, Map.of("security-reviewer", setAside), true).passed())
+          .as(severity)
+          .isTrue();
+    }
+    ObjectNode medium = bound(review("security-reviewer", "APPROVED"), "sha256:current");
+    finding(medium, "MEDIUM", "not-applicable", null);
+    assertThat(gate(SECURITY, Map.of("security-reviewer", medium), false).passed()).isTrue();
+  }
+
+  @Test
   void duplicateFindingsFromDifferentReviewersAreMerged() {
     Plan two =
         new Plan(

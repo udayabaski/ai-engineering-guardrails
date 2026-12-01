@@ -5,6 +5,60 @@ the project has no tagged release yet.
 
 ## Unreleased
 
+### Fixed
+- Order service: an idempotency key belongs to one customer. Another customer of the same tenant
+  who sent the same key and body used to receive the first customer's order; now it is a new
+  order (`V3` migration: key unique per tenant, customer and key; existing keys take their order's
+  customer). Replay also checks ownership. **Deploy:** stop every instance of the previous version
+  before V3 runs (no rolling deploy, no application-only rollback after V3; fix forward). The
+  previous version replays keys across customers, so it must not run against the new schema.
+  Tests: another customer's key, another tenant's key, a key row pointing at another customer's
+  order, and the migration on a populated database.
+- Order service: of two simultaneous requests with the same key, the one that loses gets 409 (retry
+  to replay the order) instead of 500. The key is inserted before commit, so the conflict is seen
+  inside the request. The test holds the product row lock so both requests always overlap.
+- Order service: a cancelled order could still be read as `PLACED` right after the cancel
+  returned. Spring Data Redis evicts asynchronously by default, so the eviction could land after
+  the next read; the cache writer now writes immediately. This made
+  `OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately` fail intermittently under load.
+  `OrderCacheTest` pauses Redis during a cancel to prove the eviction is synchronous, every run.
+  Cancel, and a redelivered payment message, now evict even when nothing changed, so a retry after
+  a failed eviction clears the stale entry. Redis calls time out (2 s, connect 1 s). While Redis is
+  down, reads and cache puts fall back to the database (counted in `orders.cache.errors`), and after
+  a failure cached reads skip Redis for `orders.cache.bypass-for` (30 s), so an outage costs one
+  timeout per window instead of two per read. A failed eviction still fails the request, after the
+  change committed, and the retry is safe. The cache advice wraps the transaction advice
+  explicitly, so this does not depend on bean order.
+- Order service: a payment never waits for Redis. After commit, the consumer only records the
+  order's key in a bounded, de-duplicated set of pending evictions; one dedicated thread evicts
+  them, and while Redis is down probes once per back-off interval (1 s doubling to 30 s), not once
+  per key. A key is dropped when the set is full or its entry would have expired anyway (metrics
+  `orders.cache.evictions.pending`, `orders.cache.eviction.failures`,
+  `orders.cache.evictions.dropped`). Payments keep being recorded at full speed during an outage,
+  and nothing shares the outbox scheduler.
+- Order service: a payment message that can never succeed (unreadable JSON, a missing field) goes
+  to `payments.events.DLT` at once; an unreachable database (no connection, or a connection lost in
+  a failover) is retried with back-off for up to five minutes, while a conflict such as a deadlock
+  gets the quick retries; anything else gets a few quick retries, then the DLT. Dead-lettering is counted after
+  the publish succeeds (`orders.messages.dead.lettered`; failures in
+  `orders.messages.dead.letter.failures`). Replaying is safe: the consumer is idempotent by message
+  id.
+- Order service: requests with the same idempotency key are serialized by an advisory lock, so a
+  retry racing the original replays its order instead of failing as out of stock. A request that
+  waits more than 2 s for its key gets 409 key-in-use (`Retry-After`) instead of holding a
+  connection.
+- Order service: the two 409s of `POST /orders` have distinct problem types; "key in use" carries
+  `Retry-After`.
+- Order service: stock rows are locked in SKU order when placing, cancelling and importing, so two
+  writers for the same products in opposite order no longer deadlock (a 500).
+  `OutboxPublisherTest` no longer assumes fewer than 100 pending events.
+- `TaskExecutionConfigTest.shutdownCompletesRunningAndQueuedWork` no longer depends on timing: its
+  tasks finish only once shutdown has begun, so a graceful shutdown completes them and `shutdownNow`
+  drops them, on any machine. It sometimes missed the `shutdown-drops-async-work` defect.
+- Review gate: a `CHANGES_REQUIRED` decision blocks, even with no findings; a review whose
+  `reviewer` is not the reviewer it is filed under blocks; a HIGH or CRITICAL finding marked
+  `not-applicable` blocks until a maintainer accepts the risk (`review-escalation-approved`).
+
 ### Changed
 - One required check: `ci.yml` calls every guardrail workflow (now reusable) and ends with the
   **Engineering Guardrails Gate**, which runs `if: always()` and passes only if every workflow

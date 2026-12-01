@@ -1,0 +1,40 @@
+{
+  "reviewer" : "architecture-reviewer",
+  "status" : "completed",
+  "summary" : "Delta 8f620a7 adds a package-private constructor to OrderCacheEvictions so tests can pass the retry delay used after an unexpected sweep failure. The public constructor is marked @Autowired and passes MAX_BACK_OFF (30 s). The test uses 100 ms, and test-only orders.cache.bypass-for drops from 3 s to 2 s. Production behaviour does not change: Spring picks the @Autowired public constructor, sweep() falls back to the same 30 s as before, and the bean's public API and package structure are unchanged. Constructor injection is preserved, so the CONSTRUCTOR_INJECTION_ONLY / ARCH-001 rule is still met. anUnexpectedErrorDoesNotStopEvictions still fails if the finally-based rescheduling is removed, because the later key would never be evicted. Only that test's wait bound changed. One LOW hypothesis: the shorter bypass window narrows the timing margin in one integration test. Follow-ups listed in the round-6 summary are still LOW and are not repeated.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/test/resources/application-test.properties",
+    "line" : 9,
+    "category" : "TEST_TIMING_MARGIN",
+    "description" : "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown asserts that cache 'get' errors rose by exactly 1 while Redis is paused. The bypass window now starts at the first degrade and lasts 2 s instead of 3 s. If the rest of the first read plus the five timed reads take longer than about 2 s on a slow CI runner, the bypass ends mid-loop. The next read then probes Redis again, waits the 500 ms timeout and records a second 'get' error, and the test fails (flaky) with no defect in the code. The test's own bound is 'under 2 s' for the five reads, so it now equals the bypass window and leaves no slack.",
+    "recommendation" : "Keep bypass-for comfortably above the loop's 2 s assertion bound (for example 2.5 s), or lower the loop's bound, so the two do not coincide. Alternatively inject a controllable Clock into CacheErrorPolicy in that test instead of relying on wall time.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
+    "line" : 73,
+    "category" : "TEST_ONLY_CONSTRUCTOR",
+    "description" : "The 4-argument constructor exists only for tests. No test covers the production wiring, which uses the @Autowired 3-argument constructor with a 30 s delay after an unexpected failure. If someone later changes the delegated value, or removes @Autowired so Spring cannot choose between the two constructors, the unit tests still pass. Only context startup would catch the missing @Autowired, and nothing pins the value. This is a design preference rather than a defect.",
+    "recommendation" : "Optional: give the delay a name (for example a static final AFTER_UNEXPECTED_FAILURE = MAX_BACK_OFF) so its meaning is clear at the call site. Rely on the existing Spring context tests to cover constructor selection.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  } ],
+  "unverified_areas" : [ "Did not run ./mvnw -B clean verify (author reports it passing with 88 tests) or the seeded-defect harness; could not confirm the CI seeded-defect job now finishes within its 60-minute limit.", "Did not measure how long OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown takes on CI, so the timing-margin hypothesis is unconfirmed.", "Did not observe Spring constructor selection at runtime; relied on @Autowired on the public constructor and the reported passing integration tests.", "Rest of the diff (63 files) was not re-reviewed beyond what the delta touches; relied on the round-7 approval of 00e5d71." ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
+    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:29.962113Z"
+  }
+}

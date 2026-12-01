@@ -22,7 +22,12 @@ class OutboxPublisherTest extends IntegrationTest {
         .singleElement()
         .satisfies(e -> assertThat(e.getPublishedAt()).isNull());
 
-    publisher.publishPending();
+    // Each poll publishes the oldest 100 pending events; other tests' events may come first.
+    for (int poll = 0;
+        poll < 20 && outbox.findByAggregateId(id).getFirst().getPublishedAt() == null;
+        poll++) {
+      publisher.publishPending();
+    }
 
     assertThat(outbox.findByAggregateId(id))
         .allSatisfy(e -> assertThat(e.getPublishedAt()).isNotNull());

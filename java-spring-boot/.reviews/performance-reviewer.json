@@ -1,0 +1,27 @@
+{
+  "reviewer" : "performance-reviewer",
+  "status" : "completed",
+  "summary" : "Delta 8f620a7 only adds a package-private OrderCacheEvictions constructor that takes the delay after an unexpected sweep failure. The public @Autowired constructor passes MAX_BACK_OFF (30 s), so production behaviour is the same as at 00e5d71: same executor, same bounded pending map, same back-off, same metrics (no new tags or cardinality), and nothing new is allocated on the hot path. In tests, OrderCacheEvictionsTest uses 100 ms with a 5 s await, and orders.cache.bypass-for drops from 3 s to 2 s. The only effect found is a smaller timing margin in one integration test (LOW). No performance regression in the delta. The rest of the change is unchanged since the round-7 approval; the follow-ups listed in the summary stay as tracked (none re-raised as MEDIUM or higher).",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/test/resources/application-test.properties",
+    "line" : 9,
+    "category" : "TEST_TIMING_MARGIN",
+    "description" : "With orders.cache.bypass-for=2s, OrderCacheTest.aCancelDuringTheReadBypassStillEvicts (lines 244-249) requires the Docker unpause of Redis in whileRedisIsPaused's finally block plus the POST /cancel to finish within 2 s of the failed read, or the assertion 'cancelled inside the bypass window' fails. readsFallBackToTheDatabaseWhileRedisIsDown likewise needs its five reads to finish inside the window, or a read reaches the paused Redis and cacheErrors(\"get\") is off by one. On a loaded CI runner (the seeded-defect job runs many variants serially), a slow Docker unpause or a GC pause can now use up the margin, which is 1 s smaller than before. The result is a flaky failure, not a product defect. This is a hypothesis: no test runs were observed.",
+    "recommendation" : "Keep 2 s if CI timings show enough headroom. Otherwise make the test independent of wall-clock time: drive CacheErrorPolicy with a controllable Clock in this test, or assert bypassing() before the unpause. Record the observed unpause-to-assert time from a few CI runs before deciding.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  } ],
+  "unverified_areas" : [ "Test runs were not observed: the author reports ./mvnw -B clean verify passing (88 tests), the suite's test time dropping from 66 s to 34 s locally, and the seeded-defect job fitting the 60-minute CI limit; none of this was reproduced.", "How much timing headroom OrderCacheTest.aCancelDuringTheReadBypassStillEvicts and readsFallBackToTheDatabaseWhileRedisIsDown have on CI runners with the 2 s bypass window.", "The tracked follow-up on connection-pool saturation from same-key bursts still needs a load test (Hikari pending/active connections and p99 latency of POST /orders under a same-key burst, compared at different pool sizes); not measured.", "Throughput and latency of the eviction executor during a Redis outage (orders.cache.evictions.pending, eviction.failures) were not load-tested; the analysis is static only.", "No JMH, JFR or load-test results exist for this change; every performance judgement here is static analysis." ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
+    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:30.590909Z"
+  }
+}

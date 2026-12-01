@@ -1,0 +1,40 @@
+{
+  "reviewer" : "reliability-reviewer",
+  "status" : "completed",
+  "summary" : "Round 8 review of fix/review-p0 at head 8f620a7 (whole diff origin/main...HEAD), focused on the delta since 00e5d71 (commit 8f620a7). The rest of the diff did not change, so my round-7 review of 00e5d71 (APPROVED, LOW only) still applies to it. The delta is correct. (1) OrderCacheEvictions: the public constructor is annotated @Autowired and delegates with MAX_BACK_OFF (30 s), so Spring uses it and production behaviour is unchanged. The new package-private constructor only stores afterUnexpectedFailure, which sweep() uses as the fallback retryIn in place of the MAX_BACK_OFF constant. This does not change backOff, the sweepScheduled flag handling, afterSweep's ordering, shutdown (RejectedExecutionException clears the flag) or the pending-map bound. Its only caller is OrderCacheEvictionsTest. (2) OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions uses a 100 ms fallback, and its await drops from 60 s to 5 s. The test still proves the finally block: without it, sweepScheduled stays true after the AssertionError, the later key is never swept, and the await times out. The 5 s await leaves wide margin over a 100 ms reschedule. The other tests in the class never reach the fallback path, because their failures are RuntimeExceptions handled by the normal back-off. (3) orders.cache.bypass-for drops from 3 s to 2 s in application-test.properties only; the production default stays 30s through @Value. In OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown the window still covers the five follow-up reads, because those reads are already asserted to take under 2 s and the window is renewed when the put fails. aCancelDuringTheReadBypassStillEvicts now has less timing margin; see the LOW finding. I found nothing MEDIUM or higher. The round-7 LOW about unlogged unexpected sweep failures still stands and is restated because the delta touches that line.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/test/resources/application-test.properties",
+    "line" : 9,
+    "category" : "TIMING_DEPENDENT_TEST_MARGIN",
+    "description" : "Hypothesis. OrderCacheTest.aCancelDuringTheReadBypassStillEvicts asserts bypassing() twice: after the Redis container is unpaused, and again after the cancel request. The bypass window starts at the last degrade() call, which is the put failure about 1 s into the paused read (a 500 ms get timeout plus a 500 ms put timeout). It now lasts 2 s instead of 3 s. In that time the test must run docker unpause, the cancel request (a transaction plus an after-commit eviction against a Redis that has only just resumed and may still be reconnecting) and both assertions. On a heavily loaded CI runner these could take more than 2 s. The assertion on line 249 would then fail, and the test would fail even though the code is correct. The failure is a false negative in the safe direction: no defect slips through. The 2 s window is also the same as the timing bound in readsFallBackToTheDatabaseWhileRedisIsDown, so that test has no extra slack either.",
+    "recommendation" : "Keep 2 s if CI history shows the test is stable. Otherwise, make the clock that CacheErrorPolicy reads controllable in OrderCacheTest so the window does not depend on wall time, or assert bypassing() only before the cancel and check the CANCELLED read after the window ends.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "REL-001",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
+    "line" : 133,
+    "category" : "SILENT_BACKGROUND_FAILURE",
+    "description" : "Restated from round 7 because the delta touches this line. When sweepOnce() ends with something other than the RuntimeException caught in the evict loop (an Error, or a RuntimeException from clock.instant(), List.copyOf or drop()), afterSweep reschedules after afterUnexpectedFailure (30 s in production). The throwable then goes into the ScheduledFutureTask, which nothing reads: no log line and no metric. In production, evictions stall for 30 s and the only sign is the pending gauge rising. anUnexpectedErrorDoesNotStopEvictions checks recovery, not visibility. With the fallback now injectable, a test of a logged or counted failure would be fast.",
+    "recommendation" : "Catch Throwable in sweep() before the finally, log it at error level and increment a counter (for example FAILURES with reason=unexpected), then rethrow Errors if desired. Assert the counter in OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "I did not observe any test run: ./mvnw -B clean verify (88 tests reported), the seeded-defect harness, or the CI seeded-defect job's run time against its 60-minute limit. The claim that the delta brings the job within its limit is the author's.", "I did not observe that OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions still fails with the finally block removed now that the fallback is 100 ms. This rests on my reading: without the reschedule, sweepScheduled stays true and the later key is never swept.", "How much timing margin OrderCacheTest.aCancelDuringTheReadBypassStillEvicts and readsFallBackToTheDatabaseWhileRedisIsDown have with the 2 s bypass on real CI hardware (Docker pause/unpause latency, Lettuce reconnect after unpause); I estimated this by reading only.", "I did not check whether any seeded-defect case under java-spring-boot/examples/defects depends on the 3 s bypass window for detection. I saw no reference to bypass-for there, but I did not re-run the harness.", "Everything listed as unverified in my round-7 review still applies, unchanged by this delta: real PostgreSQL failover exception translation, Kafka runtime and DLT-failure behaviour, Redis/Lettuce outage behaviour, pool saturation under load, graceful-shutdown ordering, and the maintainer's deploy rule.", "The .reviews/*.json files added in 4e2a9e8 are review records, not code; I did not review them for reliability impact." ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
+    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:30.902382Z"
+  }
+}

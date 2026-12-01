@@ -7,14 +7,23 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Remembers which order a client's Idempotency-Key produced, and for which request. */
+/**
+ * Remembers which order a customer's Idempotency-Key produced, and for which request. Keys are
+ * scoped to the customer: the same key from another customer is a different request.
+ */
 @Entity
 @Table(name = "idempotency_keys")
 public class IdempotencyKeyEntity {
+  /** The unique constraint on (tenant_id, customer_id, idem_key), from migration V3. */
+  public static final String UNIQUE_KEY = "idempotency_keys_tenant_customer_key";
+
   @Id private UUID id;
 
   @Column(name = "tenant_id", nullable = false, updatable = false)
   private String tenantId;
+
+  @Column(name = "customer_id", nullable = false, updatable = false)
+  private String customerId;
 
   @Column(name = "idem_key", nullable = false, updatable = false)
   private String key;
@@ -31,13 +40,24 @@ public class IdempotencyKeyEntity {
   protected IdempotencyKeyEntity() {}
 
   public IdempotencyKeyEntity(
-      UUID id, String tenantId, String key, String requestHash, UUID orderId, Instant createdAt) {
+      UUID id,
+      String tenantId,
+      String customerId,
+      String key,
+      String requestHash,
+      UUID orderId,
+      Instant createdAt) {
     this.id = id;
     this.tenantId = tenantId;
+    this.customerId = customerId;
     this.key = key;
     this.requestHash = requestHash;
     this.orderId = orderId;
     this.createdAt = createdAt;
+  }
+
+  public String getKey() {
+    return key;
   }
 
   public String getRequestHash() {

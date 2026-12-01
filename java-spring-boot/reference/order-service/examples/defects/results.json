@@ -63,7 +63,10 @@
         "spotbugs": [],
         "archunit": [],
         "repo-tests": [
-          "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately"
+          "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
+          "OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",
+          "OrderCacheTest.retryingACancelClearsAStaleEntry",
+          "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
         ],
         "gitleaks": [],
         "case-test": [
@@ -173,7 +176,16 @@
           "InventoryImportTest.importsAndRestocks",
           "InventoryImportTest.negativeOrIncompleteLinesAreRejected",
           "OrderApiTest.statsCanBeReadRepeatedlyWithoutExhaustingThePool",
+          "OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock",
+          "OrderApiTest.theSameKeyInAnotherTenantIsANewOrder",
           "OrderApiTest.unknownProductIsRejected",
+          "OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",
+          "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
+          "OrderCacheTest.anUnreadablePaymentIsDeadLetteredWithoutHoldingUpTheNextOne",
+          "OrderCacheTest.paymentsKeepFlowingDuringARedisOutageAndTheCacheIsClearedAfterIt",
+          "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
+          "OrderCacheTest.retryingACancelClearsAStaleEntry",
+          "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns",
           "OrderMetricsTest.ordersPlacedIsTaggedByTenantOnly",
           "OrderNotifierTest.aFailingNotificationDoesNotFailTheOrder",
           "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit",
@@ -285,9 +297,16 @@
         ],
         "repo-tests": [
           "OrderApiTest.aCustomerCannotReadOrCancelAnotherCustomersOrder",
+          "OrderApiTest.anotherCustomersKeyIsANewOrderNotAReplay",
           "OrderApiTest.cancellingReleasesStockAndIsVisibleImmediately",
           "OrderApiTest.responsesDoNotExposeInternalFields",
-          "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder"
+          "OrderApiTest.staffOfAnotherTenantCannotSeeTheOrder",
+          "OrderCacheTest.aCancelDuringTheReadBypassStillEvicts",
+          "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
+          "OrderCacheTest.paymentsKeepFlowingDuringARedisOutageAndTheCacheIsClearedAfterIt",
+          "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown",
+          "OrderCacheTest.retryingACancelClearsAStaleEntry",
+          "OrderCacheTest.theEvictionIsDoneBeforeTheCancelReturns"
         ],
         "gitleaks": [],
         "case-test": [
@@ -739,6 +758,7 @@
         ],
         "archunit": [],
         "repo-tests": [
+          "OrderCacheTest.aRedeliveredPaymentClearsAStaleEntry",
           "PaymentEventsTest.aDuplicateDeliveryIsRecordedOnce"
         ],
         "gitleaks": [],
@@ -842,7 +862,10 @@
         ],
         "repo-tests": [
           "OrderApiTest.aFailedItemReservesNothing",
+          "OrderApiTest.aRequestWaitingTooLongForItsKeyGets409",
+          "OrderApiTest.aRetryRacingForTheLastUnitsReplaysTheOrder",
           "OrderApiTest.replayingTheSameKeyReturnsTheSameOrderAndReservesOnce",
+          "OrderApiTest.simultaneousRequestsWithTheSameKeyPlaceOneOrder",
           "OrderNotifierTest.notificationRunsAsynchronouslyAfterCommit"
         ],
         "gitleaks": [],

@@ -12,9 +12,22 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Review aggregator and engineering decision. A change passes only if every required reviewer has a
- * completed, schema-valid review bound to the current diff, no HIGH or CRITICAL finding is left
- * unverified, every claimed verification names evidence present in the repository, and no reviewer
- * escalated (unless a human approved the escalation).
+ * completed, schema-valid review, written by that reviewer and bound to the current diff, that
+ * approves the change; no HIGH or CRITICAL finding is left unverified or set aside without a human;
+ * every claimed verification names evidence present in the repository; and no reviewer escalated
+ * (unless a human approved the escalation).
+ *
+ * <table>
+ *   <caption>Gate decision</caption>
+ *   <tr><th>Review</th><th>Gate</th></tr>
+ *   <tr><td>missing, invalid, stale, incomplete, or another reviewer's</td><td>block</td></tr>
+ *   <tr><td>decision CHANGES_REQUIRED</td><td>block</td></tr>
+ *   <tr><td>decision ESCALATE</td><td>block until a human approves</td></tr>
+ *   <tr><td>HIGH or CRITICAL finding, verification required</td><td>block</td></tr>
+ *   <tr><td>HIGH or CRITICAL finding, not-applicable</td><td>block until a human approves</td></tr>
+ *   <tr><td>verification passed with no evidence in the repository</td><td>block</td></tr>
+ *   <tr><td>APPROVED, every required verification passed</td><td>pass</td></tr>
+ * </table>
  */
 final class ReviewGate {
   private static final Set<String> BLOCKING = Set.of("CRITICAL", "HIGH");
@@ -58,6 +71,18 @@ final class ReviewGate {
                 + "; the change has been modified since, review it again");
         continue;
       }
+      String author = review.get("reviewer").asString();
+      if (!reviewer.equals(author)) {
+        problems.add(
+            reviewer
+                + ": review is written by "
+                + author
+                + ", not "
+                + reviewer
+                + "; record it with tools/review/review.sh record --reviewer "
+                + reviewer);
+        continue;
+      }
       if (!"completed".equals(review.get("status").asString())) {
         problems.add(
             reviewer + ": review is incomplete; unverified: " + review.get("unverified_areas"));
@@ -66,7 +91,12 @@ final class ReviewGate {
       if (!review.get("unverified_areas").isEmpty()) {
         warnings.add(reviewer + ": did not verify " + review.get("unverified_areas"));
       }
-      if ("ESCALATE".equals(review.get("decision").asString()) && !escalationApproved) {
+      String verdict = review.get("decision").asString();
+      if ("CHANGES_REQUIRED".equals(verdict)) {
+        problems.add(
+            reviewer + ": requested changes; fix them and record a new review of the changed code");
+      }
+      if ("ESCALATE".equals(verdict) && !escalationApproved) {
         problems.add(
             reviewer
                 + ": escalated to a human; a maintainer must resolve it (label review-escalation-approved)");
@@ -104,6 +134,17 @@ final class ReviewGate {
                   + " is unverified: add the "
                   + finding.at("/verification/type").asString()
                   + " it requires and record the review again");
+        } else if ("not-applicable".equals(status)
+            && BLOCKING.contains(severity)
+            && !escalationApproved) {
+          problems.add(
+              reviewer
+                  + ": "
+                  + severity
+                  + " "
+                  + key
+                  + " is set aside as not-applicable; accepting that risk is a human decision"
+                  + " (label review-escalation-approved), or prove the fix with a test");
         }
       }
     }

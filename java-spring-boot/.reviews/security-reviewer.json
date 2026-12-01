@@ -1,0 +1,27 @@
+{
+  "reviewer" : "security-reviewer",
+  "status" : "completed",
+  "summary" : "Round 7 delta (8f620a7) re-reviewed against the whole fix/review-p0 change approved at 00e5d71. The delta adds no input, sink, authorization path, tenant boundary, secret, log field, actuator setting or dependency. The new package-private OrderCacheEvictions constructor can only be called from inside the package. The public @Autowired constructor still passes MAX_BACK_OFF (30 s), so production behaviour does not change. The eviction key stays tenantId:orderId, so tenant isolation of cache eviction is unchanged. orders.cache.bypass-for=2s is set only in src/test/resources/application-test.properties, and the production default stays @Value(\"${orders.cache.bypass-for:30s}\") in CacheErrorPolicy. Lowering the timeouts weakens no assertion. Each timing change can only make a test fail when it should pass, never pass when it should fail. Tracked follow-ups (DLT payload/headers exposure, replay 404 detail including the order id, reviewer identity self-asserted, and others) are all still LOW in my judgement and are not repeated.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/test/resources/application-test.properties",
+    "line" : 9,
+    "category" : "TEST_TIMING_MARGIN",
+    "description" : "Input: a slow CI runner. State: OrderCacheTest.aCancelDuringTheReadBypassStillEvicts starts the bypass with a failed read while Redis is paused (Redis timeout 500ms), resumes Redis, performs the cancel, then asserts cachePolicy.bypassing() is still true. Wrong outcome: with bypass-for cut from 3 s to 2 s, the time left for resuming Redis and the cancel request after the bypass starts is about 1 s shorter. On a slow runner the window can close before the assertion, and the test fails even though the code is correct. Nothing can falsely pass, so the security guard on stale reads after a cancel is not weakened.",
+    "recommendation" : "Keep 2 s if CI shows the margin is enough. If the test turns flaky, make the bypass window depend on the test clock or set it per test, instead of raising the global value or removing the assertion.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  } ],
+  "unverified_areas" : [ "I did not run ./mvnw -B clean verify (the author reports 88 tests passing) or the seeded-defect harness (the author reports 20/20). I could not observe whether the CI seeded-defect job now finishes within 60 minutes.", "I did not check whether OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions still fails reliably if the finally-based rescheduling is removed, now that it uses the 100 ms retry and a 5 s await.", "I did not measure the timing margin of OrderCacheTest.aCancelDuringTheReadBypassStillEvicts under bypass-for=2s on CI hardware.", "I did not re-trace the full branch diff beyond the delta. For unchanged code I relied on the round-6 security approval of 00e5d71 and the follow-up list in round6-summary.txt." ],
+  "decision" : "APPROVED",
+  "binding" : {
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
+    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:31.219165Z"
+  }
+}
