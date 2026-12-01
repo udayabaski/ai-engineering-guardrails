@@ -24,6 +24,13 @@ the project has no tagged release yet.
   classified by its content; diff headers are recognised only outside hunks (a removed `-- ...` SQL
   comment is content) and quoted file names are parsed.
 - `.reviews/` is code-owned. Breaking: open pull requests that relied on the label need the comment.
+- The Review workflow has two jobs. **Review evidence** runs the cited tests (the pull request's
+  code) and uploads only their reports; **Review coverage** builds the gate from source on a fresh
+  runner and decides from those reports without running pull request code. `review.sh` refuses
+  committed build output under `target/` and rebuilds the gate before each gate run; the gate's
+  classpath excludes `target/classes`, and reports are parsed with the JDK's own XML parser. The
+  classifier diffs with `--text`, so `.gitattributes` cannot hide a file's content. The
+  configuration validator requires the two-job split and rejects committed `target/` output.
 
 ### Changed
 - CI: the order-service seeded-defect job runs as two parallel shards

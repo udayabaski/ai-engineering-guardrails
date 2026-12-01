@@ -54,6 +54,8 @@ final class Git {
                 "--no-color",
                 "--no-ext-diff",
                 "--no-renames",
+                // Content as text even where .gitattributes (not code-owned) marks a file binary.
+                "--text",
                 "--relative",
                 mergeBase,
                 "HEAD"));

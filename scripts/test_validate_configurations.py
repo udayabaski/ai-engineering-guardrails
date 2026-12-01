@@ -5,6 +5,7 @@ Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
 import importlib.util
 import io
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -212,6 +213,11 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         out = self.run_main({".github/workflows/review.yml": weakened})
         self.assertIn("no longer excludes the pull request author", out)
         self.assertIn("no longer drops edited comments", out)
+        one_job = shipped.replace(' --evidence-dir "$RUNNER_TEMP/review-evidence"', "")
+        self.assertIn("the gate must read reports from a separate evidence job",
+                      self.run_main({".github/workflows/review.yml": one_job}))
+        no_evidence = shipped.replace("review.sh evidence", "echo skipped")
+        self.assertIn("no job runs review.sh evidence", self.run_main({".github/workflows/review.yml": no_evidence}))
         legacy = shipped.replace('.user.type == "User"', '.author_association == "MEMBER"')
         self.assertIn("filters approvals by author_association", self.run_main({".github/workflows/review.yml": legacy}))
 
@@ -232,6 +238,25 @@ class Triggers(unittest.TestCase):
     def test_pull_request_with_types(self):
         text = "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, labeled]\njobs:\n"
         self.assertEqual({"push", "pull_request"}, vc.triggers(text))
+
+
+class CommittedBuildOutput(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_tracked_target_files_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            planted = root / "java-spring-boot/target/test-classes/x/ReviewCli.class"
+            planted.parent.mkdir(parents=True)
+            planted.write_bytes(b"\xca\xfe")
+            (root / "java-spring-boot/pom.xml").write_text("<project/>")
+            (root / "pom.xml").write_text("<project/>")
+            (root / "src/main/java/target").mkdir(parents=True)  # a package named target is fine
+            (root / "src/main/java/target/Ok.java").write_text("class Ok {}")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "-f", "."], check=True)
+            problems = vc.committed_build_output(root)
+            self.assertEqual(1, len(problems))
+            self.assertIn("java-spring-boot/target/test-classes/x/ReviewCli.class", problems[0])
 
 
 class Repository(unittest.TestCase):

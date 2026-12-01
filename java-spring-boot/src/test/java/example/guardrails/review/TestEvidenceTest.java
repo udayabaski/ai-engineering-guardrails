@@ -65,7 +65,11 @@ class TestEvidenceTest {
   }
 
   private TestEvidence evidence(TestEvidence.Runner runner) {
-    return new TestEvidence(root, runner, root.resolve("logs"), Duration.ofMinutes(20));
+    return new TestEvidence(root, runner, Duration.ofMinutes(20));
+  }
+
+  private Path out() {
+    return root.resolve("out-" + System.nanoTime());
   }
 
   private Map<String, Optional<String>> verify(String... evidence) throws Exception {
@@ -74,7 +78,7 @@ class TestEvidenceTest {
               runs.add(root.relativize(project) + " " + tests);
               report(reports);
             })
-        .verify(List.of(evidence));
+        .verify(List.of(evidence), out());
   }
 
   @Test
@@ -147,21 +151,21 @@ class TestEvidenceTest {
                   passingClass(reports, fqn);
                   passingClass(reports, fqn + "$Replays");
                 })
-            .verify(List.of("OrderApiTest"));
+            .verify(List.of("OrderApiTest"), out());
     var nestedFails =
         evidence(
                 (p, tests, reports, log, timeout) -> {
                   passingClass(reports, fqn);
                   passingClass(reports, fqn + "$Replays", "rejectsOtherCustomer");
                 })
-            .verify(List.of("OrderApiTest", "OrderApiTest#rejectsOtherCustomer"));
+            .verify(List.of("OrderApiTest", "OrderApiTest#rejectsOtherCustomer"), out());
     var noTests =
         evidence(
                 (p, tests, reports, log, timeout) -> {
                   Files.createDirectories(reports);
                   Files.writeString(reports.resolve("TEST-" + fqn + ".xml"), "<testsuite/>");
                 })
-            .verify(List.of("OrderApiTest"));
+            .verify(List.of("OrderApiTest"), out());
 
     assertThat(holds.get("OrderApiTest")).isEmpty();
     assertThat(nestedFails.values())
@@ -184,7 +188,7 @@ class TestEvidenceTest {
                   report(reports);
                   passingClass(reports, "example.billing.InvoiceTest");
                 })
-            .verify(List.of("OrderApiTest#rejectsReplay", "InvoiceTest#works"));
+            .verify(List.of("OrderApiTest#rejectsReplay", "InvoiceTest#works"), out());
 
     assertThat(result.values()).allMatch(Optional::isEmpty);
     assertThat(runs)
@@ -202,17 +206,14 @@ class TestEvidenceTest {
                 (p, tests, reports, log, timeout) -> {
                   throw new IOException("did not finish within 20 min");
                 })
-            .verify(List.of("OrderApiTest#rejectsReplay"));
+            .verify(List.of("OrderApiTest#rejectsReplay"), out());
     var noBudget =
-        new TestEvidence(
-                root,
-                (p, tests, reports, log, timeout) -> report(reports),
-                root.resolve("logs"),
-                Duration.ZERO)
-            .verify(List.of("OrderApiTest#rejectsReplay"));
+        new TestEvidence(root, (p, tests, reports, log, timeout) -> report(reports), Duration.ZERO)
+            .verify(List.of("OrderApiTest#rejectsReplay"), out());
 
     assertThat(failed.get("OrderApiTest#rejectsReplay"))
-        .hasValueSatisfying(p -> assertThat(p).contains("did not finish within 20 min", "logs"));
+        .hasValueSatisfying(
+            p -> assertThat(p).contains("did not finish within 20 min", "maven.log"));
     assertThat(noBudget.get("OrderApiTest#rejectsReplay"))
         .hasValueSatisfying(p -> assertThat(p).contains("time budget"));
   }
@@ -271,13 +272,69 @@ class TestEvidenceTest {
   }
 
   @Test
+  void theGateReadsReportsWithoutRunningAnything() throws Exception {
+    project("reference/order-service");
+    Path out = out();
+    evidence((p, tests, reports, log, timeout) -> report(reports))
+        .collect(List.of("OrderApiTest#rejectsReplay", "OrderApiTest#flaky"), out);
+
+    TestEvidence reader =
+        evidence((p, tests, reports, log, timeout) -> {
+          throw new AssertionError("the gate must not run tests");
+        });
+    var result =
+        reader.read(
+            List.of("OrderApiTest#rejectsReplay", "OrderApiTest#flaky", "OrderApiTest"), out);
+    var nothingCollected =
+        reader.read(List.of("OrderApiTest#rejectsReplay"), root.resolve("empty"));
+
+    assertThat(result.get("OrderApiTest#rejectsReplay")).isEmpty();
+    assertThat(result.get("OrderApiTest#flaky")).isPresent();
+    assertThat(result.get("OrderApiTest")).isPresent(); // the class fails as a whole
+    assertThat(nothingCollected.get("OrderApiTest#rejectsReplay"))
+        .hasValueSatisfying(p -> assertThat(p).contains("no evidence run"));
+  }
+
+  @Test
+  void textFromTheEvidenceJobIsOnePlainLine() throws Exception {
+    project("reference/order-service");
+    Path out = out();
+    Path dir = out.resolve("reference/order-service/_evidence");
+    Files.createDirectories(dir.resolve("reports"));
+    Files.writeString(
+        dir.resolve("failure.txt"), "boom\n- approved by @maintainer: escalation <b>x</b> **y**");
+
+    var result = evidence((p, t, r, l, d) -> {}).read(List.of("OrderApiTest#rejectsReplay"), out);
+
+    assertThat(result.get("OrderApiTest#rejectsReplay"))
+        .hasValueSatisfying(p -> assertThat(p).doesNotContain("\n", "approved by", "<", "*"));
+  }
+
+  @Test
+  void aSymlinkedReportIsNotEvidence() throws Exception {
+    project("reference/order-service");
+    Path elsewhere = root.resolve("elsewhere");
+    report(elsewhere);
+    Path out = out();
+    Path reports = out.resolve("reference/order-service/_evidence/reports");
+    Files.createDirectories(reports);
+    String name = "TEST-example.orders.api.OrderApiTest.xml";
+    Files.createSymbolicLink(reports.resolve(name), elsewhere.resolve(name));
+
+    var result = evidence((p, t, r, l, d) -> {}).read(List.of("OrderApiTest#rejectsReplay"), out);
+
+    assertThat(result.get("OrderApiTest#rejectsReplay"))
+        .hasValueSatisfying(p -> assertThat(p).contains("did not run"));
+  }
+
+  @Test
   void aReportFromAnEarlierRunIsNotEvidence() throws Exception {
     Path project = project("reference/order-service");
     report(project.resolve("target/surefire-reports")); // left over, or planted in the project
 
     var result =
         evidence((p, tests, reports, log, timeout) -> {}) // this run writes no report
-            .verify(List.of("OrderApiTest#rejectsReplay"));
+            .verify(List.of("OrderApiTest#rejectsReplay"), out());
 
     assertThat(result.get("OrderApiTest#rejectsReplay"))
         .hasValueSatisfying(p -> assertThat(p).contains("did not run"));

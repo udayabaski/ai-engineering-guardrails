@@ -637,6 +637,32 @@ class ReviewHarnessTest {
     assertThat(ReviewCli.run(repo, gate, empty(), env(repo, passes, approval)))
         .as("evidence held and the escalation is approved for this diff")
         .isZero();
+    // As in CI: one job runs the tests, the gate's job only reads their reports.
+    Path out = Files.createTempDirectory("review-evidence-test");
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"evidence", "--base", "main", "--out", out.toString()},
+                empty(),
+                env(repo, passes, "")))
+        .isZero();
+    TestEvidence.Runner forbidden =
+        (p, tests, reports, log, timeout) -> {
+          throw new AssertionError("the gate's job must not run the code under test");
+        };
+    String[] gateFromReports = {"gate", "--base", "main", "--evidence-dir", out.toString()};
+    assertThat(ReviewCli.run(repo, gateFromReports, empty(), env(repo, forbidden, approval)))
+        .as("decided from the evidence job's reports")
+        .isZero();
+    Path none = Files.createTempDirectory("review-evidence-none");
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"gate", "--base", "main", "--evidence-dir", none.toString()},
+                empty(),
+                env(repo, forbidden, approval)))
+        .as("no reports: the evidence does not hold")
+        .isEqualTo(1);
   }
 
   private static ReviewCli.Env env(Path repo, TestEvidence.Runner runner, String comments) {
@@ -653,6 +679,11 @@ class ReviewHarnessTest {
             .findFirst()
             .orElseThrow();
     assertThat(launch).doesNotContain("target/classes").contains("target/test-classes");
+    String script = Files.readString(Path.of("tools/review/review.sh"));
+    assertThat(script)
+        .as("refuses committed build output and rebuilds the gate from source")
+        .contains("git ls-files -- target")
+        .contains("rm -rf target/test-classes \"$cp_file\"");
   }
 
   private static void commit(Git git, Path file, String content) throws Exception {

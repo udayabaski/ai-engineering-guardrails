@@ -62,16 +62,19 @@ The pull request fails unless:
 2. no reviewer decided `CHANGES_REQUIRED`;
 3. no HIGH or CRITICAL finding has verification status `required`, and none is `not-applicable`
    unless a maintainer accepted that risk for this diff (see *Maintainer approval* below);
-4. every `passed` verification names a test that **ran and passed on this commit**: the gate runs each
-   cited test (`OrderApiTest#method`, `OrderApiTest.method`, a fully qualified name, or a class, which
-   must pass all its tests, including `@Nested` ones; cite a nested test by its outer class) in its own
-   Maven project and reads the Surefire
-   report from a fresh directory created for that run. A test that does not exist, does not compile,
-   fails, errors or is skipped does not count, and neither does a report from an earlier run.
-   Seeded-defect fixtures (`examples/`) are not evidence. All runs share a 20-minute budget
-   (`REVIEW_EVIDENCE_MINUTES`), below the job's 30 minutes, so a hung run is reported as evidence
-   that did not hold, with the rest of the summary. Each project's Maven output is kept in
-   `target/review-evidence/` and uploaded as the `review-evidence` artifact when the job fails;
+4. every `passed` verification names a test that **ran and passed on this commit**. Each cited test
+   (`OrderApiTest#method`, `OrderApiTest.method`, a fully qualified name, or a class, which must pass
+   all its tests, including `@Nested` ones; cite a nested test by its outer class) runs in its own
+   Maven project, and its Surefire report is written to a fresh directory created for that run. A
+   test that does not exist, does not compile, fails, errors or is skipped does not count, and
+   neither does a report from an earlier run. Seeded-defect fixtures (`examples/`) are not evidence.
+   In CI this takes two jobs, because the cited tests run the pull request's code: **Review
+   evidence** runs them (`review.sh evidence`) and uploads only their reports and Maven logs (the
+   `review-evidence` artifact); **Review coverage**, on a fresh runner, builds the gate from source
+   (never from committed build output) and decides from those reports (`review.sh gate
+   --evidence-dir`) without running any pull request code. All runs share a 20-minute budget
+   (`REVIEW_EVIDENCE_MINUTES`), below the evidence job's 30 minutes, so a hung run is reported as
+   evidence that did not hold. Run locally without `--evidence-dir`, the gate runs the tests itself;
 5. every `policy_id` exists in `guardrails.yaml` (or is `OTHER`);
 6. no reviewer decided `ESCALATE`, unless a maintainer approved that escalation for this diff.
 
@@ -97,7 +100,8 @@ longer used; a pull request that relied on it fails until a maintainer posts the
 A sole maintainer cannot approve their own pull request this way. That is deliberate: fix the
 finding, or use the repository's admin merge bypass, which GitHub records.
 
-Re-running the job runs the cited tests again, so an approval takes about as long as the first run.
+Re-run the failed jobs: GitHub re-runs the evidence job too, so an approval takes about as long as
+the first run.
 
 Findings from different reviewers on the same file, line and category are merged. Unverified areas
 are reported as warnings. The summary appears in the job's step summary.
@@ -116,10 +120,11 @@ are reported as warnings. The summary appears in the job's step summary.
 - **An approval comment comes from the maintainer's account.** An agent that can post comments with
   another maintainer's credentials could post one too; posting approvals is a human action, and
   agents must not do it (AGENTS.md: never bypass a gate).
-- **Code under test runs in the evidence run.** A cited test that passes executes the change's
-  production code, which could in principle write a forged report into the run's report directory.
-  The directory is fresh and outside the project, which makes this harder, not impossible; the
-  human review of the change is the remaining check.
+- **A test result is only as honest as the code under test.** A cited test executes the change's
+  production code, which could forge its own test report in the evidence job. It cannot reach the
+  gate: the gate runs in another job, builds itself from code-owned sources, reads only the report
+  files the cited tests name (no symlinks, one plain line of any failure text), and runs no pull
+  request code. The human review of the change is the remaining check.
 - **Evidence is a test.** A static-analysis rule is evidence when a test enforces it (ArchUnit rules
   are tests: `ArchitectureTest#RULE_NAME`); PMD and SpotBugs rules are not run by the gate.
 - **A reviewer finding is not proof.** The gate makes sure reviews happened and were closed with

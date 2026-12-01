@@ -2,6 +2,7 @@ package example.guardrails.review;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,8 +24,10 @@ import org.w3c.dom.NodeList;
 /**
  * Verifies that a reviewer's evidence holds on this commit: the named test exists, runs, and
  * passes. "The test file exists" is not evidence: the method may not exist, may not run, or may
- * fail. So each cited test is run here, in its own Maven project, and its Surefire report is read
- * from a fresh directory the gate created for that run (an earlier report is never read).
+ * fail. So each cited test is run in its own Maven project, and its Surefire report is read from a
+ * fresh directory created for that run (an earlier report is never read). In CI, {@link #collect}
+ * runs the tests in a job of its own and the gate's job only calls {@link #read}: the code under
+ * test never runs where the gate decides.
  *
  * <p>Evidence names a test class, optionally with a method: {@code OrderApiTest#rejectsReplay},
  * {@code OrderApiTest.rejectsReplay}, {@code example.orders.api.OrderApiTest#rejectsReplay} or
@@ -55,17 +58,12 @@ final class TestEvidence {
 
   private final Path root;
   private final Runner runner;
-  private final Path logs;
   private final Duration budget;
 
-  /**
-   * {@code logs}: where each project's Maven output is kept; {@code budget}: the time all runs
-   * share.
-   */
-  TestEvidence(Path root, Runner runner, Path logs, Duration budget) {
+  /** {@code budget}: the time all runs share. */
+  TestEvidence(Path root, Runner runner, Duration budget) {
     this.root = root;
     this.runner = runner;
-    this.logs = logs;
     this.budget = budget;
   }
 
@@ -114,67 +112,112 @@ final class TestEvidence {
   }
 
   /**
-   * Checks every piece of evidence; the result maps each one to the reason it does not hold, or to
-   * empty when the test ran and passed.
+   * Runs and reads in one step, writing into {@code out}: for a local run, where the person running
+   * the gate is the author of the code under test.
    */
-  Map<String, Optional<String>> verify(List<String> evidence) throws IOException {
+  Map<String, Optional<String>> verify(List<String> evidence, Path out) throws IOException {
+    collect(evidence, out);
+    return read(evidence, out);
+  }
+
+  /**
+   * Runs the cited tests, one Maven run per project, and leaves for each project under {@code out}
+   * its Surefire reports, its Maven log and, if the run failed, the reason. This runs the code
+   * under test: in CI it runs in a job of its own, and only {@code out} leaves that job.
+   */
+  void collect(List<String> evidence, Path out) throws IOException {
     Instant deadline = Instant.now().plus(budget);
-    Map<String, Optional<String>> result = new LinkedHashMap<>();
+    Map<Path, List<Target>> byProject = new TreeMap<>();
+    resolveAll(evidence)
+        .targets()
+        .values()
+        .forEach(t -> byProject.computeIfAbsent(t.project(), p -> new ArrayList<>()).add(t));
+    for (Map.Entry<Path, List<Target>> entry : byProject.entrySet()) {
+      Path dir = evidenceDir(out, entry.getKey());
+      Path reports = dir.resolve("reports");
+      Files.createDirectories(reports);
+      Path log = dir.resolve("maven.log");
+      Duration left = Duration.between(Instant.now(), deadline);
+      String failure = null;
+      if (left.isNegative() || left.isZero()) {
+        failure = "not run: the evidence time budget (" + budget.toMinutes() + " min) was used up";
+      } else {
+        try {
+          runner.run(
+              entry.getKey(),
+              String.join(",", entry.getValue().stream().map(Target::name).distinct().toList()),
+              reports,
+              log,
+              left);
+        } catch (IOException e) {
+          failure = "the test run failed (" + e.getMessage() + "); see its maven.log";
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          failure = "the test run was interrupted; see its maven.log";
+        }
+      }
+      if (failure != null) {
+        Files.writeString(dir.resolve("failure.txt"), failure);
+      }
+    }
+  }
+
+  /**
+   * Reads what {@link #collect} left in {@code out}: the result maps each piece of evidence to the
+   * reason it does not hold, or to empty when the test ran and passed. Runs no code under test;
+   * reads only the report files the cited tests name.
+   */
+  Map<String, Optional<String>> read(List<String> evidence, Path out) throws IOException {
+    Resolved resolved = resolveAll(evidence);
+    Map<String, Optional<String>> result = new LinkedHashMap<>(resolved.problems());
+    for (Map.Entry<String, Target> entry : resolved.targets().entrySet()) {
+      Target target = entry.getValue();
+      Path dir = evidenceDir(out, target.project());
+      Path failure = dir.resolve("failure.txt");
+      Path reports = dir.resolve("reports");
+      Optional<String> problem;
+      if (Files.isRegularFile(failure, LinkOption.NOFOLLOW_LINKS)) {
+        problem = Optional.of(target.name() + ": " + oneLine(Files.readString(failure)));
+      } else if (!Files.isDirectory(reports, LinkOption.NOFOLLOW_LINKS)) {
+        problem = Optional.of(target.name() + " did not run (no evidence run for its project)");
+      } else {
+        problem = outcome(target, reports);
+      }
+      result.put(entry.getKey(), problem);
+    }
+    return result;
+  }
+
+  /**
+   * Where a project's evidence goes: the project's path relative to the root, under {@code out}.
+   */
+  private Path evidenceDir(Path out, Path project) {
+    return out.resolve(root.relativize(project).toString()).resolve("_evidence");
+  }
+
+  private record Resolved(Map<String, Target> targets, Map<String, Optional<String>> problems) {}
+
+  private Resolved resolveAll(List<String> evidence) throws IOException {
     Map<String, Target> targets = new LinkedHashMap<>();
+    Map<String, Optional<String>> problems = new LinkedHashMap<>();
     for (String text : evidence) {
-      if (result.containsKey(text) || targets.containsKey(text)) {
+      if (targets.containsKey(text) || problems.containsKey(text)) {
         continue;
       }
       Resolution resolution = resolve(text);
       if (resolution.problem() != null) {
-        result.put(text, Optional.of(resolution.problem()));
+        problems.put(text, Optional.of(resolution.problem()));
       } else {
         targets.put(text, resolution.target());
       }
     }
-    Map<Path, List<Target>> byProject = new TreeMap<>();
-    targets
-        .values()
-        .forEach(t -> byProject.computeIfAbsent(t.project(), p -> new ArrayList<>()).add(t));
-    Map<Path, Path> reportsOf = new LinkedHashMap<>();
-    Map<Path, String> failureOf = new LinkedHashMap<>();
-    Files.createDirectories(logs);
-    for (Map.Entry<Path, List<Target>> entry : byProject.entrySet()) {
-      Path project = entry.getKey();
-      String label = root.relativize(project).toString().replace('/', '_');
-      Path log = logs.resolve((label.isEmpty() ? "root" : label) + "-evidence.log");
-      Duration left = Duration.between(Instant.now(), deadline);
-      if (left.isNegative() || left.isZero()) {
-        failureOf.put(
-            project,
-            "not run: the evidence time budget (" + budget.toMinutes() + " min) was used up");
-        continue;
-      }
-      Path reports = Files.createTempDirectory("review-evidence-");
-      reportsOf.put(project, reports);
-      try {
-        runner.run(
-            project,
-            String.join(",", entry.getValue().stream().map(Target::name).distinct().toList()),
-            reports,
-            log,
-            left);
-      } catch (IOException e) {
-        failureOf.put(project, "the test run failed (" + e.getMessage() + "); see " + log);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        failureOf.put(project, "the test run was interrupted; see " + log);
-      }
-    }
-    targets.forEach((text, target) -> {
-      String failure = failureOf.get(target.project());
-      result.put(
-          text,
-          failure != null
-              ? Optional.of(target.name() + ": " + failure)
-              : outcome(target, reportsOf.get(target.project())));
-    });
-    return result;
+    return new Resolved(targets, problems);
+  }
+
+  /** Text from the evidence job is untrusted: one plain line, bounded, no markup. */
+  private static String oneLine(String text) {
+    String line = abbreviate(text).replaceAll("[^\\p{Alnum} .,:;()/#$_-]", "?");
+    return line.isBlank() ? "the test run failed" : line;
   }
 
   private record Resolution(@Nullable Target target, @Nullable String problem) {}
@@ -238,12 +281,14 @@ final class TestEvidence {
     List<Path> files = new ArrayList<>();
     if (reports != null) {
       Path main = reports.resolve("TEST-" + target.className() + ".xml");
-      if (Files.isRegularFile(main)) {
+      if (Files.isRegularFile(main, LinkOption.NOFOLLOW_LINKS)) {
         files.add(main);
       }
       try (Stream<Path> nested = Files.list(reports)) {
         nested
             .filter(p -> p.getFileName().toString().startsWith("TEST-" + target.className() + "$"))
+            .filter(p -> p.getFileName().toString().endsWith(".xml"))
+            .filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
             .forEach(files::add);
       } catch (IOException e) {
         return Optional.of(target.name() + ": unreadable test reports: " + e.getMessage());
@@ -275,7 +320,7 @@ final class TestEvidence {
                   target.name()
                       + " ran but did not pass ("
                       + bad
-                      + (message.isBlank() ? "" : ": " + abbreviate(message))
+                      + (message.isBlank() ? "" : ": " + oneLine(message))
                       + ")");
             }
           }

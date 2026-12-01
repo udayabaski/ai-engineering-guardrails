@@ -2,26 +2,65 @@ name: Review
 # Risk-based review gate (docs/review-orchestration.md). Every reviewer the change requires (risk
 # classifier, guardrails.yaml) must have a completed review, valid against
 # docs/review-result.schema.json and bound to this exact diff; unverified HIGH/CRITICAL findings and
-# unresolved escalations block, and every test cited as evidence is run here and must pass. A
+# unresolved escalations block, and every test cited as evidence must have run and passed. A
 # maintainer (admin or maintain permission, not the pull request author) resolves an escalation (or
 # accepts a set-aside HIGH finding) with a pull request comment that names the diff fingerprint, as
-# the failed job prints it, then re-runs the failed Review job: comments are read when the job runs,
-# so the approval counts only for the diff it names.
+# the failed job prints it, then re-runs the failed jobs: comments are read when the job runs, so the
+# approval counts only for the diff it names.
+#
+# Two jobs, because the cited tests run the pull request's code. The evidence job runs them and
+# hands on only their reports; the gate's job, on a fresh runner, builds the gate from source and
+# decides from those reports without running any pull request code.
 on:
   # Called by ci.yml (the single required check, Engineering Guardrails Gate).
   workflow_call:
 permissions:
   contents: read
 jobs:
+  evidence:
+    name: Review evidence
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    # Runs the tests reviewers cite as evidence, including Testcontainers tests.
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: java-spring-boot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # Runs the pull request's code: nothing from this job is trusted but the test results.
+      - run: tools/review/review.sh evidence --base "origin/${{ github.base_ref }}" --out "$RUNNER_TEMP/review-evidence"
+        env:
+          # Shared by all evidence runs; below the job limit, so the reports are always uploaded.
+          REVIEW_EVIDENCE_MINUTES: '20'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: review-evidence
+          path: ${{ runner.temp }}/review-evidence/
+          if-no-files-found: ignore
+          retention-days: 7
   review:
     name: Review coverage
-    if: github.event_name == 'pull_request'
+    needs: [evidence]
+    # Decides even when the evidence job failed: missing reports mean the evidence does not hold.
+    if: always() && github.event_name == 'pull_request'
     permissions:
       contents: read
       pull-requests: read
     runs-on: ubuntu-latest
-    # Runs the tests reviewers cite as evidence, including Testcontainers tests.
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: java-spring-boot
@@ -61,17 +100,13 @@ jobs:
                 >> "$RUNNER_TEMP/review-approvals.jsonl"
             fi
           done
-      - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # A missing artifact is judged by the gate (the cited tests did not run), not here.
+        continue-on-error: true
+        with:
+          name: review-evidence
+          path: ${{ runner.temp }}/review-evidence
+      - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}" --evidence-dir "$RUNNER_TEMP/review-evidence"
         env:
           REVIEW_APPROVALS: ${{ runner.temp }}/review-approvals.jsonl
           REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          # Shared by all evidence runs; below the job limit, so the gate always writes its summary.
-          REVIEW_EVIDENCE_MINUTES: '20'
-      - name: Keep evidence logs
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: review-evidence
-          path: java-spring-boot/target/review-evidence/
-          if-no-files-found: ignore
-          retention-days: 7

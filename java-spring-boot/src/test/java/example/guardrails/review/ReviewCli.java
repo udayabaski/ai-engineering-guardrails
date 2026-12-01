@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -28,7 +29,10 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * <pre>
  *   plan   [--base REF]                    which reviewers this change needs, and why
  *   record --reviewer NAME [--base REF]    validate a reviewer's JSON (stdin) and bind it to the diff
- *   gate   [--base REF]                    fail unless every required review is present, current and clean
+ *   evidence --out DIR [--base REF]        run the cited tests, leave their reports in DIR (CI: own job)
+ *   gate   [--evidence-dir DIR] [--base REF]
+ *                                          fail unless every required review is present, current and
+ *                                          clean; reads the reports in DIR, or runs the tests itself
  * </pre>
  */
 public final class ReviewCli {
@@ -39,14 +43,14 @@ public final class ReviewCli {
   /**
    * What the gate takes from its surroundings, so a test can supply it: how cited tests run, the
    * pull request's approval comments (JSON lines) and author, the time all evidence runs share, and
-   * where their output goes.
+   * where a local gate run (no --evidence-dir) keeps their reports and logs.
    */
   record Env(
       TestEvidence.Runner runner,
       String approvalComments,
       String pullRequestAuthor,
       Duration evidenceBudget,
-      Path logs) {
+      Path localEvidence) {
 
     /**
      * The workflow's environment: REVIEW_APPROVALS names the comments file, REVIEW_PR_AUTHOR the
@@ -83,9 +87,22 @@ public final class ReviewCli {
     return switch (command) {
       case "plan" -> printPlan(plan);
       case "record" -> record(project, git, option(args, "--reviewer", ""), mergeBase, diff, stdin);
-      case "gate" -> gate(project, registry, plan, diff, env);
+      case "evidence" -> {
+        String out = option(args, "--out", "");
+        if (out.isBlank()) {
+          System.err.println("usage: review.sh evidence --out DIR [--base REF]");
+          yield 2;
+        }
+        yield evidence(project, plan, diff, env, Path.of(out));
+      }
+      case "gate" -> {
+        String dir = option(args, "--evidence-dir", "");
+        yield gate(project, registry, plan, diff, env, dir.isEmpty() ? null : Path.of(dir));
+      }
       default -> {
-        System.err.println("usage: review.sh plan|record --reviewer NAME|gate [--base REF]");
+        System.err.println(
+            "usage: review.sh plan|record --reviewer NAME|evidence --out DIR"
+                + "|gate [--evidence-dir DIR] [--base REF]");
         yield 2;
       }
     };
@@ -148,8 +165,20 @@ public final class ReviewCli {
     return 0;
   }
 
-  private static int gate(Path project, JsonNode registry, Plan plan, String diff, Env env)
+  /**
+   * Runs the tests the current, required reviews cite as passed evidence and leaves their reports
+   * in {@code out}, for the gate to read in another job. Always exits 0: a test that fails or does
+   * not run is the gate's to judge.
+   */
+  private static int evidence(Path project, Plan plan, String diff, Env env, Path out)
       throws IOException {
+    List<String> cited = cited(plan, reviews(project), Git.fingerprint(diff));
+    new TestEvidence(project, env.runner(), env.evidenceBudget()).collect(cited, out);
+    System.out.println("Ran " + cited.size() + " cited test(s); reports in " + out);
+    return 0;
+  }
+
+  private static Map<String, JsonNode> reviews(Path project) throws IOException {
     Map<String, JsonNode> reviews = new HashMap<>();
     Path dir = project.resolve(Git.REVIEWS_DIR);
     if (Files.isDirectory(dir)) {
@@ -161,12 +190,11 @@ public final class ReviewCli {
         }
       }
     }
-    Set<String> policyIds = new HashSet<>();
-    registry.at("/policies").forEach(p -> policyIds.add(p.get("id").asString()));
-    JsonNode schema =
-        JSON.readTree(Files.readString(project.resolve("docs/review-result.schema.json")));
-    String fingerprint = Git.fingerprint(diff);
-    // Run every test a required reviewer cites as passed evidence, once, on this commit.
+    return reviews;
+  }
+
+  /** The evidence of passed findings in the required reviews bound to this diff. */
+  private static List<String> cited(Plan plan, Map<String, JsonNode> reviews, String fingerprint) {
     List<String> cited = new ArrayList<>();
     for (String reviewer : plan.reviewers().keySet()) {
       JsonNode review = reviews.get(reviewer);
@@ -183,8 +211,25 @@ public final class ReviewCli {
             });
       }
     }
+    return cited;
+  }
+
+  private static int gate(
+      Path project, JsonNode registry, Plan plan, String diff, Env env, @Nullable Path evidenceDir)
+      throws IOException {
+    Map<String, JsonNode> reviews = reviews(project);
+    Set<String> policyIds = new HashSet<>();
+    registry.at("/policies").forEach(p -> policyIds.add(p.get("id").asString()));
+    JsonNode schema =
+        JSON.readTree(Files.readString(project.resolve("docs/review-result.schema.json")));
+    String fingerprint = Git.fingerprint(diff);
+    List<String> cited = cited(plan, reviews, fingerprint);
+    TestEvidence tests = new TestEvidence(project, env.runner(), env.evidenceBudget());
+    // In CI the evidence job ran the tests; this job only reads their reports. Locally, run them.
     Map<String, Optional<String>> evidence =
-        new TestEvidence(project, env.runner(), env.logs(), env.evidenceBudget()).verify(cited);
+        evidenceDir == null
+            ? tests.verify(cited, env.localEvidence())
+            : tests.read(cited, evidenceDir);
     Map<String, String> approvals =
         Approvals.parse(env.approvalComments(), fingerprint, env.pullRequestAuthor());
     Decision decision =
