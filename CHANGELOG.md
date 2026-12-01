@@ -32,6 +32,9 @@ the project has no tagged release yet.
   classifier diffs with `--text`, so `.gitattributes` cannot hide a file's content. The
   configuration validator requires the two-job split, forbids a cache in the gate's job (jobs that
   run pull request code can write the Maven cache), and rejects committed `target/` output.
+- Security (SBOM and Trivy) and CodeQL no longer restore the Maven cache: jobs that run pull request
+  code can save it, and a poisoned CycloneDX plugin could drop a vulnerable dependency from the SBOM.
+  The validator rejects a cache in any job whose verdict judges the pull request.
 
 ### Changed
 - CI: the order-service seeded-defect job runs as two parallel shards

@@ -219,7 +219,10 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         gate_job = shipped.index("Review coverage")
         cached = shipped[:gate_job] + shipped[gate_job:].replace("java-version: '25'\n",
                                                                  "java-version: '25'\n          cache: maven\n", 1)
-        self.assertIn("the gate's job restores a cache", self.run_main({".github/workflows/review.yml": cached}))
+        self.assertIn("job review restores a cache", self.run_main({".github/workflows/review.yml": cached}))
+        security = (Path(__file__).resolve().parents[1] / ".github/workflows/security.yml").read_text(encoding="utf-8")
+        cached_sbom = security.replace("java-version: '25'\n", "java-version: '25'\n          cache: maven\n", 1)
+        self.assertIn("restores a cache", self.run_main({".github/workflows/security.yml": cached_sbom}))
         no_evidence = shipped.replace("review.sh evidence", "echo skipped")
         self.assertIn("no job runs review.sh evidence", self.run_main({".github/workflows/review.yml": no_evidence}))
         legacy = shipped.replace('.user.type == "User"', '.author_association == "MEMBER"')

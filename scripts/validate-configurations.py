@@ -23,8 +23,9 @@
      request author, in a comment nobody edited (labels in the event payload are frozen: a re-run
      reuses the payload, so an approval given after the run would have no effect).
      The gate's job decides from reports another job produced (review.sh gate --evidence-dir) and
-     never runs the cited tests itself, since they execute the pull request's code, and restores no
-     cache those jobs could have written.
+     never runs the cited tests itself, since they execute the pull request's code.
+  10. A job whose verdict judges the pull request without testing its code (review gate, SBOM scan,
+     CodeQL) restores no cache: jobs that run pull request code can save one.
   9. No build output (a target/ directory) is committed anywhere.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
@@ -173,6 +174,16 @@ def codeowners_entries(text: str) -> "list[tuple[str, list[str]]]":
     return entries
 
 
+# Jobs whose verdict judges the pull request without testing its code: they must not run anything a
+# pull request job could have written (the Maven cache).
+VERDICT_MARKERS = ("review.sh gate", "trivy", "github/codeql-action")
+
+
+def workflow_jobs(text: str) -> "list[str]":
+    """Each job's text under jobs:, starting with its id."""
+    return re.split(r"(?m)^  (?=[\w-]+:\s*$)", text.split("\njobs:\n", 1)[-1])[1:]
+
+
 def committed_build_output(root: Path) -> "list[str]":
     """Rule 9: no build output is committed. The review gate builds itself from source; a committed
     target/ directory could carry classes that a careless build step would run instead."""
@@ -219,19 +230,22 @@ def main() -> int:
                         problems.append(f"{wf.relative_to(ROOT)}: the approvals step no longer {what} "
                                         f"(expected {needle!r})")
                 # The gate decides from another job's reports: it must never run the code under test.
-                jobs = re.split(r"(?m)^  (?=[\w-]+:\s*$)", text.split("\njobs:\n", 1)[-1])
+                jobs = workflow_jobs(text)
                 gate_jobs = [j for j in jobs if "review.sh gate" in j]
                 if not gate_jobs or any("--evidence-dir" not in j or "review.sh evidence" in j for j in gate_jobs):
                     problems.append(f"{wf.relative_to(ROOT)}: the gate must read reports from a separate evidence "
                                     "job (review.sh gate --evidence-dir) and never run review.sh evidence itself")
-                if any(re.search(r"(?m)^\s*cache:|actions/cache", j) for j in gate_jobs):
-                    problems.append(f"{wf.relative_to(ROOT)}: the gate's job restores a cache, which jobs running "
-                                    "pull request code can write; the gate must build from fresh downloads")
                 if not any("review.sh evidence" in j for j in jobs if j not in gate_jobs):
                     problems.append(f"{wf.relative_to(ROOT)}: no job runs review.sh evidence for the gate to read")
                 if "author_association" in text:
                     problems.append(f"{wf.relative_to(ROOT)}: filters approvals by author_association, which "
                                     "is not repository access; check the approver's permission instead")
+            for job in workflow_jobs(text):
+                if any(marker in job for marker in VERDICT_MARKERS) and re.search(r"(?m)^\s*cache:|actions/cache", job):
+                    name = re.match(r"[\w-]+", job)
+                    problems.append(f"{wf.relative_to(ROOT)}: job {name.group(0) if name else '?'} restores a cache, "
+                                    "which jobs running pull request code can write; a job whose verdict judges the "
+                                    "pull request (review gate, SBOM scan, CodeQL) must build from fresh downloads")
             if "pull_request" in events:
                 names |= job_names(wf)
             if wf.name != "ci.yml" and events & {"push", "pull_request", "pull_request_target", "merge_group"}:

@@ -708,6 +708,31 @@ class ReviewHarnessTest {
         .contains("rm -rf target/test-classes \"$cp_file\"");
   }
 
+  @Test
+  void theGatesJobRunsNoPullRequestCodeAndRestoresNoCache() throws IOException {
+    for (Path workflow :
+        List.of(
+            Path.of(".github/workflows/review.yml"), Path.of("../.github/workflows/review.yml"))) {
+      if (!Files.isRegularFile(workflow)) {
+        continue; // the monorepo copy exists only in the framework repository
+      }
+      String text = Files.readString(workflow);
+      List<String> jobs =
+          List.of(text.substring(text.indexOf("\njobs:\n")).split("(?m)^  (?=[\\w-]+:\\s*$)"));
+      String gateJob =
+          jobs.stream().filter(j -> j.contains("review.sh gate")).findFirst().orElseThrow();
+      assertThat(gateJob)
+          .as(workflow + ": the gate's job")
+          .contains("--evidence-dir")
+          .doesNotContain("review.sh evidence")
+          .doesNotContain("actions/cache")
+          .doesNotContainPattern("(?m)^\\s*cache:");
+      assertThat(jobs)
+          .as(workflow + ": another job runs the cited tests")
+          .anyMatch(j -> j.contains("review.sh evidence") && !j.contains("review.sh gate"));
+    }
+  }
+
   private static void commit(Git git, Path file, String content) throws Exception {
     Files.writeString(file, content);
     git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "change");
