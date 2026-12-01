@@ -1,14 +1,40 @@
 {
   "reviewer" : "spring-reviewer",
   "status" : "completed",
-  "summary" : "Round 7 review of fix/review-p0 at 00e5d71 (origin/main...HEAD). I checked each round-7 claim in round6-summary.txt against the code. KafkaRetryConfig has errorHandler(recoverer) and counted(deadLetters, registry) extracted. The long back-off in databaseUnavailable now covers only TransientDataAccessResourceException, DataAccessResourceFailureException, RecoverableDataAccessException and CannotCreateTransactionException, found by walking the cause chain, so a ListenerExecutionFailedException wrapper is handled. A CannotAcquireLockException gets the quick retries. counted() increments dead.lettered only after a successful publish; otherwise it increments dead.letter.failures and rethrows. OrderCacheEvictions.sweep() is try { sweepOnce() } finally { afterSweep(retryIn) } with MAX_BACK_OFF as the default. sweepOnce drops expired keys first, then evicts until the first failure. afterSweep keeps sweepScheduled set and schedules the probe directly after a failure. After a clean pass it clears the flag and checks pending again, so a key added during the pass is not lost. The tests named in the summary exist and assert what the summary says (KafkaRetryConfigTest, OrderCacheEvictionsTest, OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock). I found no Spring framework defects. Injection is constructor-only. Proxy boundaries hold: OrderReader is a separate bean, and @EnableCaching(order=HIGHEST_PRECEDENCE) puts the cache advice outside the transaction advice. TransactionAwareCacheDecorator delays the cancel eviction until after commit. Payment evictions go through an afterCommit synchronization to a dedicated single-thread executor, which DisposableBean shuts down. The rollback semantics are correct: IdempotencyKeyInUseException is a RuntimeException thrown inside the @Transactional place(). The transaction-local set_config is reverted on rollback, and on success it is restored explicitly. Boot picks up the CommonErrorHandler bean because there is no custom container factory. On V3: the FK on order_id guarantees the backfill, and the dropped constraint name matches PostgreSQL's default naming. The deploy rule (stop the old version before V3) is the maintainer's recorded decision. The singleton state that changes (the pending ConcurrentHashMap, AtomicBoolean, AtomicReference and the volatile bypassUntil) is thread-safe. The remaining LOW items (bypass-for not validated, config cycle, Hibernate type in the service layer, lock_timeout handling in the service layer, shutdown-rejected key stays pending, equal-Instant remove) are already tracked as follow-ups, and I do not rate any of them MEDIUM or higher.",
-  "findings" : [ ],
-  "unverified_areas" : [ "I did not run any build or test (read-only reviewer). The author's reports of ./mvnw -B clean verify (88 tests), the seeded-defect harness (20/20), and each new test failing with its fix removed are not observed.", "keysArrivingDuringAnOutageDoNotCauseExtraProbes: the author says it cannot reliably fail with its fix removed. I checked the guard (sweepScheduled stays set across the failure back-off) by reading the code, not with a failing test.", "The Spring Kafka DefaultErrorHandler/FailedRecordTracker behaviour I relied on is from library knowledge, not a running broker: resetStateOnExceptionChange, the back-off function evaluated per record, and back-off sleeps within max.poll.interval.ms.", "Whether the Boot 4 / Spring Data Redis 4 APIs used (RedisCacheManagerBuilderCustomizer package, RedisCacheWriter.create(..., immediateWrites)) resolve at the pinned versions was not compiled here.", "Behaviour of the duplicated OrderService/InventoryImportService/PaymentService copies under examples/defects/* was checked only through the diff stat, not file by file.", "ReviewGate.java and ReviewHarnessTest.java (framework tooling, not Spring application code) were not reviewed in depth.", "Connection-pool saturation under same-key bursts (performance follow-up, marked 'measure before changing') was not measured." ],
+  "summary" : "Round 7 delta (8f620a7) reviewed against the whole fix/review-p0 change. Spring wiring is correct. OrderCacheEvictions now has two constructors, and @Autowired on the public 3-argument one tells Spring which to use, so the package-private 4-argument constructor is never chosen by the container. Production behaviour is unchanged: the public constructor passes MAX_BACK_OFF (30 s), which matches the old hard-coded default in sweep(). The bean is still a singleton built only by constructor injection; the new field is final and immutable, and no proxy, transaction or profile semantics change. The test-only properties change (orders.cache.bypass-for 3s -> 2s) affects only application-test.properties; the production default stays @Value(\"${orders.cache.bypass-for:30s}\"). anUnexpectedErrorDoesNotStopEvictions still checks that the pass recovers after an unexpected error, now within 100 ms plus a 5 s await. I found two LOW items and nothing MEDIUM or higher. None of the tracked follow-ups changes severity because of this delta.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/api/OrderCacheTest.java",
+    "line" : 106,
+    "category" : "TEST_TIMING_MARGIN",
+    "description" : "With orders.cache.bypass-for=2s, readsFallBackToTheDatabaseWhileRedisIsDown and aCancelDuringTheReadBypassStillEvicts have about 1 s less slack. The bypass window starts when the first read fails, after the 500 ms Redis timeout. The five follow-up reads, or the cancel request plus the assertion that bypassing() is still true (line 249), must now finish inside 2 s instead of 3 s. On a slow or contended CI runner (GC pause, cold JIT, Testcontainers unpause latency), a read can fall after the window ends. It then hits the paused Redis, so cacheErrors(\"get\") becomes errorsBefore + 2, or the cancel assertion sees bypassing() == false. The test fails intermittently even though production code is correct. In the first test the error-count check now has about the same margin as the <2 s duration assertion, so nothing new is lost there. The cancel test loses real margin.",
+    "recommendation" : "Keep 2s only if CI runs show the cancel test passing consistently. Otherwise keep the 3s window for these two tests and speed up the seeded-defect job some other way, for example by overriding the property only in the harness profile or with @TestPropertySource on the slowest classes.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
+    "line" : 78,
+    "category" : "CONSTRUCTOR_ARGUMENT_VALIDATION",
+    "description" : "The package-private constructor accepts afterUnexpectedFailure without checking it. If a future caller passes null, sweep() treats an unexpected error as a clean pass: afterSweep(null) clears sweepScheduled and immediately requests another sweep while keys are pending. If the error repeats, that becomes a hot retry loop with no back-off. Only tests call this constructor today, so this is a hardening note, not a current defect.",
+    "recommendation" : "Add Objects.requireNonNull(afterUnexpectedFailure) and reject negative durations in the 4-argument constructor.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "not-applicable"
+    }
+  } ],
+  "unverified_areas" : [ "Test runs: I could not run ./mvnw -B clean verify (the author reports 88 tests passing) or the seeded-defect harness (reported 20/20). I did not observe either.", "Whether the seeded-defect CI job (timeout-minutes: 60 in .github/workflows/java-spring-boot.yml) now finishes inside its limit, and how much time the 2s bypass and the 100 ms retry actually save.", "How flaky OrderCacheTest is with the shorter 2s bypass window on CI hardware.", "Full re-review of parts of the diff that 8f620a7 did not touch; I relied on the round-7 approvals and the follow-up list in round6-summary.txt." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "00e5d71d6391bc7b680cc00631f8ed330c1381b2",
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
     "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
-    "diff_fingerprint" : "sha256:430b6cb8cc7e431bc63bce06453c36241d5445007a803148b4ba9c52f49199ba",
-    "recorded_at" : "2026-11-30T21:14:09.753038Z"
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:31.533941Z"
   }
 }

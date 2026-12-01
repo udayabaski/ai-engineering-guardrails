@@ -1,66 +1,40 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 7 review of fix/review-p0 at 00e5d71, checked against the code. The three round-6 test gaps are closed. (1) OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock holds a FOR UPDATE lock on the product row (not the advisory key lock) for 3 s, past the 2 s key bound. If OrderService.lockKey stopped restoring lock_timeout, products.reserve would raise lock_not_available, the response would not be 201, and the test would fail. The helper's 'update products %' filter matches the SQL Hibernate generates for ProductRepository.reserve. (2) KafkaRetryConfigTest.theHandlerRetriesAnUnreachableDatabaseLongerThanOtherFailures drives KafkaRetryConfig.errorHandler(...), the same handler the production bean builds. ExponentialBackOff counts the sum of its intervals, not wall time, so after 10 failures it is still retrying (about 151 s of the 300 s limit), and removing setBackOffFunction would make the method return 5 instead of -1. aMessageThatCanNeverSucceedIsDeadLetteredAtOnce checks the not-retryable cause chain. (3) aDeadLetterIsCountedOnlyOncePublished exercises counted() with a recoverer that succeeds and one that fails; production wires errorHandler(counted(deadLetters, registry)). OrderCacheEvictions matches the summary: try/finally with MAX_BACK_OFF as the fallback, all expired keys dropped before probing, and the flag kept set during a back-off. anUnexpectedErrorDoesNotStopEvictions would fail without the finally. CannotAcquireLockException getting the quick retries is tested. The seeded-case expectations recorded for connection-leak and the other cases match results.json. The remaining findings are LOW and concern how reliably some tests detect regressions and how much they cover.",
+  "summary" : "Round 8 (head 8f620a7). I checked the delta against round 7 (00e5d71); my earlier review covered the rest of the change. The diff saved in the scratchpad matches git diff origin/main...HEAD. Since 00e5d71 the only code and test changes are in OrderCacheEvictions, OrderCacheEvictionsTest and application-test.properties; the other files are the round-7 review records. Production behaviour is unchanged: the public @Autowired constructor passes MAX_BACK_OFF (30 s), and @Autowired is required now that the class has two constructors. Spring context startup in the integration tests would catch a wrong constructor choice. The only caller of the package-private constructor is OrderCacheEvictionsTest, and no seeded-defect variant overlays these files. anUnexpectedErrorDoesNotStopEvictions still tests the right thing. The AssertionError leaves sweepScheduled set, so the second key cannot start a new sweep and is evicted only by the probe that finally schedules 100 ms later. Without the finally, pending never reaches 0 and the 5 s await fails, so the test still discriminates. 100 ms against 5 s leaves a wide margin. A bypass-for of 2 s does not weaken the bypass tests. In readsFallBackToTheDatabaseWhileRedisIsDown the window opens after the failed put and must cover five reads that are already bounded at under 2 s. If the window ran out mid-loop, the extra get error (cacheErrors == before + 1) or the time bound would fail the test. It would not pass silently. In aCancelDuringTheReadBypassStillEvicts, the assertion 'cancelled inside the bypass window' turns a too-short window into a visible failure, not a silent pass. The margin is smaller, though (see the LOW finding). A shorter window also shortens any bypass that leaks into later tests in the shared context, and both tests that start a bypass wait for it to end. I found two LOW items and nothing at MEDIUM or above.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/service/OrderCacheEvictionsTest.java",
-    "line" : 167,
-    "category" : "NON_DETERMINISTIC_REGRESSION_TEST",
-    "description" : "keysArrivingDuringAnOutageDoNotCauseExtraProbes catches a regression that clears sweepScheduled during the back-off and then schedules without the flag. It does not reliably catch the round-6 shape (sweepScheduled.set(false); requestSweep(retryIn)), where a markPending must land in the window between those two calls on the executor thread. The author states this. If that regression came back, the test would pass while the outage still allowed extra immediate probes.",
-    "recommendation" : "Make the race deterministic. Inject the ScheduledExecutorService, or use a test scheduler that runs tasks on demand, so the test can add a key between the failure and the re-arm and assert that no zero-delay task was scheduled.",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/api/OrderCacheTest.java",
+    "line" : 249,
+    "category" : "TEST_TIMING_MARGIN",
+    "description" : "With orders.cache.bypass-for=2s, the 2 s window opens when the failed put ends inside whileRedisIsPaused. It must still be open after three steps: the Docker unpause call, a full cancel request (database transaction, then a synchronous Redis eviction while Lettuce flushes the commands queued during the pause), and the check at line 249. On a slow or overloaded CI runner, for example a cold Docker API or GC pauses, these steps can take more than 2 s. The test then fails at 'cancelled inside the bypass window' even though the code is correct. The 3 s window had 50% more margin. The failure is loud, not a false pass, so the test is not weakened, only somewhat more exposed to flakes.",
+    "recommendation" : "If CI shows flakes, make the window independent of wall-clock time instead of raising bypass-for. For example, CacheErrorPolicy already takes a Clock, so the test context could inject a clock that the test controls and moves past the window explicitly. Until then, track it with the other timing follow-ups.",
     "verification" : {
-      "type" : "unit-test",
+      "type" : "integration-test",
       "status" : "not-applicable"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/service/OrderCacheEvictionsTest.java",
-    "line" : 180,
-    "category" : "NON_DETERMINISTIC_REGRESSION_TEST",
-    "description" : "everyExpiredKeyIsDroppedEvenWhileRedisIsDown has 21 pending keys: 20 expired and 1 live. Under the round-6 single-loop code, expired keys that come before the live key in ConcurrentHashMap iteration order are still dropped, and the pass stops at the failed live-key eviction. The test fails on the regression only when some expired key comes after the live key (about 20 in 21 for random UUIDs). The order is fixed by the hashes of the random UUIDs, so roughly 1 run in 21 would pass on broken code.",
-    "recommendation" : "Use fixed keys whose ConcurrentHashMap iteration order puts the live key first, or assert separately that the expired keys are dropped before any eviction attempt in the same pass, for example by checking the DROPPED counter from inside FlakyCache.evict.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "REL-001",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
+    "confidence" : "LOW",
     "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 126,
-    "category" : "SILENT_BACKGROUND_FAILURE",
-    "description" : "When sweepOnce throws an Error (the AssertionError in anUnexpectedErrorDoesNotStopEvictions, or a LinkageError or OOM in production), the finally block reschedules after 30 s. The Error is then captured by the ScheduledFutureTask: nothing is logged and neither orders.cache.eviction.failures nor any other metric is incremented, so stale cache entries can persist for 30 s with no signal. The test asserts only recovery, not that the failure is visible. The test also waits the full 30 s MAX_BACK_OFF, which slows the suite.",
-    "recommendation" : "Log and count an unexpected Throwable in sweep(), for example with a catch-and-rethrow or in the finally block when retryIn is still the fallback, and assert that counter in anUnexpectedErrorDoesNotStopEvictions. Make the fallback back-off injectable, or package-private and configurable, so the test does not wait 30 s.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "REL-007",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/config/KafkaRetryConfigTest.java",
-    "line" : 108,
-    "category" : "PARTIAL_RETRY_COVERAGE",
-    "description" : "aDeadLetterIsCountedOnlyOncePublished calls counted() on its own. No test runs the configured DefaultErrorHandler with a recoverer that throws and confirms the record is retried or redelivered rather than committed, which is the 'retried rather than lost' claim in the Javadoc. Two of the four 'database unavailable' types have no test: RecoverableDataAccessException at all, and TransientDataAccessResourceException only through backOffFor() directly, not through the handler. If one were dropped from databaseUnavailable, an outage would dead-letter messages within about 2 s and no test would fail.",
-    "recommendation" : "Extend recoveredAfter so it can take a throwing recoverer, and assert that handleOne returns false and the record is offered to the recoverer again on the next failure. Add RecoverableDataAccessException and TransientDataAccessResourceException cases to theHandlerRetriesAnUnreachableDatabaseLongerThanOtherFailures.",
+    "line" : 69,
+    "category" : "UNPINNED_PRODUCTION_DEFAULT",
+    "description" : "The unit test now always uses the package-private constructor with 100 ms, so no test checks the delay the production (public) constructor passes. Suppose a later edit made the public constructor pass Duration.ZERO, or a value that is too short. If evict() kept throwing an Error (for example a LinkageError from a broken Redis client), the eviction thread would then re-run the sweep in a tight loop, hammering the cache, and every test would still pass.",
+    "recommendation" : "Optionally expose the production delay as a package-visible constant and assert in a unit test that the public constructor uses it. Alternatively, build through the public constructor, inject an evict() that always throws an Error, and assert one attempt within a short window.",
     "verification" : {
       "type" : "unit-test",
       "status" : "not-applicable"
     }
   } ],
-  "unverified_areas" : [ "I did not observe any test run, so these are the author's claims only: ./mvnw -B clean verify for java-spring-boot and reference/order-service (88 tests), the seeded-defect harness with --check --write (20/20), and each new test failing with its fix removed.", "Whether spring-kafka's DefaultErrorHandler.handleOne, with a mocked container that is not running, skips the back-off sleeps as KafkaRetryConfigTest assumes (it depends on the DefaultBackOffHandler/ListenerUtils.stoppableSleep behaviour in the spring-kafka version used). Checked by reading the code against library behaviour I know, not by running it.", "Whether a real PostgreSQL connection loss or failover (mid-transaction, at commit, or Hikari connection timeout) reaches the listener as one of the four Spring types databaseUnavailable checks. There is no integration test with a stopped or paused database.", "How sensitive the wall-clock tests are to timing on slow CI runners: OrderCacheEvictionsTest anOutageCostsOneProbePerBackOffNotOnePerKey and keysArrivingDuringAnOutageDoNotCauseExtraProbes (both rely on a 1 s back-off window), theCallerNeverWaitsForRedis (500 ms bound), and OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock (3 s hold).", "OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock would also pass if lockKey reset lock_timeout to a hardcoded '0' instead of the previous value. The default lock_timeout is 0 in the test database, so restoring a non-default session value is not checked.", "I re-checked the earlier-round areas (V3 migration, MigrationSafetyTest, KeyConflictTest, CacheErrorPolicy via OrderCacheTest, InventoryImportService, ReviewGate/ReviewHarnessTest) only where they connect to the round-7 changes; I did not re-review them in depth.", "README and CHANGELOG accuracy is outside test scope and was not reviewed beyond the claims listed in the round summary." ],
+  "unverified_areas" : [ "I did not run any tests. These author-reported results are unverified: ./mvnw -B clean verify passing with 88 tests, OrderCacheTest passing 3 times in a row, and anUnexpectedErrorDoesNotStopEvictions failing with the finally removed.", "Whether the CI seeded-defect job now finishes within its 60-minute limit, and how long OrderCacheEvictionsTest and OrderCacheTest take in CI.", "How flaky OrderCacheTest.aCancelDuringTheReadBypassStillEvicts and readsFallBackToTheDatabaseWhileRedisIsDown are with the 2 s bypass window on slower or overloaded CI runners (three local passes are a small sample).", "The rest of the change (unchanged since 00e5d71) was not re-reviewed line by line; I relied on my round-7 review and the round-6 summary.", "keysArrivingDuringAnOutageDoNotCauseExtraProbes has a race window too small to fail reliably (author-reported, already known)." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "00e5d71d6391bc7b680cc00631f8ed330c1381b2",
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
     "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
-    "diff_fingerprint" : "sha256:430b6cb8cc7e431bc63bce06453c36241d5445007a803148b4ba9c52f49199ba",
-    "recorded_at" : "2026-11-30T21:14:10.084291Z"
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:31.858974Z"
   }
 }

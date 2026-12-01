@@ -1,18 +1,18 @@
 {
   "reviewer" : "architecture-reviewer",
   "status" : "completed",
-  "summary" : "I reviewed the whole diff origin/main...HEAD (head 00e5d71) and looked closely at what changed in round 7 (b0446db..00e5d71). I checked each claim in the round-7 summary against the code, and they hold. (1) OrderCacheEvictions.sweep() wraps sweepOnce() in try/finally and passes MAX_BACK_OFF as the default. sweepOnce drops every expired key, comparing against one Instant, before it tries any eviction. afterSweep leaves sweepScheduled set while it schedules the next back-off probe directly. After a clean pass it clears the flag first and then checks pending, so it cannot lose a key added at that moment, because markPending puts the key before it calls requestSweep. (2) KafkaRetryConfig now has two package-private seams, errorHandler(recoverer) and counted(deadLetters, registry), and the production bean is built from them. KafkaRetryConfigTest therefore exercises the real classification and back-off policy. The long back-off now covers only TransientDataAccessResourceException, DataAccessResourceFailureException, RecoverableDataAccessException and CannotCreateTransactionException, so CannotAcquireLockException and other lock conflicts get the quick retries. (3) The README endpoint row, the alert table and the DLT back-off note match the code (KEY_LOCK_TIMEOUT is 2 s, and the metric names match the constants). (4) The payment path never touches Redis directly: PaymentService only calls OrderCacheEvictions.evictAfterCommit. Dependency direction: CacheConfig (config) depends on service.OrderCacheEvictions.TTL and service depends on config.OrdersProperties. That config<->service cycle already exists on origin/main (OrderService imported OrdersProperties there) and is tracked as the follow-up 'config cycle'. This PR adds one more edge to it and introduces no new layer violation under ArchitectureTest.LAYERS_ARE_RESPECTED. Proposed ArchUnit check for ARCH-003: slices().matching(\"example.orders.(*)..\").should().beFreeOfCycles(). It would fail today on the config<->service cycle, so it can only be added after the cycle is broken, for example by moving TTL and OrdersProperties to a neutral package or having config own the TTL. The ReviewGate changes (author must match reviewer, CHANGES_REQUIRED blocks, HIGH/CRITICAL not-applicable needs the human label) match review-orchestration.md. I found no MEDIUM or higher architecture or maintainability defect. Two LOW observations follow.",
+  "summary" : "Delta 8f620a7 adds a package-private constructor to OrderCacheEvictions so tests can pass the retry delay used after an unexpected sweep failure. The public constructor is marked @Autowired and passes MAX_BACK_OFF (30 s). The test uses 100 ms, and test-only orders.cache.bypass-for drops from 3 s to 2 s. Production behaviour does not change: Spring picks the @Autowired public constructor, sweep() falls back to the same 30 s as before, and the bean's public API and package structure are unchanged. Constructor injection is preserved, so the CONSTRUCTOR_INJECTION_ONLY / ARCH-001 rule is still met. anUnexpectedErrorDoesNotStopEvictions still fails if the finally-based rescheduling is removed, because the later key would never be evicted. Only that test's wait bound changed. One LOW hypothesis: the shorter bypass window narrows the timing margin in one integration test. Follow-ups listed in the round-6 summary are still LOW and are not repeated.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "LOW",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/config/KafkaRetryConfig.java",
-    "line" : 104,
-    "category" : "RETRY_CLASSIFICATION_SCOPE",
-    "description" : "Hypothesis. databaseUnavailable() matches any DataAccessResourceFailureException in the cause chain. Spring Data Redis's RedisConnectionFailureException is a subclass, so it also matches. Today the payment listener never calls Redis synchronously (PaymentService only queues evictions through OrderCacheEvictions), so this does not happen. If a later change put a synchronous Redis call (a cache read or put) on the listener path, a Redis outage would be classified as 'database unreachable' and each message would hold its partition for up to five minutes instead of getting the quick retries. The javadoc and README promise this back-off only for the database.",
-    "recommendation" : "Optionally exclude org.springframework.data.redis.RedisConnectionFailureException from databaseUnavailable(), or document that the long back-off applies to any data-store outage. Add a one-line case to KafkaRetryConfigTest.otherFailuresGetTheQuickRetries if you exclude it.",
+    "file" : "java-spring-boot/reference/order-service/src/test/resources/application-test.properties",
+    "line" : 9,
+    "category" : "TEST_TIMING_MARGIN",
+    "description" : "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown asserts that cache 'get' errors rose by exactly 1 while Redis is paused. The bypass window now starts at the first degrade and lasts 2 s instead of 3 s. If the rest of the first read plus the five timed reads take longer than about 2 s on a slow CI runner, the bypass ends mid-loop. The next read then probes Redis again, waits the 500 ms timeout and records a second 'get' error, and the test fails (flaky) with no defect in the code. The test's own bound is 'under 2 s' for the five reads, so it now equals the bypass window and leaves no slack.",
+    "recommendation" : "Keep bypass-for comfortably above the loop's 2 s assertion bound (for example 2.5 s), or lower the loop's bound, so the two do not coincide. Alternatively inject a controllable Clock into CacheErrorPolicy in that test instead of relying on wall time.",
     "verification" : {
-      "type" : "unit-test",
+      "type" : "integration-test",
       "status" : "not-applicable"
     }
   }, {
@@ -20,21 +20,21 @@
     "severity" : "LOW",
     "confidence" : "MEDIUM",
     "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 163,
-    "category" : "INCONSISTENT_OBSERVABILITY",
-    "description" : "The two shutdown paths are counted differently. If the executor is shut down while a back-off probe is being scheduled, afterSweep's RejectedExecutionException branch only clears sweepScheduled. It does not count orders.cache.evictions.dropped{reason=shutdown}, which requestSweep does count on the same rejection. Keys still pending at shutdown are therefore not reflected in the dropped metric, depending on which path saw the rejection. This only matters at shutdown, and the entries expire through the TTL. It is close to the tracked follow-up 'shutdown-rejected key stays in the pending map'.",
-    "recommendation" : "Treat the shutdown rejection in one place, for example a helper used by both requestSweep and afterSweep that clears the flag and counts drop(\"shutdown\"), so the metric means the same thing on both paths.",
+    "line" : 73,
+    "category" : "TEST_ONLY_CONSTRUCTOR",
+    "description" : "The 4-argument constructor exists only for tests. No test covers the production wiring, which uses the @Autowired 3-argument constructor with a 30 s delay after an unexpected failure. If someone later changes the delegated value, or removes @Autowired so Spring cannot choose between the two constructors, the unit tests still pass. Only context startup would catch the missing @Autowired, and nothing pins the value. This is a design preference rather than a defect.",
+    "recommendation" : "Optional: give the delay a name (for example a static final AFTER_UNEXPECTED_FAILURE = MAX_BACK_OFF) so its meaning is clear at the call site. Rely on the existing Spring context tests to cover constructor selection.",
     "verification" : {
-      "type" : "unit-test",
+      "type" : "manual",
       "status" : "not-applicable"
     }
   } ],
-  "unverified_areas" : [ "I did not observe any test run: ./mvnw -B clean verify for java-spring-boot and reference/order-service (88 tests claimed), and the seeded-defect harness run with --check --write (20/20 claimed), are the author's claims only.", "I did not observe the claim that each new test fails with its fix removed: OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock, the three KafkaRetryConfigTest tests, OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions and OrderCacheEvictionsTest.everyExpiredKeyIsDroppedEvenWhileRedisIsDown. The author says OrderCacheEvictionsTest.keysArrivingDuringAnOutageDoNotCauseExtraProbes does not fail reliably without its fix.", "KafkaRetryConfigTest.recoveredAfter relies on Spring Kafka internals: DefaultErrorHandler.handleOne skipping back-off sleeps when the container is not running, and ExponentialBackOff counting elapsed time from the summed intervals. I checked this by reading only, not against the library version on the classpath.", "I did not check whether the seeded-defect copies of OrderService.java under examples/defects match the reference OrderService line for line, beyond the diff stats.", "I made no runtime check of how Hibernate and Spring translate PostgreSQL connection-loss errors into the four exception types now treated as 'database unreachable'.", "ArchUnit: I could not run ArchitectureTest. The layering result comes from reading the import statements." ],
+  "unverified_areas" : [ "Did not run ./mvnw -B clean verify (author reports it passing with 88 tests) or the seeded-defect harness; could not confirm the CI seeded-defect job now finishes within its 60-minute limit.", "Did not measure how long OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown takes on CI, so the timing-margin hypothesis is unconfirmed.", "Did not observe Spring constructor selection at runtime; relied on @Autowired on the public constructor and the reported passing integration tests.", "Rest of the diff (63 files) was not re-reviewed beyond what the delta touches; relied on the round-7 approval of 00e5d71." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "00e5d71d6391bc7b680cc00631f8ed330c1381b2",
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
     "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
-    "diff_fingerprint" : "sha256:430b6cb8cc7e431bc63bce06453c36241d5445007a803148b4ba9c52f49199ba",
-    "recorded_at" : "2026-11-30T21:14:08.115525Z"
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:29.962113Z"
   }
 }

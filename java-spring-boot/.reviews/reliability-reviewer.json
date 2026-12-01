@@ -1,66 +1,40 @@
 {
   "reviewer" : "reliability-reviewer",
   "status" : "completed",
-  "summary" : "Reviewed the full diff origin/main...00e5d71 and the related call paths: OrderService.place/cancel/lockKey, IdempotencyKeyRepository, PaymentService, PaymentEventsListener, OrderReader, OrderCacheEvictions, CacheConfig, CacheErrorPolicy, KafkaRetryConfig, KafkaTopicsConfig, InventoryImportService, V1/V3 migrations, and the tests named in the round-7 summary. Each round-7 claim matches the code. sweep() puts sweepOnce() in try/finally and calls afterSweep(MAX_BACK_OFF) by default. sweepOnce drops expired keys before it evicts. After a failure, afterSweep keeps sweepScheduled set, so keys that arrive during the back-off cannot trigger an early probe. After a clean pass it clears the flag and re-checks pending, and the put-before-CAS / clear-before-isEmpty ordering means no key is lost. KafkaRetryConfig.errorHandler(recoverer) and counted(...) are extracted. The long back-off applies only to TransientDataAccessResourceException, DataAccessResourceFailureException, RecoverableDataAccessException and CannotCreateTransactionException found in the cause chain; CannotAcquireLockException gets the quick retries. All of this is covered by KafkaRetryConfigTest. lockKey sets lock_timeout to 2 s transaction-locally around pg_advisory_xact_lock and then restores it. OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock covers this. V3 is safe on a populated table because idempotency_keys.order_id has a NOT NULL FK to orders. Lock order is consistent: the advisory key lock first, then product rows in SKU order in place, cancel and import. I found no MEDIUM or higher problems. The remaining observations are LOW.",
+  "summary" : "Round 8 review of fix/review-p0 at head 8f620a7 (whole diff origin/main...HEAD), focused on the delta since 00e5d71 (commit 8f620a7). The rest of the diff did not change, so my round-7 review of 00e5d71 (APPROVED, LOW only) still applies to it. The delta is correct. (1) OrderCacheEvictions: the public constructor is annotated @Autowired and delegates with MAX_BACK_OFF (30 s), so Spring uses it and production behaviour is unchanged. The new package-private constructor only stores afterUnexpectedFailure, which sweep() uses as the fallback retryIn in place of the MAX_BACK_OFF constant. This does not change backOff, the sweepScheduled flag handling, afterSweep's ordering, shutdown (RejectedExecutionException clears the flag) or the pending-map bound. Its only caller is OrderCacheEvictionsTest. (2) OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions uses a 100 ms fallback, and its await drops from 60 s to 5 s. The test still proves the finally block: without it, sweepScheduled stays true after the AssertionError, the later key is never swept, and the await times out. The 5 s await leaves wide margin over a 100 ms reschedule. The other tests in the class never reach the fallback path, because their failures are RuntimeExceptions handled by the normal back-off. (3) orders.cache.bypass-for drops from 3 s to 2 s in application-test.properties only; the production default stays 30s through @Value. In OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown the window still covers the five follow-up reads, because those reads are already asserted to take under 2 s and the window is renewed when the put fails. aCancelDuringTheReadBypassStillEvicts now has less timing margin; see the LOW finding. I found nothing MEDIUM or higher. The round-7 LOW about unlogged unexpected sweep failures still stands and is restated because the delta touches that line.",
   "findings" : [ {
-    "policy_id" : "REL-001",
+    "policy_id" : "OTHER",
     "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 122,
-    "category" : "SILENT_BACKGROUND_FAILURE",
-    "description" : "Suppose sweepOnce() ends with something other than a RuntimeException caught in the evict loop. Examples: an Error from the cache client, or a RuntimeException outside that try, such as from clock.instant(), List.copyOf or drop(). afterSweep then reschedules after MAX_BACK_OFF and the throwable propagates into the ScheduledFutureTask. The future is never read, so the throwable is discarded: nothing is logged and orders.cache.eviction.failures is not incremented. Operators see evictions stall for 30 s with only the pending gauge rising, and nothing tells them why.",
-    "recommendation" : "In sweep(), catch Throwable, or add a catch before the finally. Log it at error level, increment a counter (for example FAILURES with reason=unexpected), and rethrow Errors if you want to keep that behaviour. Extend OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions to assert the counter or log.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OPS-002",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 95,
-    "category" : "SOFT_BOUND_CHECK_THEN_ACT",
-    "description" : "markPending checks pending.size() >= MAX_PENDING and then calls put without holding anything between the two, and ConcurrentHashMap.size() is only an estimate under concurrency. With N threads calling afterCommit at once while the map holds MAX_PENDING-1 keys, every thread can pass the check, so the map grows to about MAX_PENDING+N-1. The overshoot is bounded by the number of concurrent committers: one Kafka listener thread plus any other evictAfterCommit callers. The memory risk is small. However, theQueueIsBounded is single-threaded and does not test the concurrent case.",
-    "recommendation" : "Accept the bound as approximate and document it as MAX_PENDING plus the number of concurrent callers. For an exact bound, reserve a slot with an AtomicInteger (incrementAndGet, then roll back if over the limit) or use a Semaphore. Add a concurrent test: many threads with distinct keys, then assert pending() <= MAX_PENDING + threads.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "REL-009",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderService.java",
-    "line" : 232,
-    "category" : "UNBOUNDED_LOCK_WAIT",
-    "description" : "Once lockKey restores the previous lock_timeout (the default is 0, meaning no limit), place() waits for product row locks indefinitely while holding a pooled connection and the advisory key lock. No statement_timeout or @Transactional timeout is set. Scenario: a long import or a stuck session holds a product row. Every place() for that SKU then blocks and holds one of the 10 Hikari connections. Other requests fail after the 5 s connection-timeout, and requests with the same key get 409 after 2 s. OrderApiTest.theKeyWaitBoundDoesNotLimitTheWaitForStock fixes this as intended behaviour, and the wait was unbounded before this PR too, so the PR does not make it worse. Still, the request deadline is not shared with the database waits. The tracked same-key pool-saturation follow-up is a related but different issue.",
-    "recommendation" : "Consider a generous overall bound for place(): a @Transactional(timeout=...) or a transaction-local statement_timeout/lock_timeout on the order of the HTTP deadline (for example 10-25 s), mapped to a retryable 503 or 409. Then test that a request blocked on a product lock beyond the bound fails within the bound and leaves stock unchanged.",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/reference/order-service/src/test/resources/application-test.properties",
+    "line" : 9,
+    "category" : "TIMING_DEPENDENT_TEST_MARGIN",
+    "description" : "Hypothesis. OrderCacheTest.aCancelDuringTheReadBypassStillEvicts asserts bypassing() twice: after the Redis container is unpaused, and again after the cancel request. The bypass window starts at the last degrade() call, which is the put failure about 1 s into the paused read (a 500 ms get timeout plus a 500 ms put timeout). It now lasts 2 s instead of 3 s. In that time the test must run docker unpause, the cancel request (a transaction plus an after-commit eviction against a Redis that has only just resumed and may still be reconnecting) and both assertions. On a heavily loaded CI runner these could take more than 2 s. The assertion on line 249 would then fail, and the test would fail even though the code is correct. The failure is a false negative in the safe direction: no defect slips through. The 2 s window is also the same as the timing bound in readsFallBackToTheDatabaseWhileRedisIsDown, so that test has no extra slack either.",
+    "recommendation" : "Keep 2 s if CI history shows the test is stable. Otherwise, make the clock that CacheErrorPolicy reads controllable in OrderCacheTest so the window does not depend on wall time, or assert bypassing() only before the cancel and check the CANCELLED read after the window ends.",
     "verification" : {
       "type" : "integration-test",
       "status" : "not-applicable"
     }
   }, {
-    "policy_id" : "REL-007",
+    "policy_id" : "REL-001",
     "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/config/KafkaRetryConfig.java",
-    "line" : 73,
-    "category" : "RECOVERY_FAILURE_RETRY_PACING",
-    "description" : "Hypothesis: counted() rethrows when the DLT publish fails, for example when the broker is unavailable for the DLT. DefaultErrorHandler then re-seeks the record. Because the retries are already exhausted, the next delivery may call the recoverer again at once, with no back-off, so each attempt is paced only by the DeadLetterPublishingRecoverer send timeout. During a long DLT outage the partition could loop on publish attempts and increment dead.letter.failures on every attempt. I did not verify this against the spring-kafka FailedRecordTracker in use. No test covers what happens after a failed recovery.",
-    "recommendation" : "Verify how the spring-kafka version in use handles a recoverer that throws. If the recoverer is retried immediately, set a bounded DLPR wait timeout or add back-off around recovery. Add a test where a failing recoverer is driven through handleOne several times, asserting how often it is attempted and how the attempts are spaced.",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
+    "line" : 133,
+    "category" : "SILENT_BACKGROUND_FAILURE",
+    "description" : "Restated from round 7 because the delta touches this line. When sweepOnce() ends with something other than the RuntimeException caught in the evict loop (an Error, or a RuntimeException from clock.instant(), List.copyOf or drop()), afterSweep reschedules after afterUnexpectedFailure (30 s in production). The throwable then goes into the ScheduledFutureTask, which nothing reads: no log line and no metric. In production, evictions stall for 30 s and the only sign is the pending gauge rising. anUnexpectedErrorDoesNotStopEvictions checks recovery, not visibility. With the fallback now injectable, a test of a logged or counted failure would be fast.",
+    "recommendation" : "Catch Throwable in sweep() before the finally, log it at error level and increment a counter (for example FAILURES with reason=unexpected), then rethrow Errors if desired. Assert the counter in OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions.",
     "verification" : {
       "type" : "unit-test",
       "status" : "required"
     }
   } ],
-  "unverified_areas" : [ "I did not observe any test run. This covers ./mvnw -B clean verify in java-spring-boot and in reference/order-service (the reported 88 tests), the seeded-defect harness (--check --write, 20/20), and the claim that each new test fails with its fix removed. These are author reports only.", "keysArrivingDuringAnOutageDoNotCauseExtraProbes: by the author's own account it does not fail reliably without the fix. The no-early-probe property rests on my reading of the code (sweepScheduled kept set during the back-off), not on a test that proves it.", "Distributed behaviour was not checked: real PostgreSQL failover and restart, and whether the actual JDBC/Hikari/Hibernate exceptions produced during a failover translate to the four classified DataAccess types (DataAccessResourceFailureException, TransientDataAccessResourceException, RecoverableDataAccessException, CannotCreateTransactionException). If they translate to other types, the record gets the quick retries and is dead-lettered within about 2 s.", "Kafka runtime behaviour was not checked against a running broker: back-off sleeps holding the partition relative to max.poll.interval.ms, rebalances during the 5-minute back-off, how FailedRecordTracker resets state when the exception class changes between attempts, and DLT publish failure handling (see the LOW hypothesis).", "Redis/Lettuce behaviour during an outage (command timeouts versus disconnected buffering) and its effect on the eviction thread's probe timing; the Lettuce disconnected-buffer item is a tracked follow-up.", "Load and pool-saturation behaviour under same-key bursts and product-lock contention; the performance MEDIUM is tracked as 'measure before changing'.", "Graceful-shutdown ordering between stopping the Kafka listener containers and OrderCacheEvictions.destroy() (shutdownNow) was reasoned about from Spring lifecycle defaults, not tested. Pending evictions lost on restart is a tracked follow-up.", "The maintainer's deploy rule (stop the previous version before V3, no app-only rollback) cannot be checked in code; it is a tracked follow-up.", "ReviewGate/ReviewHarnessTest and the docs/CHANGELOG/README changes got only a light review for reliability impact." ],
+  "unverified_areas" : [ "I did not observe any test run: ./mvnw -B clean verify (88 tests reported), the seeded-defect harness, or the CI seeded-defect job's run time against its 60-minute limit. The claim that the delta brings the job within its limit is the author's.", "I did not observe that OrderCacheEvictionsTest.anUnexpectedErrorDoesNotStopEvictions still fails with the finally block removed now that the fallback is 100 ms. This rests on my reading: without the reschedule, sweepScheduled stays true and the later key is never swept.", "How much timing margin OrderCacheTest.aCancelDuringTheReadBypassStillEvicts and readsFallBackToTheDatabaseWhileRedisIsDown have with the 2 s bypass on real CI hardware (Docker pause/unpause latency, Lettuce reconnect after unpause); I estimated this by reading only.", "I did not check whether any seeded-defect case under java-spring-boot/examples/defects depends on the 3 s bypass window for detection. I saw no reference to bypass-for there, but I did not re-run the harness.", "Everything listed as unverified in my round-7 review still applies, unchanged by this delta: real PostgreSQL failover exception translation, Kafka runtime and DLT-failure behaviour, Redis/Lettuce outage behaviour, pool saturation under load, graceful-shutdown ordering, and the maintainer's deploy rule.", "The .reviews/*.json files added in 4e2a9e8 are review records, not code; I did not review them for reliability impact." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "00e5d71d6391bc7b680cc00631f8ed330c1381b2",
+    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
     "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
-    "diff_fingerprint" : "sha256:430b6cb8cc7e431bc63bce06453c36241d5445007a803148b4ba9c52f49199ba",
-    "recorded_at" : "2026-11-30T21:14:09.094050Z"
+    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
+    "recorded_at" : "2026-12-01T02:23:30.902382Z"
   }
 }
