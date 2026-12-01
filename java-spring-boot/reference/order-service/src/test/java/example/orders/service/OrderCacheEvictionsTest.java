@@ -90,7 +90,8 @@ class OrderCacheEvictionsTest {
     SimpleCacheManager manager = new SimpleCacheManager();
     manager.setCaches(List.of(cache));
     manager.afterPropertiesSet();
-    return new OrderCacheEvictions(manager, meters, clock);
+    // A short retry after an unexpected failure, so the test does not wait the production 30 s.
+    return new OrderCacheEvictions(manager, meters, clock, Duration.ofMillis(100));
   }
 
   @AfterEach
@@ -159,7 +160,7 @@ class OrderCacheEvictionsTest {
 
     UUID later = UUID.randomUUID();
     evictions.evictAfterCommit("t", later);
-    await().atMost(Duration.ofSeconds(60)).until(() -> evictions.pending() == 0);
+    await().atMost(Duration.ofSeconds(5)).until(() -> evictions.pending() == 0);
     assertThat(cache.evicted).contains("t:" + later);
   }
 

@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.transaction.TransactionAwareCacheDecorator;
@@ -55,6 +56,7 @@ public class OrderCacheEvictions implements DisposableBean {
   private final CacheManager caches;
   private final MeterRegistry registry;
   private final Clock clock;
+  private final Duration afterUnexpectedFailure;
   private final Map<String, Instant> pending = new ConcurrentHashMap<>();
   private final AtomicBoolean sweepScheduled = new AtomicBoolean();
   private final ScheduledExecutorService executor =
@@ -62,10 +64,18 @@ public class OrderCacheEvictions implements DisposableBean {
           Thread.ofPlatform().name("order-cache-evictions").daemon().factory());
   private final AtomicReference<Duration> backOff = new AtomicReference<>(Duration.ZERO);
 
+  @Autowired
   public OrderCacheEvictions(CacheManager caches, MeterRegistry registry, Clock clock) {
+    this(caches, registry, clock, MAX_BACK_OFF);
+  }
+
+  /** {@code afterUnexpectedFailure}: when to sweep again after a pass ends unexpectedly. */
+  OrderCacheEvictions(
+      CacheManager caches, MeterRegistry registry, Clock clock, Duration afterUnexpectedFailure) {
     this.caches = caches;
     this.registry = registry;
     this.clock = clock;
+    this.afterUnexpectedFailure = afterUnexpectedFailure;
     registry.gaugeMapSize(PENDING, Tags.empty(), pending);
   }
 
@@ -120,7 +130,7 @@ public class OrderCacheEvictions implements DisposableBean {
    * finally}, so evictions cannot stop for good.
    */
   private void sweep() {
-    @Nullable Duration retryIn = MAX_BACK_OFF; // if the pass ends unexpectedly
+    @Nullable Duration retryIn = afterUnexpectedFailure; // if the pass ends unexpectedly
     try {
       retryIn = sweepOnce();
     } finally {
