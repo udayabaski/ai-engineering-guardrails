@@ -15,4 +15,7 @@ if [[ -z "$cli" || ! -f $cp_file ]]; then
 fi
 main=${cli#target/test-classes/}
 main=${main%.class}
-exec java -cp "target/test-classes:target/classes:$(cat "$cp_file")" "${main//\//.}" "$@"
+# Never target/classes: it is built from the pull request's src/main, which no code owner covers, and
+# code on this classpath (a META-INF/services provider, a shadowed class) would run inside the gate.
+# The harness lives in src/test and needs only code-owned test classes and the declared dependencies.
+exec java -cp "$(cat "$cp_file"):target/test-classes" "${main//\//.}" "$@"

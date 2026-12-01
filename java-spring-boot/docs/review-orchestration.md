@@ -64,7 +64,8 @@ The pull request fails unless:
    unless a maintainer accepted that risk for this diff (see *Maintainer approval* below);
 4. every `passed` verification names a test that **ran and passed on this commit**: the gate runs each
    cited test (`OrderApiTest#method`, `OrderApiTest.method`, a fully qualified name, or a class, which
-   must pass all its tests, including `@Nested` ones) in its own Maven project and reads the Surefire
+   must pass all its tests, including `@Nested` ones; cite a nested test by its outer class) in its own
+   Maven project and reads the Surefire
    report from a fresh directory created for that run. A test that does not exist, does not compile,
    fails, errors or is skipped does not count, and neither does a report from an earlier run.
    Seeded-defect fixtures (`examples/`) are not evidence. All runs share a 20-minute budget

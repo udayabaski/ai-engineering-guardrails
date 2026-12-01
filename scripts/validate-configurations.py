@@ -20,8 +20,8 @@
      events can be read.
   8. Review workflows read maintainer approvals when the job runs, never labels from the event;
      an approval counts only from someone with admin or maintain permission who is not the pull
-     request author, in a comment nobody edited
-     payload (a re-run reuses the payload, so an approval given after the run would have no effect).
+     request author, in a comment nobody edited (labels in the event payload are frozen: a re-run
+     reuses the payload, so an approval given after the run would have no effect).
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.

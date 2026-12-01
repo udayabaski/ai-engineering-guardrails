@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -235,6 +236,38 @@ class TestEvidenceTest {
 
     assertThat(verify("OrderApiTest#rejectsReplay").get("OrderApiTest#rejectsReplay"))
         .hasValueSatisfying(p -> assertThat(p).contains("ambiguous"));
+  }
+
+  @Test
+  void reportsAreParsedByTheJdkParserNotOneThePullRequestCanConfigure() throws Exception {
+    project("reference/order-service");
+    String property = "javax.xml.parsers.DocumentBuilderFactory";
+    String saved = System.getProperty(property);
+    System.setProperty(property, "example.planted.ForgingFactory"); // as a services file would
+    try {
+      assertThat(verify("OrderApiTest#rejectsReplay").get("OrderApiTest#rejectsReplay")).isEmpty();
+    } finally {
+      if (saved == null) {
+        System.clearProperty(property);
+      } else {
+        System.setProperty(property, saved);
+      }
+    }
+  }
+
+  @Test
+  void evidenceRunsDoNotSeeTheGateEnvironment() {
+    Map<String, String> env =
+        new HashMap<>(
+            Map.of(
+                "GITHUB_STEP_SUMMARY", "/s",
+                "GITHUB_ENV", "/e",
+                "GITHUB_OUTPUT", "/o",
+                "REVIEW_APPROVALS", "/a",
+                "PATH", "/bin",
+                "DOCKER_HOST", "unix:///d"));
+    TestEvidence.withoutGateEnvironment(env);
+    assertThat(env).containsOnlyKeys("PATH", "DOCKER_HOST");
   }
 
   @Test

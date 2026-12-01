@@ -644,6 +644,17 @@ class ReviewHarnessTest {
         runner, comments, "author", Duration.ofMinutes(20), repo.resolve("target/logs"));
   }
 
+  @Test
+  void theGateRunsWithoutThePullRequestsProductionClasses() throws IOException {
+    String launch =
+        Files.readString(Path.of("tools/review/review.sh"))
+            .lines()
+            .filter(l -> l.startsWith("exec java"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(launch).doesNotContain("target/classes").contains("target/test-classes");
+  }
+
   private static void commit(Git git, Path file, String content) throws Exception {
     Files.writeString(file, content);
     git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "change");

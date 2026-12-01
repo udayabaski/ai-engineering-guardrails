@@ -29,7 +29,8 @@ import org.w3c.dom.NodeList;
  * <p>Evidence names a test class, optionally with a method: {@code OrderApiTest#rejectsReplay},
  * {@code OrderApiTest.rejectsReplay}, {@code example.orders.api.OrderApiTest#rejectsReplay} or
  * {@code OrderApiTest}. A class alone must run at least one test, all passing, including its
- * {@code @Nested} classes. Anything after the name (a space or parenthesis) is ignored.
+ * {@code @Nested} classes (Surefire selects nested tests only through their outer class, so cite
+ * the outer class for them). Anything after the name (a space or parenthesis) is ignored.
  *
  * <p>All runs share one time budget. A run that fails or times out makes its evidence not hold,
  * with the reason, instead of failing the gate: the gate still reports every other problem.
@@ -71,7 +72,7 @@ final class TestEvidence {
   /** A runner that calls the project's Maven wrapper. */
   static Runner maven() {
     return (project, tests, reports, log, timeout) -> {
-      Process process =
+      ProcessBuilder builder =
           new ProcessBuilder(
                   wrapper(project).toString(),
                   "-B",
@@ -82,14 +83,34 @@ final class TestEvidence {
                   "-Dsurefire.failIfNoSpecifiedTests=false",
                   "-Dsurefire.reportsDirectory=" + reports)
               .redirectErrorStream(true)
-              .redirectOutput(log.toFile())
-              .start();
+              .redirectOutput(log.toFile());
+      withoutGateEnvironment(builder.environment());
+      Process process = builder.start();
       if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
         process.destroyForcibly();
         throw new IOException("did not finish within " + timeout.toMinutes() + " min");
       }
       // A non-zero exit is expected when a cited test fails; the reports say which.
     };
+  }
+
+  /**
+   * The code under test must not write the job summary, outputs or environment, nor see the gate's
+   * inputs: drop GitHub's step files and the REVIEW_* variables.
+   */
+  static void withoutGateEnvironment(Map<String, String> env) {
+    env.keySet()
+        .removeIf(name ->
+            name.startsWith("REVIEW_")
+                || List.of(
+                        "GITHUB_STEP_SUMMARY",
+                        "GITHUB_ENV",
+                        "GITHUB_OUTPUT",
+                        "GITHUB_PATH",
+                        "GITHUB_STATE",
+                        "GH_TOKEN",
+                        "GITHUB_TOKEN")
+                    .contains(name));
   }
 
   /**
@@ -234,7 +255,9 @@ final class TestEvidence {
     int ran = 0;
     for (Path report : files) {
       try {
-        var factory = DocumentBuilderFactory.newInstance();
+        // The JDK's own parser: newInstance() would consult META-INF/services and system
+        // properties.
+        var factory = DocumentBuilderFactory.newDefaultInstance();
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         NodeList cases =
             factory.newDocumentBuilder().parse(report.toFile()).getElementsByTagName("testcase");
