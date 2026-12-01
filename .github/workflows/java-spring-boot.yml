@@ -93,11 +93,16 @@ jobs:
           if-no-files-found: warn
 
   order-service-defects:
-    name: Order service seeded-defect detection
-    # One case at a time: each variant starts PostgreSQL, Kafka and Redis, and parallel runs on a
-    # small runner time out and fail correct code.
+    name: Order service seeded-defect detection (shard ${{ matrix.shard }}/2)
+    # One case at a time within a job: each variant starts PostgreSQL, Kafka and Redis, and
+    # parallel runs on a small runner time out and fail correct code. The cases are split across
+    # two jobs instead, so the suite can grow without approaching the time limit.
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,7 +117,7 @@ jobs:
           curl -fsSLo "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
-      - run: python3 -I scripts/detect_defects.py --project reference/order-service --jobs 1 --check --gitleaks "$RUNNER_TEMP/gitleaks"
+      - run: python3 -I scripts/detect_defects.py --project reference/order-service --jobs 1 --check --shard "${{ matrix.shard }}/2" --gitleaks "$RUNNER_TEMP/gitleaks"
 
   benchmarks:
     name: Benchmarks build and smoke run
