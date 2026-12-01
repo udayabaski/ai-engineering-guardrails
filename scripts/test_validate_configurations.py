@@ -5,6 +5,7 @@ Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
 import importlib.util
 import io
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -201,6 +202,32 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
                                       "          X: ${{ contains(github.event.pull_request.labels.*.name, 'a') }}\n")
         self.assertIn("reads labels from the event payload", self.run_main({".github/workflows/build.yml": build}))
 
+    def test_approvals_step_that_drops_a_filter(self):
+        shipped = (Path(__file__).resolve().parents[1] / ".github/workflows/review.yml").read_text(encoding="utf-8")
+        self.assertNotIn("approvals step", self.run_main({".github/workflows/review.yml": shipped,
+                         ".github/workflows/ci.yml": FIXTURE_CI.replace("./.github/workflows/build.yml",
+                                                                         "./.github/workflows/review.yml")}))
+        weakened = shipped.replace("[[ \"${login,,}\" == \"${PR_AUTHOR,,}\" ]] && continue\n", "") \
+            .replace("PR_AUTHOR: ${{ github.event.pull_request.user.login }}", "") \
+            .replace(" and .created_at == .updated_at", "")
+        out = self.run_main({".github/workflows/review.yml": weakened})
+        self.assertIn("no longer excludes the pull request author", out)
+        self.assertIn("no longer drops edited comments", out)
+        one_job = shipped.replace(' --evidence-dir "$RUNNER_TEMP/review-evidence"', "")
+        self.assertIn("the gate must read reports from a separate evidence job",
+                      self.run_main({".github/workflows/review.yml": one_job}))
+        gate_job = shipped.index("Review coverage")
+        cached = shipped[:gate_job] + shipped[gate_job:].replace("java-version: '25'\n",
+                                                                 "java-version: '25'\n          cache: maven\n", 1)
+        self.assertIn("job review restores a cache", self.run_main({".github/workflows/review.yml": cached}))
+        security = (Path(__file__).resolve().parents[1] / ".github/workflows/security.yml").read_text(encoding="utf-8")
+        cached_sbom = security.replace("java-version: '25'\n", "java-version: '25'\n          cache: maven\n", 1)
+        self.assertIn("restores a cache", self.run_main({".github/workflows/security.yml": cached_sbom}))
+        no_evidence = shipped.replace("review.sh evidence", "echo skipped")
+        self.assertIn("no job runs review.sh evidence", self.run_main({".github/workflows/review.yml": no_evidence}))
+        legacy = shipped.replace('.user.type == "User"', '.author_association == "MEMBER"')
+        self.assertIn("filters approvals by author_association", self.run_main({".github/workflows/review.yml": legacy}))
+
     def test_required_check_naming_a_reusable_caller(self):
         self.assertIn("required check 'Build' matches no job", self.run_main({}, ruleset_check="Build"))
 
@@ -218,6 +245,25 @@ class Triggers(unittest.TestCase):
     def test_pull_request_with_types(self):
         text = "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened, labeled]\njobs:\n"
         self.assertEqual({"push", "pull_request"}, vc.triggers(text))
+
+
+class CommittedBuildOutput(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("git"), "git not installed")
+    def test_tracked_target_files_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            planted = root / "java-spring-boot/target/test-classes/x/ReviewCli.class"
+            planted.parent.mkdir(parents=True)
+            planted.write_bytes(b"\xca\xfe")
+            (root / "java-spring-boot/pom.xml").write_text("<project/>")
+            (root / "pom.xml").write_text("<project/>")
+            (root / "src/main/java/target").mkdir(parents=True)  # a package named target is fine
+            (root / "src/main/java/target/Ok.java").write_text("class Ok {}")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "-f", "."], check=True)
+            problems = vc.committed_build_output(root)
+            self.assertEqual(1, len(problems))
+            self.assertIn("java-spring-boot/target/test-classes/x/ReviewCli.class", problems[0])
 
 
 class Repository(unittest.TestCase):

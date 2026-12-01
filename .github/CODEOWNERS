@@ -88,6 +88,8 @@
 
 # Java tests, the seeded-defect harness, cases and expectations
 /java-spring-boot/src/test/                   @udayabaski
+# Recorded reviews: the review gate trusts them, so changing one needs a code owner.
+/java-spring-boot/.reviews/                   @udayabaski
 /java-spring-boot/scripts/                    @udayabaski
 /java-spring-boot/examples/                    @udayabaski
 /java-spring-boot/benchmarks/                  @udayabaski

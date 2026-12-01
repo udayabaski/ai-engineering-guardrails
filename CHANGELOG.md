@@ -5,6 +5,37 @@ the project has no tagged release yet.
 
 ## Unreleased
 
+### Changed (review gate)
+- Evidence must hold on the commit: the gate runs every test a reviewer cites as passed evidence
+  (in its own Maven project) and requires the named test to run and pass. Before, an existing test
+  file was enough, even for a method that does not exist.
+- The risk classifier matches removed lines as well as added ones (deleting `@PreAuthorize` or an
+  ownership check needs the security reviewer), both names of a renamed file, and treats a large or
+  critical-path change as high risk even when no trigger matches. Critical paths now also cover
+  nested projects (`reference/order-service`), which the old patterns missed.
+- Escalations and set-aside HIGH/CRITICAL findings are approved by a maintainer's pull request
+  comment naming the diff fingerprint (`/approve-review sha256:... escalation <reviewer>`), not the
+  `review-escalation-approved` label: an approval no longer carries over to later pushes. Only
+  someone with admin or maintain permission who is not the pull request author counts, and an
+  edited comment never does; the summary names the approver.
+- Evidence runs share a 20-minute budget and read reports from a fresh directory; a failed or hung
+  run is reported with the rest of the summary, and Maven output is kept as a job artifact.
+- The classifier diffs with `--no-renames`, so moving a file out of `src/main` unchanged is still
+  classified by its content; diff headers are recognised only outside hunks (a removed `-- ...` SQL
+  comment is content) and quoted file names are parsed.
+- `.reviews/` is code-owned. Breaking: open pull requests that relied on the label need the comment.
+- The Review workflow has two jobs. **Review evidence** runs the cited tests (the pull request's
+  code) and uploads only their reports; **Review coverage** builds the gate from source on a fresh
+  runner and decides from those reports without running pull request code. `review.sh` refuses
+  committed build output under `target/` and rebuilds the gate before each gate run; the gate's
+  classpath excludes `target/classes`, and reports are parsed with the JDK's own XML parser. The
+  classifier diffs with `--text`, so `.gitattributes` cannot hide a file's content. The
+  configuration validator requires the two-job split, forbids a cache in the gate's job (jobs that
+  run pull request code can write the Maven cache), and rejects committed `target/` output.
+- Security (SBOM and Trivy) and CodeQL no longer restore the Maven cache: jobs that run pull request
+  code can save it, and a poisoned CycloneDX plugin could drop a vulnerable dependency from the SBOM.
+  The validator rejects a cache in any job whose verdict judges the pull request.
+
 ### Changed
 - CI: the order-service seeded-defect job runs as two parallel shards
   (`detect_defects.py --shard K/N`, whole cases per shard; only shard 1 runs the clean baseline).

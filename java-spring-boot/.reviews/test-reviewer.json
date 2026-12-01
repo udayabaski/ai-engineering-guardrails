@@ -1,40 +1,107 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 8 (head 8f620a7). I checked the delta against round 7 (00e5d71); my earlier review covered the rest of the change. The diff saved in the scratchpad matches git diff origin/main...HEAD. Since 00e5d71 the only code and test changes are in OrderCacheEvictions, OrderCacheEvictionsTest and application-test.properties; the other files are the round-7 review records. Production behaviour is unchanged: the public @Autowired constructor passes MAX_BACK_OFF (30 s), and @Autowired is required now that the class has two constructors. Spring context startup in the integration tests would catch a wrong constructor choice. The only caller of the package-private constructor is OrderCacheEvictionsTest, and no seeded-defect variant overlays these files. anUnexpectedErrorDoesNotStopEvictions still tests the right thing. The AssertionError leaves sweepScheduled set, so the second key cannot start a new sweep and is evicted only by the probe that finally schedules 100 ms later. Without the finally, pending never reaches 0 and the 5 s await fails, so the test still discriminates. 100 ms against 5 s leaves a wide margin. A bypass-for of 2 s does not weaken the bypass tests. In readsFallBackToTheDatabaseWhileRedisIsDown the window opens after the failed put and must cover five reads that are already bounded at under 2 s. If the window ran out mid-loop, the extra get error (cacheErrors == before + 1) or the time bound would fail the test. It would not pass silently. In aCancelDuringTheReadBypassStillEvicts, the assertion 'cancelled inside the bypass window' turns a too-short window into a visible failure, not a silent pass. The margin is smaller, though (see the LOW finding). A shorter window also shortens any bypass that leaks into later tests in the shared context, and both tests that start a bypass wait for it to end. I found two LOW items and nothing at MEDIUM or above.",
+  "summary" : "Round 6 covers the whole change (origin/main...HEAD at 7e08f76), with the 1d4cb84..7e08f76 delta read in full. ReviewHarnessTest#theGatesJobRunsNoPullRequestCodeAndRestoresNoCache reads both review.yml copies, splits each into jobs as validator rule 8 does, and asserts that the job running review.sh gate passes --evidence-dir, does not run review.sh evidence and uses neither cache: nor actions/cache, and that a different job runs review.sh evidence; adding a cache or merging the jobs fails it. cache: maven is removed from the Security SBOM and CodeQL jobs in both trees, and validator rule 10 rejects a cache in any job containing review.sh gate, trivy or github/codeql-action (Python tests cover the gate and SBOM cases; CodeQL is not tested). The round-3 HIGH and round-4 LOW stay fixed with Java test evidence. The remaining LOWs are carried over to a follow-up issue.",
   "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "HIGH",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/.github/workflows/review.yml",
+    "line" : 19,
+    "category" : "GATE_CLASSPATH_WRITABLE_DURING_EVIDENCE",
+    "description" : "Before a3fe09c, the cited tests (pull request code) ran in the gate's own job while the gate JVM was running from target/test-classes, so that code could replace gate classes not yet loaded and force a pass. Fixed: the evidence job runs the tests and uploads only its output directory; the gate job runs on a fresh runner, restores no Maven cache, refuses tracked target/ files, deletes target/test-classes and the classpath file, rebuilds from code-owned sources (annotationProcessorPaths set), and decides through TestEvidence.read, which never calls the runner.",
+    "recommendation" : "Keep the split and the no-cache rule pinned by the Java tests and validator rules 8, 9 and 10.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "ReviewHarnessTest#theGatesJobRunsNoPullRequestCodeAndRestoresNoCache"
+    }
+  }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/api/OrderCacheTest.java",
-    "line" : 249,
-    "category" : "TEST_TIMING_MARGIN",
-    "description" : "With orders.cache.bypass-for=2s, the 2 s window opens when the failed put ends inside whileRedisIsPaused. It must still be open after three steps: the Docker unpause call, a full cancel request (database transaction, then a synchronous Redis eviction while Lettuce flushes the commands queued during the pause), and the check at line 249. On a slow or overloaded CI runner, for example a cold Docker API or GC pauses, these steps can take more than 2 s. The test then fails at 'cancelled inside the bypass window' even though the code is correct. The 3 s window had 50% more margin. The failure is loud, not a false pass, so the test is not weakened, only somewhat more exposed to flakes.",
-    "recommendation" : "If CI shows flakes, make the window independent of wall-clock time instead of raising bypass-for. For example, CacheErrorPolicy already takes a Clock, so the test context could inject a clock that the test controls and moves past the window explicitly. Until then, track it with the other timing follow-ups.",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
+    "line" : 141,
+    "category" : "LOCAL_EVIDENCE_DIR_REUSED",
+    "description" : "Before 1d4cb84, a local gate run reused target/review-evidence without clearing it, so a stale passing report or failure.txt could decide the outcome. collect() now deletes the project's _evidence directory first.",
+    "recommendation" : "None beyond keeping the test.",
     "verification" : {
-      "type" : "integration-test",
-      "status" : "not-applicable"
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "TestEvidenceTest#aLocalRunNeverReadsTheEarlierRunsReportsOrFailure"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "LOW",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 69,
-    "category" : "UNPINNED_PRODUCTION_DEFAULT",
-    "description" : "The unit test now always uses the package-private constructor with 100 ms, so no test checks the delay the production (public) constructor passes. Suppose a later edit made the public constructor pass Duration.ZERO, or a value that is too short. If evict() kept throwing an Error (for example a LinkageError from a broken Redis client), the eviction thread would then re-run the sweep in a tight loop, hammering the cache, and every test would still pass.",
-    "recommendation" : "Optionally expose the production delay as a package-visible constant and assert in a unit test that the public constructor uses it. Alternatively, build through the public constructor, inject an evict() that always throws an Error, and assert one attempt within a short window.",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
+    "line" : 77,
+    "category" : "REAL_RUNNER_UNTESTED",
+    "description" : "Carried over. Every test stubs the Runner, so TestEvidence.maven() never runs against real Maven/Surefire. The manual Surefire 3.6.1 probe (a @Nested failure is reported in TEST-Outer.xml; Outer#inner writes no report) is not checked in. A Surefire upgrade, a change to the pom's surefire.reportsDirectory wiring, or removing the withoutGateEnvironment call in maven() would not fail a test.",
+    "recommendation" : "Check in the probe as an integration test that runs TestEvidence.maven() on a fixture with a passing outer test and a failing @Nested test.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "scripts/validate-configurations.py",
+    "line" : 198,
+    "category" : "STATIC_RULE_SUBSTRING_TOO_WEAK",
+    "description" : "Carried over. The bare substring \"PR_AUTHOR\" still matches the env declarations after the actual exclusion line is deleted, and the admin/maintain needles survive a bypassed condition. Rule 10 has the same denylist shape: it matches only 'cache:' and actions/cache, so a cache restored another way passes, and a verdict job that does not mention trivy or github/codeql-action is not covered. Its tests cover the gate and SBOM jobs but not CodeQL. The Java-side author exclusion and the Java test for the gate job limit the impact.",
+    "recommendation" : "Match the author comparison and the role condition with patterns and test each removal separately. Add a CodeQL case for rule 10. Consider allowlisting the uses: actions of verdict jobs instead of denylisting cache.",
+    "verification" : {
+      "type" : "static-rule",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
+    "line" : 67,
+    "category" : "AUTHOR_EXCLUSION_WIRING_UNTESTED",
+    "description" : "Carried over. If REVIEW_PR_AUTHOR is unset or blank, Env.fromSystem passes \"\" and Approvals.parse silently stops excluding the PR author. No CLI test posts an approval from the PR author, so a mutation that passes \"\" survives. A comment with no updated_at field counts as unedited, and no test covers that.",
+    "recommendation" : "Add an end-to-end case with an approval from the Env's pullRequestAuthor, expecting exit 1. Fail closed on a blank author when approvals are present, and treat a missing updated_at as edited.",
     "verification" : {
       "type" : "unit-test",
-      "status" : "not-applicable"
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
+    "line" : 146,
+    "category" : "SHARED_BUDGET_UNTESTED",
+    "description" : "Carried over. Only a zero budget is tested, so a mutation that gives every project the full budget instead of the time left until the shared deadline survives. The evidence job could then hit its 30-minute limit, which fails closed (the gate reads 'no evidence run').",
+    "recommendation" : "Inject a Clock and test that a later project is reported as having used up the budget.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Git.java",
+    "line" : 119,
+    "category" : "DIFF_PARSE_HEADER_ONLY_NAMES",
+    "description" : "Carried over; the --text part is now pinned by ReviewHarnessTest#gitattributesCannotHideAFilesContent. A diff with no ---/+++ lines (an empty new file, a mode-only change) still takes its name from lastIndexOf(\" b/\") on the diff --git line, which is wrong for an unquoted path containing ' b/'. unquote() leaves octal and \\t escapes undecoded, so path triggers can miss such names.",
+    "recommendation" : "Derive header-only names knowing both halves are identical under --no-renames, decode C-style escapes, and add parse tests for both cases.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
     }
   } ],
-  "unverified_areas" : [ "I did not run any tests. These author-reported results are unverified: ./mvnw -B clean verify passing with 88 tests, OrderCacheTest passing 3 times in a row, and anUnexpectedErrorDoesNotStopEvictions failing with the finally removed.", "Whether the CI seeded-defect job now finishes within its 60-minute limit, and how long OrderCacheEvictionsTest and OrderCacheTest take in CI.", "How flaky OrderCacheTest.aCancelDuringTheReadBypassStillEvicts and readsFallBackToTheDatabaseWhileRedisIsDown are with the 2 s bypass window on slower or overloaded CI runners (three local passes are a small sample).", "The rest of the change (unchanged since 00e5d71) was not re-reviewed line by line; I relied on my round-7 review and the round-6 summary.", "keysArrivingDuringAnOutageDoNotCauseExtraProbes has a race window too small to fail reliably (author-reported, already known)." ],
+  "unverified_areas" : [ "Author-reported results not observed: adding cache: maven to the gate job makes theGatesJobRunsNoPullRequestCodeAndRestoresNoCache fail; full verify passes with 123 tests and 1 pre-existing skip (BaselineDebtTest assumption); the validator's 23 tests pass. Earlier claims also not observed: removing --text or the directory cleanup fails the matching test; a local evidence-then-gate run works; a generated enterprise project verifies; the Surefire 3.6.1 nested-class probe; the newInstance() revert erroring; and the earlier mutation results.", "GitHub Actions behaviour was not executed: upload-artifact overwrite on re-runs, download-artifact reading the earlier attempt's artifact, needs/if: always() when the evidence job fails, continue-on-error when no artifact exists, symlink handling on upload, the approvals step's gh/jq commands, and GitHub's cache scoping.", "Jobs that build and test the pull request with cache: maven still restore caches; whether their static-analysis verdicts (PMD, SpotBugs, JaCoCo) could be influenced by a poisoned cache or earlier test code in the same Maven invocation was not assessed.", "That the gate job's no-cache test-compile runs no pull request code was inferred from annotationProcessorPaths and code-owned build files, not from checking every plugin bound before test-compile.", "Reports in the evidence artifact come from pull request code and can be forged; the docs state this. Each report is capped at 10 MB, but the number of nested report files is not bounded.", "scripts/test_validate_configurations.py was not run. No builds or tests were run (read-only review)." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
-    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
-    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
-    "recorded_at" : "2026-12-01T02:23:31.858974Z"
+    "commit" : "7e08f76bfe05327258d748a92022d02878824a40",
+    "base" : "6c02b2302932b23d6cb614765a4c32a7c344f6ab",
+    "diff_fingerprint" : "sha256:abb95b2c9c5d0d87d0ce70f334ff5de105a3036207d72ff385738a19c9c6d9ec",
+    "recorded_at" : "2026-12-01T14:17:31.915922Z"
   }
 }

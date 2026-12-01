@@ -48,3 +48,5 @@
 
 # Tests are gates too (ArchitectureTest, guard tests, coverage); a weakened test is a weakened gate
 /src/test/                    @udayabaski
+# Recorded reviews: the review gate trusts them, so changing one needs a code owner.
+/.reviews/                    @udayabaski

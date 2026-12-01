@@ -16,13 +16,17 @@ git diff (merge base..HEAD)
 ## Risk classifier
 
 Deterministic, no model calls. Each trigger in `guardrails.yaml` names an area, a level, path globs
-matched against the changed files, and regular expressions matched against the lines the change
-adds to production code (`src/main/**`; documentation and tests alone need no review). For example,
-an added `@Transactional` selects persistence (spring-reviewer, reliability-reviewer), a change to
+matched against the changed files (both names of a renamed file), and regular expressions matched
+against the lines the change adds **or removes** in production code (`src/main/**`; documentation
+and tests alone need no review). Removing a line is a change too: deleting `@PreAuthorize` or an
+ownership check selects authorization just as adding one does. For example, an added or removed
+`@Transactional` selects persistence (spring-reviewer, reliability-reviewer), a change to
 `SecurityConfig` selects authorization (security-reviewer), a `pom.xml` change selects dependencies.
 
 The risk level is the highest matched area's level. A change over `large_change_lines`, or one that
-touches a `critical_paths` entry, is high risk, and high risk also requires test-reviewer.
+touches a `critical_paths` entry, is high risk **even when no trigger matches**, and high risk also
+requires test-reviewer. `{,**/}` in a glob also matches nested projects such as
+`reference/order-service`.
 
 ```sh
 tools/review/review.sh plan            # against origin/main; --base REF for another branch
@@ -57,11 +61,47 @@ The pull request fails unless:
    and written by that reviewer (its `reviewer` field matches the reviewer it is filed under);
 2. no reviewer decided `CHANGES_REQUIRED`;
 3. no HIGH or CRITICAL finding has verification status `required`, and none is `not-applicable`
-   unless a maintainer accepted the risk (label `review-escalation-approved`, as in 6: like an
-   approved escalation, the label keeps accepting such findings on later pushes until it is removed);
-4. every `passed` verification names a test or rule that exists in the repository;
+   unless a maintainer accepted that risk for this diff (see *Maintainer approval* below);
+4. every `passed` verification names a test that **ran and passed on this commit**. Each cited test
+   (`OrderApiTest#method`, `OrderApiTest.method`, a fully qualified name, or a class, which must pass
+   all its tests, including `@Nested` ones; cite a nested test by its outer class) runs in its own
+   Maven project, and its Surefire report is written to a fresh directory created for that run. A
+   test that does not exist, does not compile, fails, errors or is skipped does not count, and
+   neither does a report from an earlier run. Seeded-defect fixtures (`examples/`) are not evidence.
+   In CI this takes two jobs, because the cited tests run the pull request's code: **Review
+   evidence** runs them (`review.sh evidence`) and uploads only their reports and Maven logs (the
+   `review-evidence` artifact); **Review coverage**, on a fresh runner, builds the gate from source
+   (never from committed build output) and decides from those reports (`review.sh gate
+   --evidence-dir`) without running any pull request code. All runs share a 20-minute budget
+   (`REVIEW_EVIDENCE_MINUTES`), below the evidence job's 30 minutes, so a hung run is reported as
+   evidence that did not hold. Run locally without `--evidence-dir`, the gate runs the tests itself;
 5. every `policy_id` exists in `guardrails.yaml` (or is `OTHER`);
-6. no reviewer decided `ESCALATE`, unless a maintainer added the label `review-escalation-approved` (then re-run the failed Review job in the Actions tab; the job reads the pull request's labels when it runs. The label is not bound to a diff: while it stays on the pull request it approves every later escalation too, so remove it once the escalation it was added for is resolved. Removing it does not re-run anything; the next push re-evaluates the review).
+6. no reviewer decided `ESCALATE`, unless a maintainer approved that escalation for this diff.
+
+### Maintainer approval
+
+Resolving an escalation, or accepting the risk of a HIGH or CRITICAL finding set aside as
+`not-applicable`, is a human decision about one diff. The failed Review job prints the exact line to
+post as a pull request comment, for example:
+
+```
+/approve-review sha256:<diff fingerprint> escalation security-reviewer
+/approve-review sha256:<diff fingerprint> finding src/main/java/a/api/OrderController.java:42 OBJECT_AUTHORIZATION
+```
+
+Add the reason below the line, then re-run the failed Review job: it reads the comments when it
+runs. A comment counts only if its author has **admin or maintain** permission on the repository
+(checked through the API; being an organization member or a collaborator is not enough), is not the
+pull request author, is not a bot, and the comment was never edited (post a new one instead). The
+approval names the diff fingerprint, so any later push makes it stale: approving one escalation never
+approves the next. The summary names who approved what. The label `review-escalation-approved` is no
+longer used; a pull request that relied on it fails until a maintainer posts the comment.
+
+A sole maintainer cannot approve their own pull request this way. That is deliberate: fix the
+finding, or use the repository's admin merge bypass, which GitHub records.
+
+Re-run the failed jobs. If the evidence job succeeded, only Review coverage runs again and reads
+the reports it already uploaded, so an approval takes a few minutes; if it failed, it runs again too.
 
 Findings from different reviewers on the same file, line and category are merged. Unverified areas
 are reported as warnings. The summary appears in the job's step summary.
@@ -69,12 +109,25 @@ are reported as warnings. The summary appears in the job's step summary.
 ## Limits (version 1)
 
 - **The coding agent relays the reviewer's output.** It could fabricate or edit a review before
-  recording it. The gate narrows this: verification evidence must exist in the repository, the
-  binding is computed by the tool, and the review files are part of the pull request a human reviews.
+  recording it, for example citing a passing test that does not prove the fix. The gate narrows
+  this: cited tests must run and pass on the commit, the binding is computed by the tool, the summary
+  lists each cited test, and `.reviews/` is code-owned, so a changed review needs a code owner.
   The next step is to run the required reviewers in CI (headless, read-only tools) so the gate
   consumes reviews the coding agent never touched.
 - **Triggers are patterns.** A risky change that matches no trigger needs no review. Tune triggers
   from missed findings, and keep `implement-feature` step 2 (the agent adds reviewers the plan
   missed).
+- **An approval comment comes from the maintainer's account.** An agent that can post comments with
+  another maintainer's credentials could post one too; posting approvals is a human action, and
+  agents must not do it (AGENTS.md: never bypass a gate).
+- **A test result is only as honest as the code under test.** A cited test executes the change's
+  production code, which could forge any report in the evidence job's artifact, so a passing cited
+  test does not replace a code owner's review of the fix for a HIGH or CRITICAL finding. The code
+  under test does not reach the gate itself: the gate runs in another job on a fresh runner, builds
+  from code-owned sources with no cache (jobs that run pull request code can write the Maven
+  cache), reads only the report files the cited tests name (regular files up to 10 MB, one plain
+  line of any failure text), and runs no pull request code. The validator keeps it that way.
+- **Evidence is a test.** A static-analysis rule is evidence when a test enforces it (ArchUnit rules
+  are tests: `ArchitectureTest#RULE_NAME`); PMD and SpotBugs rules are not run by the gate.
 - **A reviewer finding is not proof.** The gate makes sure reviews happened and were closed with
   evidence; the evidence itself is the test that must fail on the defect.

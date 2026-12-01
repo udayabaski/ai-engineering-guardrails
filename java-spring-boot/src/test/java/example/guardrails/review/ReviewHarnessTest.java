@@ -13,8 +13,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,6 +84,206 @@ class ReviewHarnessTest {
     assertThat(plan.reviewers()).isEmpty();
   }
 
+  /** A change that only removes lines (or renames), as Git.parse reports it. */
+  private static ChangedFile removed(String path, String... lines) {
+    return new ChangedFile(path, path, List.of(), List.of(lines), lines.length);
+  }
+
+  @Test
+  void removingAnAuthorizationCheckNeedsTheSecurityReviewer() {
+    Plan plan =
+        plan(
+            removed(
+                "src/main/java/a/service/OrderService.java",
+                "    if (!user.canSee(order.customerId())) {",
+                "  @PreAuthorize(\"hasRole('ADMIN')\")"));
+    assertThat(plan.areas()).contains("authorization");
+    assertThat(plan.reviewers()).containsKey("security-reviewer");
+    assertThat(plan.reviewers().get("security-reviewer")).anyMatch(r -> r.contains("removes"));
+  }
+
+  @Test
+  void removingATransactionBoundaryNeedsPersistenceReviewers() {
+    Plan plan = plan(removed("src/main/java/a/service/OrderService.java", "  @Transactional"));
+    assertThat(plan.areas()).contains("persistence");
+    assertThat(plan.reviewers()).containsKeys("spring-reviewer", "reliability-reviewer");
+  }
+
+  @Test
+  void aChangeToACriticalPathIsHighRiskOnItsOwn() {
+    // A body change in an existing controller: no trigger content, only the critical path.
+    Plan plan =
+        plan(
+            new ChangedFile(
+                "src/main/java/a/api/OrderController.java",
+                "src/main/java/a/api/OrderController.java",
+                List.of("    return service.get(user, id);"),
+                List.of("    return service.find(id);"),
+                2));
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+    assertThat(plan.reviewers()).containsKeys("architecture-reviewer", "test-reviewer");
+  }
+
+  @Test
+  void criticalPathsCoverNestedProjects() {
+    Plan plan =
+        plan(
+            file(
+                "reference/order-service/src/main/java/example/orders/api/OrderController.java",
+                "    return service.get(user, id);"),
+            file(
+                "reference/order-service/src/main/resources/db/migration/V9__x.sql",
+                "alter table orders drop column total;"));
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+    assertThat(plan.areas()).contains("public_api", "persistence");
+  }
+
+  @Test
+  void aLargeChangeIsHighRiskEvenWithoutATrigger() {
+    String[] lines = new String[401];
+    java.util.Arrays.fill(lines, "    int x = 1;");
+    Plan plan = plan(file("src/main/java/a/util/Numbers.java", lines));
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+    assertThat(plan.reviewers()).containsKey("test-reviewer");
+  }
+
+  @Test
+  void aRenamedSecurityClassStillMatchesItsOldName() {
+    Plan plan =
+        plan(
+            new ChangedFile(
+                "src/main/java/a/config/WebConfig.java",
+                "src/main/java/a/config/SecurityConfig.java",
+                List.of(),
+                List.of(),
+                0));
+    assertThat(plan.areas()).contains("authorization");
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+  }
+
+  @Test
+  void parseKeepsRemovedLinesAndTheNameBeforeARename() {
+    String diff =
+        """
+        diff --git a/src/main/java/a/config/SecurityConfig.java b/src/main/java/a/config/WebConfig.java
+        similarity index 90%
+        rename from src/main/java/a/config/SecurityConfig.java
+        rename to src/main/java/a/config/WebConfig.java
+        --- a/src/main/java/a/config/SecurityConfig.java
+        +++ b/src/main/java/a/config/WebConfig.java
+        @@ -1,2 +1,1 @@
+        -  @PreAuthorize("hasRole('ADMIN')")
+         class X {}
+        """;
+    ChangedFile file = Git.parse(diff).getFirst();
+    assertThat(file.path()).isEqualTo("src/main/java/a/config/WebConfig.java");
+    assertThat(file.previousPath()).isEqualTo("src/main/java/a/config/SecurityConfig.java");
+    assertThat(file.removedLines()).containsExactly("  @PreAuthorize(\"hasRole('ADMIN')\")");
+    assertThat(file.changedLines()).isEqualTo(1);
+  }
+
+  @Test
+  void aSecurityFileMovedOutOfProductionUnchangedNeedsTheSecurityReviewer() {
+    // Git.diff uses --no-renames, so a move is a whole-file delete plus a whole-file add.
+    String diff =
+        """
+        diff --git a/src/main/java/a/web/TenantFilter.java b/src/main/java/a/web/TenantFilter.java
+        deleted file mode 100644
+        index 1111111..0000000
+        --- a/src/main/java/a/web/TenantFilter.java
+        +++ /dev/null
+        @@ -1,3 +0,0 @@
+        -class TenantFilter {
+        -  @PreAuthorize("hasRole('ADMIN')") void check() {}
+        -}
+        diff --git a/src/test/java/a/web/TenantFilter.java b/src/test/java/a/web/TenantFilter.java
+        new file mode 100644
+        index 0000000..1111111
+        --- /dev/null
+        +++ b/src/test/java/a/web/TenantFilter.java
+        @@ -0,0 +1,3 @@
+        +class TenantFilter {
+        +  @PreAuthorize("hasRole('ADMIN')") void check() {}
+        +}
+        """;
+    List<ChangedFile> files = Git.parse(diff);
+    assertThat(files)
+        .extracting(ChangedFile::path)
+        .containsExactly(
+            "src/main/java/a/web/TenantFilter.java", "src/test/java/a/web/TenantFilter.java");
+    Plan plan = new ReviewPlan(REGISTRY).classify(files);
+    assertThat(plan.reviewers()).containsKey("security-reviewer");
+  }
+
+  @Test
+  void gitReportsAMoveAsADeletionSoItsContentIsClassified(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Path filter = repo.resolve("src/main/java/a/web/TenantFilter.java");
+    Files.createDirectories(filter.getParent());
+    Files.writeString(
+        filter, "class TenantFilter {\n  @PreAuthorize(\"hasRole('ADMIN')\") void check() {}\n}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    Files.createDirectories(repo.resolve("src/test/java/a/web"));
+    git.run("mv", "src/main/java/a/web/TenantFilter.java", "src/test/java/a/web/TenantFilter.java");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "move");
+
+    Plan plan = new ReviewPlan(REGISTRY).classify(Git.parse(git.diff(git.mergeBase("main"))));
+
+    assertThat(plan.reviewers()).containsKey("security-reviewer");
+  }
+
+  @Test
+  void gitattributesCannotHideAFilesContent(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Path filter = repo.resolve("src/main/java/a/web/TenantFilter.java");
+    Files.createDirectories(filter.getParent());
+    Files.writeString(filter, "class TenantFilter {\n}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    Files.writeString(repo.resolve(".gitattributes"), "*.java binary\n");
+    Files.writeString(
+        filter, "class TenantFilter {\n  @PreAuthorize(\"permitAll()\") void check() {}\n}\n");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "hide");
+
+    Plan plan = new ReviewPlan(REGISTRY).classify(Git.parse(git.diff(git.mergeBase("main"))));
+
+    assertThat(plan.reviewers()).containsKey("security-reviewer");
+  }
+
+  @Test
+  void parseKeepsContentThatLooksLikeAHeaderAndQuotedNames() {
+    String diff =
+        """
+        diff --git a/db/V4__x.sql b/db/V4__x.sql
+        --- a/db/V4__x.sql
+        +++ b/db/V4__x.sql
+        @@ -1,2 +1,2 @@
+        --- tenant isolation: keep the row filter
+        +++ counter
+         select 1;
+        diff --git "a/src/main/java/a/config/z b/Security\\tConfig.java" "b/src/main/java/a/config/z b/Security\\tConfig.java"
+        --- "a/src/main/java/a/config/z b/Security\\tConfig.java"
+        +++ "b/src/main/java/a/config/z b/Security\\tConfig.java"
+        @@ -1 +1 @@
+        -a
+        +b
+        """;
+    List<ChangedFile> files = Git.parse(diff);
+    assertThat(files.getFirst().removedLines())
+        .containsExactly("-- tenant isolation: keep the row filter");
+    assertThat(files.getFirst().addedLines()).containsExactly("++ counter");
+    assertThat(files.get(1).path()).isEqualTo("src/main/java/a/config/z b/Security\\tConfig.java");
+    assertThat(files.get(1).changedLines()).isEqualTo(2);
+  }
+
   // ---- Schema ----
 
   private static ObjectNode review(String reviewer, String decision) {
@@ -124,16 +326,34 @@ class ReviewHarnessTest {
 
   // ---- Gate ----
 
-  private static Decision gate(
-      Plan plan, Map<String, JsonNode> reviews, boolean escalationApproved) {
+  /** The finding key used by finding(...): what a maintainer approves for a set-aside finding. */
+  private static final String FINDING_KEY = "OrderController.java:42 OBJECT_AUTHORIZATION";
+
+  /**
+   * {@code approved}: a maintainer approved, for the current diff, the security reviewer's
+   * escalation and the set-aside finding. Evidence holds only for OrderApiTest.
+   */
+  private static Decision gate(Plan plan, Map<String, JsonNode> reviews, boolean approved) {
+    return gate(
+        plan,
+        reviews,
+        approved
+            ? Set.of(Approvals.escalation("security-reviewer"), Approvals.finding(FINDING_KEY))
+            : Set.of());
+  }
+
+  private static Decision gate(Plan plan, Map<String, JsonNode> reviews, Set<String> approvals) {
     return ReviewGate.decide(
         plan,
         reviews,
         "sha256:current",
         SCHEMA,
         POLICIES,
-        evidence -> evidence.startsWith("OrderApiTest"),
-        escalationApproved);
+        evidence ->
+            evidence.startsWith("OrderApiTest")
+                ? Optional.empty()
+                : Optional.of("no test class " + evidence),
+        approvals);
   }
 
   private static ObjectNode bound(ObjectNode review, String fingerprint) {
@@ -180,7 +400,7 @@ class ReviewHarnessTest {
     assertThat(gate(SECURITY, Map.of("security-reviewer", fabricated), false).problems())
         .singleElement()
         .asString()
-        .contains("not a test or rule in this repository");
+        .contains("does not hold on this commit: no test class NoSuchTest");
 
     ObjectNode proven = bound(review("security-reviewer", "APPROVED"), "sha256:current");
     finding(proven, "HIGH", "passed", "OrderApiTest#aCustomerCannotReadAnotherCustomersOrder");
@@ -230,7 +450,7 @@ class ReviewHarnessTest {
           .as(severity)
           .singleElement()
           .asString()
-          .contains("human decision");
+          .contains("/approve-review sha256:current finding " + FINDING_KEY);
       assertThat(gate(SECURITY, Map.of("security-reviewer", setAside), true).passed())
           .as(severity)
           .isTrue();
@@ -238,6 +458,87 @@ class ReviewHarnessTest {
     ObjectNode medium = bound(review("security-reviewer", "APPROVED"), "sha256:current");
     finding(medium, "MEDIUM", "not-applicable", null);
     assertThat(gate(SECURITY, Map.of("security-reviewer", medium), false).passed()).isTrue();
+  }
+
+  @Test
+  void anApprovalCountsOnlyForTheDiffItNames() {
+    String other = "sha256:" + "0".repeat(64);
+    String current = "sha256:" + "1".repeat(64);
+    String comments =
+        "{\"author\":\"maintainer\",\"body\":\"/approve-review "
+            + other
+            + " escalation security-reviewer\"}\n"
+            + "{\"author\":\"maintainer\",\"body\":\"Accepted.\\n/approve-review "
+            + current
+            + " finding OrderController.java:42   OBJECT_AUTHORIZATION\\nreason: documented\"}\n";
+
+    assertThat(Approvals.parse(comments, current, "author").keySet())
+        .containsExactly(Approvals.finding(FINDING_KEY));
+    assertThat(Approvals.parse(comments, other, "author"))
+        .containsExactly(Map.entry(Approvals.escalation("security-reviewer"), "maintainer"));
+  }
+
+  @Test
+  void onlyAnUneditedApprovalByAnotherPersonCounts() {
+    String fp = "sha256:" + "1".repeat(64);
+    String line = Approvals.comment(fp, Approvals.escalation("security-reviewer"));
+    String comments =
+        String.join(
+            "\n",
+            comment("Author", line, "2026-11-28T00:00:00Z", "2026-11-28T00:00:00Z"),
+            comment("dependabot[bot]", line, "2026-11-28T00:00:00Z", "2026-11-28T00:00:00Z"),
+            comment("maintainer", line, "2026-11-28T00:00:00Z", "2026-11-29T00:00:00Z"),
+            comment("", line, "2026-11-28T00:00:00Z", "2026-11-28T00:00:00Z"),
+            "{not json",
+            comment("maintainer", "> " + line, "2026-11-28T00:00:00Z", "2026-11-28T00:00:00Z"));
+
+    // the pull request author (any case), a bot, an edited comment, no author, a quoted reply
+    assertThat(Approvals.parse(comments, fp, "author")).isEmpty();
+    assertThat(
+            Approvals.parse(
+                comment(
+                    "maintainer", line + "\r\n", "2026-11-28T00:00:00Z", "2026-11-28T00:00:00Z"),
+                fp,
+                "author"))
+        .containsExactly(Map.entry(Approvals.escalation("security-reviewer"), "maintainer"));
+  }
+
+  @Test
+  void theLineTheGatePrintsIsTheLineItAccepts() {
+    String fp = "sha256:" + "2".repeat(64);
+    for (String key :
+        List.of(Approvals.escalation("security-reviewer"), Approvals.finding(FINDING_KEY))) {
+      String body = "Looked at it.\n" + Approvals.comment(fp, key);
+      assertThat(
+              Approvals.parse(
+                  comment("maintainer", body, "2026-11-28T00:00:00Z", "2026-11-28T00:00:00Z"),
+                  fp,
+                  "author"))
+          .containsOnlyKeys(key);
+    }
+  }
+
+  private static String comment(String author, String body, String created, String updated) {
+    ObjectNode c = JSON.createObjectNode();
+    c.put("author", author).put("body", body).put("created_at", created).put("updated_at", updated);
+    return c.toString();
+  }
+
+  @Test
+  void theGateNamesTheExactApprovalToPost() {
+    ObjectNode escalated = bound(review("security-reviewer", "ESCALATE"), "sha256:current");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", escalated), Set.of()).problems())
+        .singleElement()
+        .asString()
+        .contains("/approve-review sha256:current escalation security-reviewer");
+    // An approval of another kind (a finding) does not resolve the escalation.
+    assertThat(
+            gate(
+                    SECURITY,
+                    Map.of("security-reviewer", escalated),
+                    Set.of(Approvals.finding(FINDING_KEY)))
+                .passed())
+        .isFalse();
   }
 
   @Test
@@ -280,19 +581,156 @@ class ReviewHarnessTest {
     commit(git, service, "class Orders {\n  @Transactional void place() {}\n}\n");
 
     String[] gate = {"gate", "--base", "main"};
-    assertThat(ReviewCli.run(repo, gate, empty())).as("no reviews yet").isEqualTo(1);
+    ReviewCli.Env env = env(repo, (p, tests, reports, log, timeout) -> {}, "");
+    assertThat(ReviewCli.run(repo, gate, empty(), env)).as("no reviews yet").isEqualTo(1);
     for (String reviewer : List.of("spring-reviewer", "reliability-reviewer")) {
       assertThat(
               ReviewCli.run(
                   repo,
                   new String[] {"record", "--reviewer", reviewer, "--base", "main"},
-                  json(review(reviewer, "APPROVED"))))
+                  json(review(reviewer, "APPROVED")),
+                  env))
           .isZero();
     }
-    assertThat(ReviewCli.run(repo, gate, empty())).as("reviewed").isZero();
+    assertThat(ReviewCli.run(repo, gate, empty(), env)).as("reviewed").isZero();
 
     commit(git, service, "class Orders {\n  @Transactional void place() { cancel(); }\n}\n");
-    assertThat(ReviewCli.run(repo, gate, empty())).as("code changed after review").isEqualTo(1);
+    assertThat(ReviewCli.run(repo, gate, empty(), env))
+        .as("code changed after review")
+        .isEqualTo(1);
+  }
+
+  @Test
+  void theGateRunsCitedEvidenceAndReadsApprovalsForThisDiff(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Files.createDirectories(repo.resolve("docs"));
+    Files.copy(Path.of("guardrails.yaml"), repo.resolve("guardrails.yaml"));
+    Files.copy(
+        Path.of("docs/review-result.schema.json"), repo.resolve("docs/review-result.schema.json"));
+    Path test = repo.resolve("src/test/java/a/service/OrdersTest.java");
+    Files.createDirectories(test.getParent());
+    Files.writeString(test, "class OrdersTest {}\n");
+    Path service = repo.resolve("src/main/java/a/service/Orders.java");
+    Files.createDirectories(service.getParent());
+    Files.writeString(service, "class Orders {}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    commit(git, service, "class Orders {\n  @Transactional void place() {}\n}\n");
+    String fingerprint = Git.fingerprint(git.diff(git.mergeBase("main")));
+
+    ObjectNode spring = review("spring-reviewer", "APPROVED");
+    finding(spring, "HIGH", "passed", "OrdersTest#placesOnce");
+    ObjectNode reliability = review("reliability-reviewer", "ESCALATE");
+    for (ObjectNode review : List.of(spring, reliability)) {
+      String reviewer = review.get("reviewer").asString();
+      assertThat(
+              ReviewCli.run(
+                  repo,
+                  new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                  json(review),
+                  env(repo, (p, t, r, l, d) -> {}, "")))
+          .isZero();
+    }
+    TestEvidence.Runner passes =
+        (p, tests, reports, log, timeout) -> {
+          Files.createDirectories(reports);
+          Files.writeString(
+              reports.resolve("TEST-a.service.OrdersTest.xml"),
+              "<testsuite><testcase name=\"placesOnce\"/></testsuite>");
+        };
+    String approval =
+        comment(
+            "maintainer",
+            Approvals.comment(fingerprint, Approvals.escalation("reliability-reviewer")),
+            "2026-11-28T00:00:00Z",
+            "2026-11-28T00:00:00Z");
+    String staleApproval = approval.replace(fingerprint, "sha256:" + "0".repeat(64));
+    String[] gate = {"gate", "--base", "main"};
+
+    assertThat(ReviewCli.run(repo, gate, empty(), env(repo, (p, t, r, l, d) -> {}, approval)))
+        .as("the cited test did not run")
+        .isEqualTo(1);
+    assertThat(ReviewCli.run(repo, gate, empty(), env(repo, passes, staleApproval)))
+        .as("the approval names another diff")
+        .isEqualTo(1);
+    assertThat(ReviewCli.run(repo, gate, empty(), env(repo, passes, approval)))
+        .as("evidence held and the escalation is approved for this diff")
+        .isZero();
+    // As in CI: one job runs the tests, the gate's job only reads their reports.
+    Path out = Files.createTempDirectory("review-evidence-test");
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"evidence", "--base", "main", "--out", out.toString()},
+                empty(),
+                env(repo, passes, "")))
+        .isZero();
+    TestEvidence.Runner forbidden =
+        (p, tests, reports, log, timeout) -> {
+          throw new AssertionError("the gate's job must not run the code under test");
+        };
+    String[] gateFromReports = {"gate", "--base", "main", "--evidence-dir", out.toString()};
+    assertThat(ReviewCli.run(repo, gateFromReports, empty(), env(repo, forbidden, approval)))
+        .as("decided from the evidence job's reports")
+        .isZero();
+    Path none = Files.createTempDirectory("review-evidence-none");
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"gate", "--base", "main", "--evidence-dir", none.toString()},
+                empty(),
+                env(repo, forbidden, approval)))
+        .as("no reports: the evidence does not hold")
+        .isEqualTo(1);
+  }
+
+  private static ReviewCli.Env env(Path repo, TestEvidence.Runner runner, String comments) {
+    return new ReviewCli.Env(
+        runner, comments, "author", Duration.ofMinutes(20), repo.resolve("target/logs"));
+  }
+
+  @Test
+  void theGateRunsWithoutThePullRequestsProductionClasses() throws IOException {
+    String launch =
+        Files.readString(Path.of("tools/review/review.sh"))
+            .lines()
+            .filter(l -> l.startsWith("exec java"))
+            .findFirst()
+            .orElseThrow();
+    assertThat(launch).doesNotContain("target/classes").contains("target/test-classes");
+    String script = Files.readString(Path.of("tools/review/review.sh"));
+    assertThat(script)
+        .as("refuses committed build output and rebuilds the gate from source")
+        .contains("git ls-files -- target")
+        .contains("rm -rf target/test-classes \"$cp_file\"");
+  }
+
+  @Test
+  void theGatesJobRunsNoPullRequestCodeAndRestoresNoCache() throws IOException {
+    for (Path workflow :
+        List.of(
+            Path.of(".github/workflows/review.yml"), Path.of("../.github/workflows/review.yml"))) {
+      if (!Files.isRegularFile(workflow)) {
+        continue; // the monorepo copy exists only in the framework repository
+      }
+      String text = Files.readString(workflow);
+      List<String> jobs =
+          List.of(text.substring(text.indexOf("\njobs:\n")).split("(?m)^  (?=[\\w-]+:\\s*$)"));
+      String gateJob =
+          jobs.stream().filter(j -> j.contains("review.sh gate")).findFirst().orElseThrow();
+      assertThat(gateJob)
+          .as(workflow + ": the gate's job")
+          .contains("--evidence-dir")
+          .doesNotContain("review.sh evidence")
+          .doesNotContain("actions/cache")
+          .doesNotContainPattern("(?m)^\\s*cache:");
+      assertThat(jobs)
+          .as(workflow + ": another job runs the cited tests")
+          .anyMatch(j -> j.contains("review.sh evidence") && !j.contains("review.sh gate"));
+    }
   }
 
   private static void commit(Git git, Path file, String content) throws Exception {
