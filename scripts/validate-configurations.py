@@ -18,8 +18,8 @@
   7. Nothing runs outside the gate: ci.yml is the only workflow triggered by push or pull_request, and
      every reusable workflow is called from it. A workflow's on: must be a block mapping, so its
      events can be read.
-  8. Review workflows read the escalation label when the job runs, never from the event payload (a
-     re-run reuses the payload, so approving an escalation would have no effect).
+  8. Review workflows read maintainer approvals when the job runs, never labels from the event
+     payload (a re-run reuses the payload, so an approval given after the run would have no effect).
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.

@@ -57,9 +57,11 @@ assistants:
 # reviewers, and the CI gate requires a valid review, bound to the exact diff, from each of them.
 review:
   # Risk level of a change: the highest level of its matched areas; more changed lines than
-  # large_change_lines, or a critical path, makes it high. High risk also requires test-reviewer.
+  # large_change_lines, or a critical path, makes it high even when no trigger matches. High risk
+  # also requires test-reviewer. Content triggers match lines the change adds or removes; paths
+  # match both names of a renamed file. "{,**/}" also matches nested projects (reference/...).
   large_change_lines: 400
-  critical_paths: ["src/main/java/**/api/**", "**/config/Security*.java", "src/main/resources/db/migration/**"]
+  critical_paths: ["{,**/}src/main/java/**/api/**", "**/config/Security*.java", "{,**/}src/main/resources/db/migration/**"]
   triggers:
     - area: authentication
       level: high
@@ -70,13 +72,14 @@ review:
       content: ["@PreAuthorize", "@Secured", "SecurityFilterChain", "hasRole\\(", "hasAuthority\\(", "canSee\\(", "tenantId"]
     - area: persistence
       level: medium
-      paths: ["src/main/resources/db/migration/**", "**/persistence/**"]
+      paths: ["{,**/}src/main/resources/db/migration/**", "**/persistence/**"]
       content: ["@Entity", "@Query", "@Modifying", "@Transactional", "JdbcTemplate", "JdbcClient", "DataSource", "@Version"]
     - area: concurrency
       level: medium
       content: ["@Async", "synchronized", "ConcurrentHashMap", "ExecutorService", "CompletableFuture", "volatile ", "Atomic[A-Z]", "LongAdder", "Thread\\."]
     - area: public_api
       level: medium
+      paths: ["{,**/}src/main/java/**/api/**"]
       content: ["@RestController", "@(Get|Post|Put|Patch|Delete|Request)Mapping", "@RequestBody", "@PathVariable", "ProblemDetail"]
     - area: performance
       level: low

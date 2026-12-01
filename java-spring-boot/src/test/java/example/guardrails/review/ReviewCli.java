@@ -8,10 +8,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
@@ -49,13 +51,7 @@ public final class ReviewCli {
     return switch (command) {
       case "plan" -> printPlan(plan);
       case "record" -> record(project, git, option(args, "--reviewer", ""), mergeBase, diff, stdin);
-      case "gate" ->
-          gate(
-              project,
-              registry,
-              plan,
-              diff,
-              "true".equals(System.getenv("REVIEW_ESCALATION_APPROVED")));
+      case "gate" -> gate(project, registry, plan, diff, approvalComments());
       default -> {
         System.err.println("usage: review.sh plan|record --reviewer NAME|gate [--base REF]");
         yield 2;
@@ -120,9 +116,18 @@ public final class ReviewCli {
     return 0;
   }
 
+  /**
+   * Maintainer comments on the pull request, as JSON lines, from the file named by REVIEW_APPROVALS
+   * (written by the Review workflow); none when it is not set.
+   */
+  private static String approvalComments() throws IOException {
+    String file = System.getenv("REVIEW_APPROVALS");
+    return file == null || file.isBlank() ? "" : Files.readString(Path.of(file));
+  }
+
   private static int gate(
-      Path project, JsonNode registry, Plan plan, String diff, boolean escalationApproved)
-      throws IOException {
+      Path project, JsonNode registry, Plan plan, String diff, String approvalComments)
+      throws IOException, InterruptedException {
     Map<String, JsonNode> reviews = new HashMap<>();
     Path dir = project.resolve(Git.REVIEWS_DIR);
     if (Files.isDirectory(dir)) {
@@ -138,15 +143,35 @@ public final class ReviewCli {
     registry.at("/policies").forEach(p -> policyIds.add(p.get("id").asString()));
     JsonNode schema =
         JSON.readTree(Files.readString(project.resolve("docs/review-result.schema.json")));
+    String fingerprint = Git.fingerprint(diff);
+    // Run every test a required reviewer cites as passed evidence, once, on this commit.
+    List<String> cited = new ArrayList<>();
+    for (String reviewer : plan.reviewers().keySet()) {
+      JsonNode review = reviews.get(reviewer);
+      if (review != null
+          && fingerprint.equals(review.at("/binding/diff_fingerprint").asString(""))) {
+        review
+            .path("findings")
+            .forEach(finding -> {
+              String evidence = finding.at("/verification/evidence").asString("");
+              if ("passed".equals(finding.at("/verification/status").asString())
+                  && !evidence.isBlank()) {
+                cited.add(evidence);
+              }
+            });
+      }
+    }
+    Map<String, Optional<String>> evidence =
+        new TestEvidence(project, TestEvidence.maven()).verify(cited);
     Decision decision =
         ReviewGate.decide(
             plan,
             reviews,
-            Git.fingerprint(diff),
+            fingerprint,
             schema,
             policyIds,
-            evidence -> evidenceExists(project, evidence),
-            escalationApproved);
+            e -> evidence.getOrDefault(e, Optional.of("not verified")),
+            Approvals.parse(approvalComments, fingerprint));
     StringBuilder report = new StringBuilder("## Review coverage\n\n");
     report.append("Risk: **").append(plan.risk()).append("**");
     report.append(
@@ -170,23 +195,6 @@ public final class ReviewCli {
           java.nio.file.StandardOpenOption.APPEND);
     }
     return decision.passed() ? 0 : 1;
-  }
-
-  /**
-   * Evidence is a test class (optionally #method or .method) or a configured rule id present here.
-   */
-  static boolean evidenceExists(Path project, String evidence) {
-    String name = evidence.split("[#. (]", 2)[0].strip();
-    if (name.isEmpty()) {
-      return false;
-    }
-    try (Stream<Path> walk = Files.walk(project, 12)) {
-      return walk.filter(
-              p -> !p.toString().contains("/target/") && p.toString().contains("/src/test/"))
-          .anyMatch(p -> p.getFileName().toString().equals(name + ".java"));
-    } catch (IOException e) {
-      return false;
-    }
   }
 
   private static String option(String[] args, String name, String fallback) {

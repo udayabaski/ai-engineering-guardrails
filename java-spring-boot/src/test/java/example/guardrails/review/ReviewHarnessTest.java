@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,6 +83,104 @@ class ReviewHarnessTest {
     assertThat(plan.reviewers()).isEmpty();
   }
 
+  /** A change that only removes lines (or renames), as Git.parse reports it. */
+  private static ChangedFile removed(String path, String... lines) {
+    return new ChangedFile(path, path, List.of(), List.of(lines), lines.length);
+  }
+
+  @Test
+  void removingAnAuthorizationCheckNeedsTheSecurityReviewer() {
+    Plan plan =
+        plan(
+            removed(
+                "src/main/java/a/service/OrderService.java",
+                "    if (!user.canSee(order.customerId())) {",
+                "  @PreAuthorize(\"hasRole('ADMIN')\")"));
+    assertThat(plan.areas()).contains("authorization");
+    assertThat(plan.reviewers()).containsKey("security-reviewer");
+    assertThat(plan.reviewers().get("security-reviewer")).anyMatch(r -> r.contains("removes"));
+  }
+
+  @Test
+  void removingATransactionBoundaryNeedsPersistenceReviewers() {
+    Plan plan = plan(removed("src/main/java/a/service/OrderService.java", "  @Transactional"));
+    assertThat(plan.areas()).contains("persistence");
+    assertThat(plan.reviewers()).containsKeys("spring-reviewer", "reliability-reviewer");
+  }
+
+  @Test
+  void aChangeToACriticalPathIsHighRiskOnItsOwn() {
+    // A body change in an existing controller: no trigger content, only the critical path.
+    Plan plan =
+        plan(
+            new ChangedFile(
+                "src/main/java/a/api/OrderController.java",
+                "src/main/java/a/api/OrderController.java",
+                List.of("    return service.get(user, id);"),
+                List.of("    return service.find(id);"),
+                2));
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+    assertThat(plan.reviewers()).containsKeys("architecture-reviewer", "test-reviewer");
+  }
+
+  @Test
+  void criticalPathsCoverNestedProjects() {
+    Plan plan =
+        plan(
+            file(
+                "reference/order-service/src/main/java/example/orders/api/OrderController.java",
+                "    return service.get(user, id);"),
+            file(
+                "reference/order-service/src/main/resources/db/migration/V9__x.sql",
+                "alter table orders drop column total;"));
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+    assertThat(plan.areas()).contains("public_api", "persistence");
+  }
+
+  @Test
+  void aLargeChangeIsHighRiskEvenWithoutATrigger() {
+    String[] lines = new String[401];
+    java.util.Arrays.fill(lines, "    int x = 1;");
+    Plan plan = plan(file("src/main/java/a/util/Numbers.java", lines));
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+    assertThat(plan.reviewers()).containsKey("test-reviewer");
+  }
+
+  @Test
+  void aRenamedSecurityClassStillMatchesItsOldName() {
+    Plan plan =
+        plan(
+            new ChangedFile(
+                "src/main/java/a/config/WebConfig.java",
+                "src/main/java/a/config/SecurityConfig.java",
+                List.of(),
+                List.of(),
+                0));
+    assertThat(plan.areas()).contains("authorization");
+    assertThat(plan.risk()).isEqualTo(Risk.HIGH);
+  }
+
+  @Test
+  void parseKeepsRemovedLinesAndTheNameBeforeARename() {
+    String diff =
+        """
+        diff --git a/src/main/java/a/config/SecurityConfig.java b/src/main/java/a/config/WebConfig.java
+        similarity index 90%
+        rename from src/main/java/a/config/SecurityConfig.java
+        rename to src/main/java/a/config/WebConfig.java
+        --- a/src/main/java/a/config/SecurityConfig.java
+        +++ b/src/main/java/a/config/WebConfig.java
+        @@ -1,2 +1,1 @@
+        -  @PreAuthorize("hasRole('ADMIN')")
+         class X {}
+        """;
+    ChangedFile file = Git.parse(diff).getFirst();
+    assertThat(file.path()).isEqualTo("src/main/java/a/config/WebConfig.java");
+    assertThat(file.previousPath()).isEqualTo("src/main/java/a/config/SecurityConfig.java");
+    assertThat(file.removedLines()).containsExactly("  @PreAuthorize(\"hasRole('ADMIN')\")");
+    assertThat(file.changedLines()).isEqualTo(1);
+  }
+
   // ---- Schema ----
 
   private static ObjectNode review(String reviewer, String decision) {
@@ -124,16 +223,34 @@ class ReviewHarnessTest {
 
   // ---- Gate ----
 
-  private static Decision gate(
-      Plan plan, Map<String, JsonNode> reviews, boolean escalationApproved) {
+  /** The finding key used by finding(...): what a maintainer approves for a set-aside finding. */
+  private static final String FINDING_KEY = "OrderController.java:42 OBJECT_AUTHORIZATION";
+
+  /**
+   * {@code approved}: a maintainer approved, for the current diff, the security reviewer's
+   * escalation and the set-aside finding. Evidence holds only for OrderApiTest.
+   */
+  private static Decision gate(Plan plan, Map<String, JsonNode> reviews, boolean approved) {
+    return gate(
+        plan,
+        reviews,
+        approved
+            ? Set.of(Approvals.escalation("security-reviewer"), Approvals.finding(FINDING_KEY))
+            : Set.of());
+  }
+
+  private static Decision gate(Plan plan, Map<String, JsonNode> reviews, Set<String> approvals) {
     return ReviewGate.decide(
         plan,
         reviews,
         "sha256:current",
         SCHEMA,
         POLICIES,
-        evidence -> evidence.startsWith("OrderApiTest"),
-        escalationApproved);
+        evidence ->
+            evidence.startsWith("OrderApiTest")
+                ? Optional.empty()
+                : Optional.of("no test class " + evidence),
+        approvals);
   }
 
   private static ObjectNode bound(ObjectNode review, String fingerprint) {
@@ -180,7 +297,7 @@ class ReviewHarnessTest {
     assertThat(gate(SECURITY, Map.of("security-reviewer", fabricated), false).problems())
         .singleElement()
         .asString()
-        .contains("not a test or rule in this repository");
+        .contains("does not hold on this commit: no test class NoSuchTest");
 
     ObjectNode proven = bound(review("security-reviewer", "APPROVED"), "sha256:current");
     finding(proven, "HIGH", "passed", "OrderApiTest#aCustomerCannotReadAnotherCustomersOrder");
@@ -230,7 +347,7 @@ class ReviewHarnessTest {
           .as(severity)
           .singleElement()
           .asString()
-          .contains("human decision");
+          .contains("/approve-review sha256:current finding " + FINDING_KEY);
       assertThat(gate(SECURITY, Map.of("security-reviewer", setAside), true).passed())
           .as(severity)
           .isTrue();
@@ -238,6 +355,42 @@ class ReviewHarnessTest {
     ObjectNode medium = bound(review("security-reviewer", "APPROVED"), "sha256:current");
     finding(medium, "MEDIUM", "not-applicable", null);
     assertThat(gate(SECURITY, Map.of("security-reviewer", medium), false).passed()).isTrue();
+  }
+
+  @Test
+  void anApprovalCountsOnlyForTheDiffItNames() {
+    String other = "sha256:" + "0".repeat(64);
+    String current = "sha256:" + "1".repeat(64);
+    String comments =
+        "{\"author\":\"maintainer\",\"body\":\"/approve-review "
+            + other
+            + " escalation security-reviewer\"}\n"
+            + "{\"author\":\"maintainer\",\"body\":\"Accepted.\\n/approve-review "
+            + current
+            + " finding OrderController.java:42   OBJECT_AUTHORIZATION\\nreason: documented\"}\n";
+
+    Set<String> approved = Approvals.parse(comments, current);
+
+    assertThat(approved).containsExactly(Approvals.finding(FINDING_KEY));
+    assertThat(Approvals.parse(comments, other))
+        .containsExactly(Approvals.escalation("security-reviewer"));
+  }
+
+  @Test
+  void theGateNamesTheExactApprovalToPost() {
+    ObjectNode escalated = bound(review("security-reviewer", "ESCALATE"), "sha256:current");
+    assertThat(gate(SECURITY, Map.of("security-reviewer", escalated), Set.of()).problems())
+        .singleElement()
+        .asString()
+        .contains("/approve-review sha256:current escalation security-reviewer");
+    // An approval of another kind (a finding) does not resolve the escalation.
+    assertThat(
+            gate(
+                    SECURITY,
+                    Map.of("security-reviewer", escalated),
+                    Set.of(Approvals.finding(FINDING_KEY)))
+                .passed())
+        .isFalse();
   }
 
   @Test

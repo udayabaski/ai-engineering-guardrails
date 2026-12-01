@@ -14,7 +14,10 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Risk classifier: which reviewers a change needs, and why. Deterministic: path globs on changed
- * files and regular expressions on the lines the change adds, both from guardrails.yaml.
+ * files (both names of a renamed file) and regular expressions on the lines the change adds or
+ * removes, both from guardrails.yaml. Removing a line is a change too: deleting an authorization
+ * check is as risky as adding one. A large change, or any change to a critical path, is high risk
+ * on its own, even when no trigger matches.
  */
 final class ReviewPlan {
   enum Risk {
@@ -41,18 +44,17 @@ final class ReviewPlan {
       List<String> reasons = new ArrayList<>();
       for (ChangedFile file : files) {
         for (JsonNode glob : trigger.path("paths")) {
-          if (matches(glob.asString(), file.path())) {
+          if (matchesAny(glob.asString(), file)) {
             reasons.add(file.path() + " matches " + glob.asString());
           }
         }
-        if (isProductionSource(file.path())) {
+        if (file.paths().stream().anyMatch(ReviewPlan::isProductionSource)) {
           for (JsonNode regex : trigger.path("content")) {
             Pattern pattern = Pattern.compile(regex.asString());
-            file.addedLines().stream()
-                .filter(line -> pattern.matcher(line).find())
-                .findFirst()
-                .ifPresent(line ->
-                    reasons.add(file.path() + " adds \"" + abbreviate(line.strip()) + "\""));
+            firstMatch(pattern, file.addedLines())
+                .ifPresent(line -> reasons.add(file.path() + " adds \"" + line + "\""));
+            firstMatch(pattern, file.removedLines())
+                .ifPresent(line -> reasons.add(file.path() + " removes \"" + line + "\""));
           }
         }
       }
@@ -71,7 +73,7 @@ final class ReviewPlan {
     }
     for (ChangedFile file : files) {
       for (JsonNode glob : review.path("critical_paths")) {
-        if (matches(glob.asString(), file.path())) {
+        if (matchesAny(glob.asString(), file)) {
           escalation.add(file.path() + " is a critical path");
         }
       }
@@ -83,7 +85,7 @@ final class ReviewPlan {
         reasons.forEach(reason -> list.add(area + ": " + reason));
       }
     });
-    if (!escalation.isEmpty() && risk != Risk.NONE) {
+    if (!escalation.isEmpty()) {
       risk = Risk.HIGH;
     }
     if (risk == Risk.HIGH) {
@@ -97,6 +99,17 @@ final class ReviewPlan {
 
   private static boolean isProductionSource(String path) {
     return path.contains("src/main/") && !path.endsWith(".md");
+  }
+
+  private static boolean matchesAny(String glob, ChangedFile file) {
+    return file.paths().stream().anyMatch(path -> matches(glob, path));
+  }
+
+  private static java.util.Optional<String> firstMatch(Pattern pattern, List<String> lines) {
+    return lines.stream()
+        .filter(line -> pattern.matcher(line).find())
+        .findFirst()
+        .map(line -> abbreviate(line.strip()));
   }
 
   private static boolean matches(String glob, String path) {

@@ -5,6 +5,18 @@ the project has no tagged release yet.
 
 ## Unreleased
 
+### Changed (review gate)
+- Evidence must hold on the commit: the gate runs every test a reviewer cites as passed evidence
+  (in its own Maven project) and requires the named test to run and pass. Before, an existing test
+  file was enough, even for a method that does not exist.
+- The risk classifier matches removed lines as well as added ones (deleting `@PreAuthorize` or an
+  ownership check needs the security reviewer), both names of a renamed file, and treats a large or
+  critical-path change as high risk even when no trigger matches. Critical paths now also cover
+  nested projects (`reference/order-service`), which the old patterns missed.
+- Escalations and set-aside HIGH/CRITICAL findings are approved by a maintainer's pull request
+  comment naming the diff fingerprint (`/approve-review sha256:... escalation <reviewer>`), not the
+  `review-escalation-approved` label: an approval no longer carries over to later pushes.
+
 ### Changed
 - CI: the order-service seeded-defect job runs as two parallel shards
   (`detect_defects.py --shard K/N`, whole cases per shard; only shard 1 runs the clean baseline).

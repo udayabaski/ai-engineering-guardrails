@@ -7,9 +7,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /** The change under review: git diff of this project between the merge base and HEAD. */
@@ -73,28 +71,58 @@ final class Git {
     }
   }
 
-  /** One changed file: its path and the lines the change adds. */
-  record ChangedFile(String path, List<String> addedLines, int changedLines) {}
+  /**
+   * One changed file: its path, its previous path (different when renamed), and the lines the
+   * change adds and removes.
+   */
+  record ChangedFile(
+      String path,
+      String previousPath,
+      List<String> addedLines,
+      List<String> removedLines,
+      int changedLines) {
+    /** A file changed in place that only gains lines. */
+    ChangedFile(String path, List<String> addedLines, int changedLines) {
+      this(path, path, addedLines, List.of(), changedLines);
+    }
+
+    /** Both names of the file, so a renamed file still matches globs written for its old name. */
+    List<String> paths() {
+      return path.equals(previousPath) ? List.of(path) : List.of(path, previousPath);
+    }
+  }
 
   static List<ChangedFile> parse(String diff) {
-    Map<String, List<String>> added = new LinkedHashMap<>();
-    Map<String, Integer> changed = new LinkedHashMap<>();
+    List<ChangedFile> files = new ArrayList<>();
     String current = null;
+    String previous = null;
+    List<String> added = new ArrayList<>();
+    List<String> removed = new ArrayList<>();
     for (String line : diff.split("\n", -1)) {
       if (line.startsWith("diff --git ")) {
-        current = line.substring(line.lastIndexOf(" b/") + 3);
-        added.put(current, new ArrayList<>());
-        changed.put(current, 0);
+        if (current != null) {
+          files.add(file(current, previous, added, removed));
+        }
+        int b = line.lastIndexOf(" b/");
+        current = line.substring(b + 3);
+        previous = line.substring("diff --git a/".length(), b);
+        added = new ArrayList<>();
+        removed = new ArrayList<>();
       } else if (current != null && line.startsWith("+") && !line.startsWith("+++")) {
-        added.get(current).add(line.substring(1));
-        changed.merge(current, 1, Integer::sum);
+        added.add(line.substring(1));
       } else if (current != null && line.startsWith("-") && !line.startsWith("---")) {
-        changed.merge(current, 1, Integer::sum);
+        removed.add(line.substring(1));
       }
     }
-    List<ChangedFile> files = new ArrayList<>();
-    added.forEach(
-        (path, lines) -> files.add(new ChangedFile(path, List.copyOf(lines), changed.get(path))));
+    if (current != null) {
+      files.add(file(current, previous, added, removed));
+    }
     return files;
+  }
+
+  private static ChangedFile file(
+      String path, String previous, List<String> added, List<String> removed) {
+    return new ChangedFile(
+        path, previous, List.copyOf(added), List.copyOf(removed), added.size() + removed.size());
   }
 }
