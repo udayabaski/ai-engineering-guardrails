@@ -1,27 +1,53 @@
 {
   "reviewer" : "dependency-reviewer",
   "status" : "completed",
-  "summary" : "Final review of the whole change at head 09c2248 (diff origin/main...HEAD). Dependencies and build: the only build change is the compiler argument -XDaddTypeAnnotationsToSymbol=true in java-spring-boot/pom.xml. No dependency, plugin, version, repository, .mvn/, dependabot or scanner checksum changed (Gitleaks 8.30.1, Trivy 0.76.2). Every action is pinned to a full commit SHA; none was added or changed. Permissions are least privilege: contents: read by default; security-events: write only on the security and codeql calls and their upload jobs; pull-requests: read only on the review call and the Review coverage job. The label lookup (gh api .../labels?per_page=100, inputs through env) fails closed. Scanners: Trivy, Gitleaks, CodeQL and the SBOM still run on pull requests and on pushes through ci.yml, and on their own schedules. Nothing is skipped or weakened. The gate passes only when every needed job succeeded, and only review may be skipped outside pull requests. My previous LOW finding (a dash-line if: on the gate step) is fixed: gate_problems() now allows only the step keys name, env and run, on the dash line or at step indentation. Proven by scripts/test_validate_configurations.py GateFailsClosed.test_neutralised_gate_steps_are_rejected (cases 'not if', 'not if (on the dash line)', 'shell'); dropped, because Python evidence is not accepted. Earlier fixes, also proven by Python tests and dropped: WorkflowsOutsideTheGate and Triggers (validator rules 7 and 8: outside-gate triggers, inline on:, .yaml, orphaned reusable workflows, payload labels); CodeownersMatching; GateFailsClosed (fail-closed filter, if: always(), continue-on-error, extra steps, constant RESULTS, commands before or after the filter). Fixed in config with no test: per-commit concurrency on main, CODEOWNERS coverage of wrappers, manifests, registry configs and container files, advisory-job comments, label-scope docs. One residual LOW gap in the new allow-list is below.",
+  "summary" : "Whole change origin/main...HEAD at 7e08f76. No dependency, plugin, version or repository change. The only POM change is still the surefire.reportsDirectory property wired to Surefire <reportsDirectory>, with no clash with Surefire, Failsafe, JaCoCo or PIT parameters. Round-5 MEDIUM CI_CACHE_POISONING is resolved: in both copies, security.yml's SBOM/Trivy job and codeql.yml no longer restore the Maven cache, and the Review coverage job still restores none. The remaining cache: maven users run the PR's code anyway, and no job that only judges the PR restores what they save. Rule 10 rejects a cache in any job containing review.sh gate, trivy or github/codeql-action; scripts/test_validate_configurations.py covers the gate and SBOM jobs, and ReviewHarnessTest#theGatesJobRunsNoPullRequestCodeAndRestoresNoCache pins the gate job in Java. Round-5 LOW DEPENDENCY_INTEGRITY_CLAIM is resolved. The SBOM job and CodeQL's build compile but do not execute src/main. Action pins are unchanged. Remaining findings are LOW only.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "MEDIUM",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 109,
-    "category" : "GATE_NEUTRALISATION_GAP",
-    "description" : "The allow-list collects step keys with ^      (?:- |  )([A-Za-z_-]+):, so it only sees unquoted keys. YAML allows quoted keys. Failure scenario: the gate step in .github/workflows/ci.yml gains the line `        \"if\": ${{ false }}` (or 'if', or \"shell\": true {0}). The regex does not match it, so the key set stays {name, env, run}. The step count, RESULTS and the jq program are unchanged, so gate_problems() reports nothing. GitHub reads the key as if:, skips the step, and the Engineering Guardrails Gate reports success while security, codeql or java failed. Code-owner review on .github/ remains as a safeguard.",
-    "recommendation" : "Allow quoted keys in the pattern, e.g. ^      (?:- |  )[\"']?([A-Za-z_-]+)[\"']?\\s*:. Better, reject every line at the dash or step indentation that does not start with name:, env: or run:, and reject a flow-mapping step (- {...}). Add the quoted \"if\" case to test_neutralised_gate_steps_are_rejected.",
+    "file" : ".github/workflows/java-spring-boot.yml",
+    "line" : 27,
+    "category" : "IN_JOB_ANALYSIS_TAMPERING",
+    "description" : "Predates the branch and is unchanged by it. The Java jobs run ./mvnw verify, which runs the PR's tests and so its src/main code, before PMD, SpotBugs, the JaCoCo thresholds and similar checks in the same job and JVM user. PR code could overwrite a plugin jar under ~/.m2/repository or write into target/ during a test, so a later static-analysis or coverage verdict in the same job passes on tampered inputs. The cache also carries such tampering into later runs of the same PR's Java jobs. Rule 10 covers jobs that judge without running PR code, not jobs that test PR code and then judge it.",
+    "recommendation" : "For a follow-up issue: run the static-analysis and coverage verdicts in a job that does not execute PR code, or document this as a limit alongside 'a test result is only as honest as the code under test'. Make the PR-code jobs restore-only.",
     "verification" : {
-      "type" : "unit-test",
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/docs/review-orchestration.md",
+    "line" : 124,
+    "category" : "EVIDENCE_TRUST_UNENFORCED",
+    "description" : "The documentation says a passing cited test does not replace a code owner's review of a HIGH or CRITICAL fix, but code ownership does not cover src/main, so a src/main fix for a HIGH finding merges with a passing, possibly forged, cited test and no required code-owner review. The protection depends on reviewers following the documentation.",
+    "recommendation" : "Optionally enforce this: list the HIGH and CRITICAL findings closed by test evidence in the gate summary, or require a maintainer approval comment for them.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/pom.xml",
+    "line" : 165,
+    "category" : "BUILD_CONTRACT_UNGUARDED",
+    "description" : "Evidence runs need every Maven project with src/test/java to set <reportsDirectory>${surefire.reportsDirectory}</reportsDirectory>. If a POM edit or a new module drops the wiring, the gate reports its cited tests as 'did not run'. That fails closed (a false block, not a bypass), and nothing checks that the wiring is present.",
+    "recommendation" : "Add a check in scripts/validate-configurations.py, or a TestEvidenceTest case, that every pom.xml next to src/test/java (examples excluded) sets Surefire reportsDirectory from ${surefire.reportsDirectory}.",
+    "verification" : {
+      "type" : "static-rule",
       "status" : "required"
     }
   } ],
-  "unverified_areas" : [ "Whether a GITHUB_TOKEN with contents: read and pull-requests: read may call GET repos/{repo}/issues/{n}/labels for a pull request. It fails closed if not; this PR's own Review run was not observed.", "The Python validator and its tests were not run (read-only role); their CI results were not observed.", "Whether re-running only the failed Review job also re-runs the dependent gate job with this reusable-workflow layout.", "CVE, license and provenance evidence for current dependencies: no network access, and no dependency versions changed.", "Whether Error Prone needs -XDaddTypeAnnotationsToSymbol=true on JDK 21: based on prior knowledge only, not built.", "Whether the pinned action SHAs match their version comments: unchanged, not checked online.", "Whether the rulesets are applied to the live repository and code-owner review is active.", "Who can add review-escalation-approved (triage permission or higher): unchanged by this diff, not reviewed. The label is not bound to a diff, as documented." ],
+  "unverified_areas" : [ "That 9000827ccba6bdab643e8b6fd33ac0654aef8333 is the commit for actions/download-artifact tag v8.0.2, and its CVE, licence and provenance (no network)", "That download-artifact v8 reads artifacts from upload-artifact v7, including on 're-run failed jobs' with overwrite: true (expected; not run)", "setup-java v6.3.0 cache semantics and GitHub's PR-ref cache scoping (documented behaviour assumed)", "Runtimes of the SBOM, CodeQL and Review coverage jobs without a Maven cache (author reports 33 s and 79 s with a cache against limits of 15 and 30 minutes; uncached runs not observed)", "./mvnw -B clean verify and python3 -I scripts/test_validate_configurations.py passing at 7e08f76 (not run)", "Whether rule 10's markers match every verdict job, for example a dependency-review or gitleaks job that resolves Maven artifacts (only the SBOM and CodeQL jobs were checked)", "A real two-job Review run on GitHub Actions (not observed)", "A project generated by scripts/new-java-project.sh (enterprise level) verifying with these workflows (not observed)", "The claim that Surefire 3.6.1 ignores -Dsurefire.reportsDirectory without the POM wiring (not checked against the plugin descriptor)", "That no declared dependency jar contains classes in the example.guardrails package (jar contents not inspected)" ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "09c2248c8e7be2aac2b1f6fa7815b959af8c3376",
-    "base" : "7453d3027d4174cca34fbf283f74a9c6abd5be6d",
-    "diff_fingerprint" : "sha256:4c80bc822cb44bbb0ceb9afe5d8fff71bfc67d91311a2880a0c258c8d1d45c5e",
-    "recorded_at" : "2026-11-29T16:08:21.496129Z"
+    "commit" : "7e08f76bfe05327258d748a92022d02878824a40",
+    "base" : "6c02b2302932b23d6cb614765a4c32a7c344f6ab",
+    "diff_fingerprint" : "sha256:abb95b2c9c5d0d87d0ce70f334ff5de105a3036207d72ff385738a19c9c6d9ec",
+    "recorded_at" : "2026-12-01T14:17:31.423304Z"
   }
 }

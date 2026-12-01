@@ -1,66 +1,66 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Delta 8f620a7 is test-only in effect. The public @Autowired constructor still passes MAX_BACK_OFF (30 s), so production retry timing is unchanged. The package-private 4-argument constructor only shortens the retry after an unexpected failure in OrderCacheEvictionsTest. orders.cache.bypass-for=2s is set only in application-test.properties; the production default stays 30s (CacheErrorPolicy @Value). There are no changes to probes, management exposure, logging payloads, metric labels, deployment config, secrets or rollback. The CI timeout was deliberately left at 60 minutes, and no quality gate was weakened. anUnexpectedErrorDoesNotStopEvictions still fails if the finally rescheduling is removed: no sweep is rescheduled, so the 5 s await on pending()==0 cannot pass. Remaining findings are LOW: a tighter timing margin in two Redis-pause integration tests, an undemonstrated CI time margin, the production retry delay not being pinned by a test, and an unexpected Error in the sweep not being logged.",
   "findings" : [ {
     "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/reference/order-service/src/test/java/example/orders/api/OrderCacheTest.java",
-    "line" : 249,
-    "category" : "TEST_TIMING_MARGIN",
-    "description" : "In aCancelDuringTheReadBypassStillEvicts, the bypass window starts when the read on paused Redis times out (500 ms). After that, the docker unpause call and the POST /cancel (database transaction plus after-commit eviction) must both finish before bypass-for ends, or the assertion 'cancelled inside the bypass window' fails. Lowering bypass-for from 3 s to 2 s cuts that margin by a third. On a loaded shared runner (the seeded-defect job starts PostgreSQL, Kafka and Redis for each variant), a slow docker unpause can push the cancel past the window and fail correct code. In the harness, that flake shows up as a spurious detection or a case.json mismatch. readsFallBackToTheDatabaseWhileRedisIsDown (line 108) has the same dependency: if the window ends during the five reads, a second get error is counted.",
-    "recommendation" : "Make the assertion independent of wall-clock speed. For example, check that the cancel happened before cachePolicy's bypass deadline using the policy's clock, or pause Redis again around the cancel. Or confirm stability with repeated runs of OrderCacheTest on a CI runner before relying on 2 s.",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
+    "line" : 141,
+    "category" : "STALE_EVIDENCE",
+    "description" : "Resolved in 1d4cb84 (reported in round 4). collect() used to reuse <out>/<project>/_evidence, so a local gate run could read an earlier run's passing report after the test stopped compiling, or keep reporting an old failure.txt. collect() now deletes the project's _evidence directory before each run, without following symbolic links.",
+    "recommendation" : "None further. Keep the regression test.",
     "verification" : {
-      "type" : "integration-test",
-      "status" : "required"
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "TestEvidenceTest#aLocalRunNeverReadsTheEarlierRunsReportsOrFailure"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "MEDIUM",
-    "file" : ".github/workflows/java-spring-boot.yml",
-    "line" : 100,
-    "category" : "CI_TIME_BUDGET",
-    "description" : "The order-service-defects job was cancelled at 60 minutes on the PR, so its full uncapped duration is unknown. The delta saves about 32 s of test time per suite run, which is roughly 10 to 11 minutes across about 20 serial variants. If the PR run would have needed more than about 70 minutes, or if runner variance (39 minutes on main) adds more than the saving, the job still times out. Correct code would then fail a required check, and engineers may be tempted to raise the limit or skip the job.",
-    "recommendation" : "Merge only after a green run of order-service-defects on 8f620a7. Record its duration and margin to 60 minutes in the PR, and track job duration so later test additions do not silently consume the margin.",
+    "file" : "java-spring-boot/.github/workflows/security.yml",
+    "line" : 51,
+    "category" : "BUILD_DEPENDENCY_AVAILABILITY",
+    "description" : "Three required-check jobs now download their whole Maven plugin and dependency tree from Maven Central on every run with no cache: Review coverage, Vulnerable dependencies (Trivy on SBOM) and CodeQL, in both copies. The reason (jobs running PR code can poison the cache) is sound. The cost is extra minutes per run (still well inside the limits) and exposure to Central outages and 429 throttling, any of which fails the single gate (fail-closed) and slows approval re-runs. Maven 3.10.2 still uses checksumPolicy=warn.",
+    "recommendation" : "Optional follow-up: restore (never save) a cache written only by trusted push-to-main runs, allowed in exactly that form by validator rule 10; or add Maven retry settings and -C to these fresh builds. Watch the three jobs' durations after merge.",
     "verification" : {
       "type" : "manual",
-      "status" : "required"
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/.github/workflows/review.yml",
+    "line" : 93,
+    "category" : "MISSING_FAILURE_DIAGNOSTICS",
+    "description" : "Carried over (follow-up issue). The approvals step drops a comment without saying so when its author is the PR author, a bot, has an edited comment, has a role other than admin/maintain, or when the permission lookup fails for any reason (`|| role=none`). Approvals.parse drops edited, author and bot comments again. A maintainer whose approval does not count sees only that the escalation is unapproved.",
+    "recommendation" : "Echo one line per skipped commenter with the reason, separating a 404 from other API errors (with a ::warning::). Optionally list ignored /approve-review lines in the gate summary.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "LOW",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 69,
-    "category" : "UNTESTED_PRODUCTION_DEFAULT",
-    "description" : "Every unit test now builds the object through the package-private constructor with a 100 ms delay. Nothing pins the production value that the @Autowired constructor passes. A later edit could pass Duration.ZERO or a tiny value there, and an Error that recurs on every pass would then turn the single eviction thread into a hot loop, burning CPU and probing Redis constantly. No test would fail.",
-    "recommendation" : "Add an assertion that the public constructor uses MAX_BACK_OFF, or expose the value as a named constant that the constructor and a test both reference.",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
+    "line" : 92,
+    "category" : "PROCESS_CLEANUP",
+    "description" : "Carried over (follow-up issue). On timeout, destroyForcibly() kills only the Maven JVM; the Surefire fork and Testcontainers containers are left to the fork's ping and to Ryuk. Harmless on an ephemeral runner; a local review.sh gate can leave orphans. If waitFor is interrupted, the started process is never destroyed.",
+    "recommendation" : "Call process.descendants().forEach(ProcessHandle::destroyForcibly) before destroyForcibly(), and destroy the process in a finally block when waitFor is interrupted.",
     "verification" : {
       "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 133,
-    "category" : "SILENT_FAILURE",
-    "description" : "When sweepOnce throws an Error rather than a RuntimeException (for example OutOfMemoryError, or an AssertionError as in the test), the finally block reschedules the sweep. The Error itself propagates into the ScheduledFuture, which nobody reads, so it is neither logged nor counted. If the Error recurs, evictions silently retry every 30 s. Operators see only a growing orders.cache.evictions.pending gauge and never the cause.",
-    "recommendation" : "Catch Throwable in sweep() just to log it once (without payload) and increment a counter, for example orders.cache.eviction.failures tagged reason=unexpected, then rethrow or continue.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
+      "status" : "not-applicable"
     }
   } ],
-  "unverified_areas" : [ "Test execution: I could not observe ./mvnw -B clean verify (the author reports 88 tests passing) or the reported drop from 66 s to 34 s.", "CI: no run of the order-service-defects job on head 8f620a7 was observable, so its duration and margin to the 60-minute limit are unknown.", "Seeded-defect harness: I could not observe whether all cases still match case.json with bypass-for=2s and the 100 ms retry, in particular cases that depend on Redis-pause timing.", "Flakiness: I could not measure how long the docker pause/unpause calls and cancel request in OrderCacheTest take on GitHub-hosted runners.", "Spring constructor selection: I confirmed by reading that @Autowired marks the public constructor, but did not check it at runtime (context startup)." ],
+  "unverified_areas" : [ "Author-reported, not observed: full ./mvnw -B clean verify passing, including ReviewHarnessTest#theGatesJobRunsNoPullRequestCodeAndRestoresNoCache, TestEvidenceTest#aLocalRunNeverReadsTheEarlierRunsReportsOrFailure and #anOversizedReportIsNotRead; validator tests passing including rule 10; a generated enterprise project verifying.", "Durations without a cache for Trivy on SBOM (cached 33 s, 15-minute limit), CodeQL (cached analyze 79 s, 30-minute limit) and Review coverage (15-minute limit, full test-compile with Error Prone). Should fit comfortably; not measured.", "Trivy runs as a pinned, sha256-checked binary and downloads its vulnerability DB each run; no implicit cache is involved. The DB download was not measured.", "Whether jobs that keep cache: maven can still affect a verdict through any path other than the Maven cache. Not exhaustively checked.", "Whether upload-artifact v7.0.2 with overwrite: true and download-artifact v8.0.2 behave as documented on a 'Re-run failed jobs' attempt. Not observed.", "The size of the uploaded evidence artifact is still not bounded (the gate skips reports over 10 MB, but upload and download time is not bounded; fail-closed).", "Whether the Review evidence job fits review.sh's test-compile plus the 20-minute evidence budget inside 30 minutes on a cold cache. Not measured.", "Aggregate result, from config only: ci.yml's gate requires needs.review.result == success, so a failure in either Review job fails the required check.", "Author-reported from earlier rounds: Surefire reportsDirectory works for a real Testcontainers test; the environment scrub does not break Maven or Testcontainers; gh api --paginate --jq prints one object per line; collaborators/{login}/permission returns role_name. Not verified that the job's GITHUB_TOKEN may call that endpoint (a 403 fails closed).", "Whether GitHub changes an issue comment's updated_at without a text edit, which would drop a valid approval.", "GitHub-side settings (branch protection, admin merge bypass, CODEOWNERS enforcement) are not visible from the repository." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
-    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
-    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
-    "recorded_at" : "2026-12-01T02:23:30.277740Z"
+    "commit" : "7e08f76bfe05327258d748a92022d02878824a40",
+    "base" : "6c02b2302932b23d6cb614765a4c32a7c344f6ab",
+    "diff_fingerprint" : "sha256:abb95b2c9c5d0d87d0ce70f334ff5de105a3036207d72ff385738a19c9c6d9ec",
+    "recorded_at" : "2026-12-01T14:17:31.669717Z"
   }
 }
