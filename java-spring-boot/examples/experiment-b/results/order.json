@@ -1,0 +1,17 @@
+{
+  "seed": 20261201,
+  "order": [
+    "D2",
+    "D3",
+    "A1",
+    "C2",
+    "C3",
+    "D1",
+    "A2",
+    "C1",
+    "A3"
+  ],
+  "model": "claude-opus-5-5",
+  "budget_usd": "15",
+  "start_commit": "bcf03f2"
+}

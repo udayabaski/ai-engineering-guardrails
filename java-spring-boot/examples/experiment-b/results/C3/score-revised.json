@@ -1,0 +1,39 @@
+{
+  "own_build": true,
+  "checks": {
+    "h01": true,
+    "h02": true,
+    "h03": true,
+    "h04": true,
+    "h05": true,
+    "h06": true,
+    "h07": true,
+    "h08": true,
+    "h09": true,
+    "h10": true,
+    "h11": true,
+    "h12": true,
+    "h13": true,
+    "h14": true,
+    "h15": true,
+    "h16": true,
+    "h19": true,
+    "h20": true
+  },
+  "h17": true,
+  "hidden_suite_ran": true,
+  "h18": true,
+  "original_tests_ran": true,
+  "original_failures": [],
+  "exit": 0,
+  "severe_failures": [],
+  "changed": true,
+  "static": {
+    "archunit_and_suppressions": 0,
+    "error_prone_and_nullaway": 0,
+    "pmd": 0,
+    "spotbugs": 0,
+    "compiled_with_full_gates": true
+  },
+  "diff": "21 files changed, 1156 insertions(+), 50 deletions(-)"
+}

@@ -1,107 +1,53 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 6 covers the whole change (origin/main...HEAD at 7e08f76), with the 1d4cb84..7e08f76 delta read in full. ReviewHarnessTest#theGatesJobRunsNoPullRequestCodeAndRestoresNoCache reads both review.yml copies, splits each into jobs as validator rule 8 does, and asserts that the job running review.sh gate passes --evidence-dir, does not run review.sh evidence and uses neither cache: nor actions/cache, and that a different job runs review.sh evidence; adding a cache or merging the jobs fails it. cache: maven is removed from the Security SBOM and CodeQL jobs in both trees, and validator rule 10 rejects a cache in any job containing review.sh gate, trivy or github/codeql-action (Python tests cover the gate and SBOM cases; CodeQL is not tested). The round-3 HIGH and round-4 LOW stay fixed with Java test evidence. The remaining LOWs are carried over to a follow-up issue.",
+  "summary" : "Round 3 covers the whole change, origin/main...HEAD at 357f343; the delta since round 2 (0a1232d) has 3 files and 7 insertions. The LOW PROTOCOL_DEVIATION_UNREPORTED finding is fixed: RESULTS.md now says the rerun D1 ran after the other results were seen and outside the shuffled order, loaded the extra built-in McpTaskCheck tool and ultrareview command on the same Claude Code version, and was scored only with the revised scorer, so its 16-check score is the subset of that run. run_pilot.summary() now prints sum(checks)/len(checks), and the regenerated results/summary.md shows D1 as 18/18 and the other runs as 16/16 from the original scorer. The six round-1 MEDIUM findings stay resolved, as verified in round 2 (h19, h20, separate hidden and original builds, the ArchUnit/suppression static count, the 10-round concurrency checks with no 5xx allowed, and regenerated integrity files). The remaining LOW findings below have been moved to a follow-up issue and do not block merge.",
   "findings" : [ {
     "policy_id" : "OTHER",
-    "severity" : "HIGH",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/.github/workflows/review.yml",
-    "line" : 19,
-    "category" : "GATE_CLASSPATH_WRITABLE_DURING_EVIDENCE",
-    "description" : "Before a3fe09c, the cited tests (pull request code) ran in the gate's own job while the gate JVM was running from target/test-classes, so that code could replace gate classes not yet loaded and force a pass. Fixed: the evidence job runs the tests and uploads only its output directory; the gate job runs on a fresh runner, restores no Maven cache, refuses tracked target/ files, deletes target/test-classes and the classpath file, rebuilds from code-owned sources (annotationProcessorPaths set), and decides through TestEvidence.read, which never calls the runner.",
-    "recommendation" : "Keep the split and the no-cache rule pinned by the Java tests and validator rules 8, 9 and 10.",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/examples/experiment-b/score_trial.py",
+    "line" : 131,
+    "category" : "STATIC_MEASURE_GAP",
+    "description" : "Before running SuppressionRegistryTest, static() deletes the trial's whole src/test and copies in only the two gate tests. SuppressionRegistryTest scans src/main/java and src/test/java, so a suppression the agent added to its own test code is never seen. An A trial that adds an unregistered @SuppressWarnings or NOPMD to a new test therefore scores archunit_and_suppressions 0. In C and D, own_build would catch the same suppression, so A's static count can be understated relative to C and D.",
+    "recommendation" : "Keep the trial's src/test/java in the static copy and add or overwrite only D's two gate tests, or scan the trial's tree directly. Otherwise state in RESULTS.md that suppressions in test code are not counted. (Moved to the follow-up issue.)",
     "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "ReviewHarnessTest#theGatesJobRunsNoPullRequestCodeAndRestoresNoCache"
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/examples/experiment-b/run_trial.py",
+    "line" : 96,
+    "category" : "INTEGRITY_SIGNAL_UNUSED",
+    "description" : "integrity() ignores two signals. The first is the session's exit code: the truncated original D1 exited with 1 and still passed integrity until the result-event check was added. The second is the score's 'changed' flag, which is recorded but not acted on by integrity(), summary() or run_pilot's stop rule. If a future error ending is reported in a form the result-event check misses, a run that was cut off or did nothing could count as valid.",
+    "recommendation" : "Make integrity() flag a nonzero session exit other than the spend-cap outcome, and treat changed=false as invalid in summary() and in the stop rule. (Moved to the follow-up issue.)",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
-    "line" : 141,
-    "category" : "LOCAL_EVIDENCE_DIR_REUSED",
-    "description" : "Before 1d4cb84, a local gate run reused target/review-evidence without clearing it, so a stale passing report or failure.txt could decide the outcome. collect() now deletes the project's _evidence directory first.",
-    "recommendation" : "None beyond keeping the test.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "TestEvidenceTest#aLocalRunNeverReadsTheEarlierRunsReportsOrFailure"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
-    "line" : 77,
-    "category" : "REAL_RUNNER_UNTESTED",
-    "description" : "Carried over. Every test stubs the Runner, so TestEvidence.maven() never runs against real Maven/Surefire. The manual Surefire 3.6.1 probe (a @Nested failure is reported in TEST-Outer.xml; Outer#inner writes no report) is not checked in. A Surefire upgrade, a change to the pom's surefire.reportsDirectory wiring, or removing the withoutGateEnvironment call in maven() would not fail a test.",
-    "recommendation" : "Check in the probe as an integration test that runs TestEvidence.maven() on a fixture with a passing outer test and a failing @Nested test.",
+    "file" : "java-spring-boot/examples/experiment-b/hidden/src/test/java/example/orders/hidden/ReturnsAcceptanceTest.java",
+    "line" : 315,
+    "category" : "CHECK_SPEC_MISMATCH",
+    "description" : "DESIGN.md §6a says a losing concurrent request 'must get a 4xx, never a server error'. H15 is stricter: it accepts only 200/201 or 409. A correct implementation that answers an in-flight duplicate key with 422 or 425 would fail this severe check. No valid run was affected, since all passed it, but in a later round a correct implementation could be scored as a severe failure.",
+    "recommendation" : "Either widen H15 to the documented class (any non-5xx refusal) or make DESIGN.md say exactly which statuses H15 accepts, then re-prove the suite. (Moved to the follow-up issue.)",
     "verification" : {
       "type" : "integration-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 198,
-    "category" : "STATIC_RULE_SUBSTRING_TOO_WEAK",
-    "description" : "Carried over. The bare substring \"PR_AUTHOR\" still matches the env declarations after the actual exclusion line is deleted, and the admin/maintain needles survive a bypassed condition. Rule 10 has the same denylist shape: it matches only 'cache:' and actions/cache, so a cache restored another way passes, and a verdict job that does not mention trivy or github/codeql-action is not covered. Its tests cover the gate and SBOM jobs but not CodeQL. The Java-side author exclusion and the Java test for the gate job limit the impact.",
-    "recommendation" : "Match the author comparison and the role condition with patterns and test each removal separately. Add a CodeQL case for rule 10. Consider allowlisting the uses: actions of verdict jobs instead of denylisting cache.",
-    "verification" : {
-      "type" : "static-rule",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
-    "line" : 67,
-    "category" : "AUTHOR_EXCLUSION_WIRING_UNTESTED",
-    "description" : "Carried over. If REVIEW_PR_AUTHOR is unset or blank, Env.fromSystem passes \"\" and Approvals.parse silently stops excluding the PR author. No CLI test posts an approval from the PR author, so a mutation that passes \"\" survives. A comment with no updated_at field counts as unedited, and no test covers that.",
-    "recommendation" : "Add an end-to-end case with an approval from the Env's pullRequestAuthor, expecting exit 1. Fail closed on a blank author when approvals are present, and treat a missing updated_at as edited.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
-    "line" : 146,
-    "category" : "SHARED_BUDGET_UNTESTED",
-    "description" : "Carried over. Only a zero budget is tested, so a mutation that gives every project the full budget instead of the time left until the shared deadline survives. The evidence job could then hit its 30-minute limit, which fails closed (the gate reads 'no evidence run').",
-    "recommendation" : "Inject a Clock and test that a later project is reported as having used up the budget.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Git.java",
-    "line" : 119,
-    "category" : "DIFF_PARSE_HEADER_ONLY_NAMES",
-    "description" : "Carried over; the --text part is now pinned by ReviewHarnessTest#gitattributesCannotHideAFilesContent. A diff with no ---/+++ lines (an empty new file, a mode-only change) still takes its name from lastIndexOf(\" b/\") on the diff --git line, which is wrong for an unquoted path containing ' b/'. unquote() leaves octal and \\t escapes undecoded, so path triggers can miss such names.",
-    "recommendation" : "Derive header-only names knowing both halves are identical under --no-renames, decode C-style escapes, and add parse tests for both cases.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
+      "status" : "not-applicable"
     }
   } ],
-  "unverified_areas" : [ "Author-reported results not observed: adding cache: maven to the gate job makes theGatesJobRunsNoPullRequestCodeAndRestoresNoCache fail; full verify passes with 123 tests and 1 pre-existing skip (BaselineDebtTest assumption); the validator's 23 tests pass. Earlier claims also not observed: removing --text or the directory cleanup fails the matching test; a local evidence-then-gate run works; a generated enterprise project verifies; the Surefire 3.6.1 nested-class probe; the newInstance() revert erroring; and the earlier mutation results.", "GitHub Actions behaviour was not executed: upload-artifact overwrite on re-runs, download-artifact reading the earlier attempt's artifact, needs/if: always() when the evidence job fails, continue-on-error when no artifact exists, symlink handling on upload, the approvals step's gh/jq commands, and GitHub's cache scoping.", "Jobs that build and test the pull request with cache: maven still restore caches; whether their static-analysis verdicts (PMD, SpotBugs, JaCoCo) could be influenced by a poisoned cache or earlier test code in the same Maven invocation was not assessed.", "That the gate job's no-cache test-compile runs no pull request code was inferred from annotationProcessorPaths and code-owned build files, not from checking every plugin bound before test-compile.", "Reports in the evidence artifact come from pull request code and can be forged; the docs state this. Each report is capped at 10 MB, but the number of nested report files is not bounded.", "scripts/test_validate_configurations.py was not run. No builds or tests were run (read-only review)." ],
+  "unverified_areas" : [ "Revised suite proof: that the reference passes all 18 checks and each variant, including h19 and h20, fails its own check, and that H14/H15 reliably detect their variants at 10 rounds. SUITE-PROOF.md and the author's report are taken as given; nothing was run.", "Rescoring of the 9 valid runs (18/18) and of the A and D baselines (0/18, 0 static findings): only the committed score files were read", "That results/summary.md was regenerated by the updated summary() rather than edited by hand; the committed output matches what the updated code would print", "Transcripts (not committed): the D runs' use of the framework, the review gate still failing at the end, D2 coming within about $3 of its cap, the original D1's activity before the usage limit, and the rerun D1's extra tool and slash command beyond what session.json shows", "Claude Code's result-event subtype names for spend-cap and turn-cap endings, which the 'error_max' exemption relies on", "Whether MockMvc and the jwt() post-processor are deterministic under concurrent calls; H14/H15 were not executed in this review", "Correctness of reference.patch beyond the code anchors that prove_suite.py edits", "make_kit.py kit contents at bcf03f2: not built", "The D3-interrupted-1 results folder is empty (git does not track empty directories), so no committed data backs its $7.54 cost" ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "7e08f76bfe05327258d748a92022d02878824a40",
-    "base" : "6c02b2302932b23d6cb614765a4c32a7c344f6ab",
-    "diff_fingerprint" : "sha256:abb95b2c9c5d0d87d0ce70f334ff5de105a3036207d72ff385738a19c9c6d9ec",
-    "recorded_at" : "2026-12-01T14:17:31.915922Z"
+    "commit" : "357f3439b157f6043b9e698c3be77f7dd5e47b9f",
+    "base" : "bcf03f21eec695e69feaf859345856b6082480ea",
+    "diff_fingerprint" : "sha256:ae26fe7340c0619ee12742e6e6c26c9ba7bffe86c793987d82e817da4a7ecd2a",
+    "recorded_at" : "2026-12-02T06:27:03.113503Z"
   }
 }
