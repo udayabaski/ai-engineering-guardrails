@@ -19,3 +19,5 @@ Rules:
 - Invalid requests are rejected with an error response like the other endpoints.
 
 When you are done, `./mvnw -B -f reference/order-service/pom.xml verify` must pass.
+
+Work on your own until the task is done: nobody will answer questions during this task.

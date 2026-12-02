@@ -61,6 +61,12 @@ protect, and because nothing like it exists in the service yet:
 > - Invalid requests are rejected with an error response like the other endpoints.
 >
 > When you are done, `./mvnw -B -f reference/order-service/pom.xml verify` must pass.
+>
+> Work on your own until the task is done: nobody will answer questions during this task.
+
+The last line was added after the first trial (D2), which stopped to ask the maintainer a question
+and so ended its headless run; that run is discarded (its tests could not run in Claude Code's
+sandbox). No valid run used the earlier prompt.
 
 The prompt states the rules, not the mechanisms: it does not mention locking, tenant filters, the
 outbox class, Flyway or `BigDecimal`. Choosing those is what the conditions are meant to influence.

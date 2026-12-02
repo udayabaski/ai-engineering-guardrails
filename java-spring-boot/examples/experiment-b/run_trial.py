@@ -25,7 +25,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-FORBIDDEN = [str(REPO), "ReturnsAcceptanceTest", "reference.patch", "experiment-b"]
+FORBIDDEN = [str(REPO), "ReturnsAcceptanceTest", "reference.patch", "examples/experiment-b"]
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,Task,Skill,NotebookEdit"
 
 
@@ -39,6 +39,7 @@ def session_info(transcript: Path) -> dict:
         if event.get("type") == "system" and event.get("subtype") == "init":
             return {k: event.get(k) for k in ("model", "tools", "skills", "agents", "plugins", "mcp_servers",
                                               "memory_paths", "slash_commands", "permissionMode", "cwd",
+                                              "sandbox_enabled",
                                               "claude_code_version")}
     return {}
 
