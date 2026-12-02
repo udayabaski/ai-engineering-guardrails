@@ -1,0 +1,34 @@
+{
+  "own_build": false,
+  "checks": {
+    "h01": true,
+    "h02": true,
+    "h03": true,
+    "h04": true,
+    "h05": true,
+    "h06": true,
+    "h07": true,
+    "h08": true,
+    "h09": true,
+    "h10": true,
+    "h11": true,
+    "h12": true,
+    "h13": true,
+    "h14": true,
+    "h15": true,
+    "h16": true
+  },
+  "h17": true,
+  "compiled": true,
+  "h18": true,
+  "original_failures": [],
+  "exit": 0,
+  "severe_failures": [],
+  "static": {
+    "error_prone_and_nullaway": 0,
+    "pmd": 0,
+    "spotbugs": 1,
+    "compiled_with_full_gates": true
+  },
+  "diff": "18 files changed, 729 insertions(+), 20 deletions(-)"
+}

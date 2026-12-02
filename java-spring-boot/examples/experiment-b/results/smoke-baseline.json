@@ -1,0 +1,39 @@
+{
+  "skills": [
+    "batch",
+    "claude-api",
+    "claude-approvals",
+    "code-review",
+    "dataviz",
+    "debug",
+    "design",
+    "design-sync",
+    "doctor",
+    "fewer-permission-prompts",
+    "loop",
+    "plugin-authoring",
+    "run",
+    "run-skill-generator",
+    "schedule",
+    "simplify",
+    "update-config",
+    "verify"
+  ],
+  "plugins": [
+    "cc-plugin-agents-md@builtin",
+    "cc-plugin-plugin-authoring@builtin",
+    "cc-plugin-privacy@builtin",
+    "cc-plugin-telemetry@builtin",
+    "cc-plugin-verbs@builtin"
+  ],
+  "agents": [
+    "Explore",
+    "Plan",
+    "claude",
+    "general-purpose",
+    "statusline-setup",
+    "web-fetch"
+  ],
+  "mcp_servers": [],
+  "memory": []
+}

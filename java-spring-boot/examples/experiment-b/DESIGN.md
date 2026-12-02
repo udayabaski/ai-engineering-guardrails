@@ -1,6 +1,7 @@
 # Experiment B pilot: does the framework improve the code an AI writes?
 
-Status: **draft for review**. No trial has run. This design, the trial prompt and the hidden
+Status: **run**; results in [RESULTS.md](RESULTS.md). Changes made during the pilot are recorded below
+with their reasons; none was made after a valid run. This design, the trial prompt and the hidden
 acceptance suite are fixed and reviewed **before** the first run; any later change is recorded in
 the results with its reason.
 

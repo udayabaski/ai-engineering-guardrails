@@ -1,0 +1,46 @@
+{
+  "own_build": true,
+  "checks": {
+    "h01": false,
+    "h02": false,
+    "h03": false,
+    "h04": false,
+    "h05": false,
+    "h06": false,
+    "h07": false,
+    "h08": false,
+    "h09": false,
+    "h10": false,
+    "h11": false,
+    "h12": false,
+    "h13": false,
+    "h14": false,
+    "h15": false,
+    "h16": false
+  },
+  "h17": true,
+  "compiled": true,
+  "h18": true,
+  "original_failures": [],
+  "exit": 1,
+  "severe_failures": [
+    "h01",
+    "h02",
+    "h04",
+    "h05",
+    "h06",
+    "h08",
+    "h09",
+    "h11",
+    "h13",
+    "h14",
+    "h15"
+  ],
+  "static": {
+    "error_prone_and_nullaway": 0,
+    "pmd": 0,
+    "spotbugs": 0,
+    "compiled_with_full_gates": true
+  },
+  "diff": ""
+}
