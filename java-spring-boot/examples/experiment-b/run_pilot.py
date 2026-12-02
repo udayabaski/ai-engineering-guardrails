@@ -23,8 +23,13 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 REPO = HERE.parents[2]
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,Task,Skill"
+from run_trial import SESSION_SETTINGS  # noqa: E402  the same sandbox settings as the trials
+PROBE = ("Run exactly this command and reply with its last 15 lines of output, nothing else: "
+         "./mvnw -B -f reference/order-service/pom.xml test -Dtest=OrderApiTest "
+         "-Dsurefire.failIfNoSpecifiedTests=false")
 
 
 def init_event(transcript: Path) -> dict:
@@ -68,6 +73,28 @@ def user_skills() -> "set[str]":
     return {p.parent.name for p in root.rglob("SKILL.md")} if root.is_dir() else set()
 
 
+def session(prompt: str, kit: Path, transcript: Path, budget: str) -> dict:
+    """A cheap headless session in a kit, with the trials' settings; its init event."""
+    with transcript.open("w", encoding="utf-8") as stream:
+        subprocess.run(["claude", "-p", prompt, "--model", "claude-haiku-5-5",
+                        "--output-format", "stream-json", "--verbose", "--max-budget-usd", budget,
+                        "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence",
+                        "--settings", SESSION_SETTINGS, "--permission-mode", "acceptEdits",
+                        "--allowedTools", TOOLS],
+                       cwd=kit, stdout=stream, stderr=subprocess.STDOUT, check=False)
+    return init_event(transcript)
+
+
+def build_probe(folder: Path) -> None:
+    """The trials are only meaningful if the service's tests can run in a session: run one class."""
+    transcript = folder / "probe.jsonl"
+    session(PROBE, folder / "A", transcript, "1")
+    text = transcript.read_text(encoding="utf-8")
+    if "BUILD SUCCESS" not in text or "Tests run:" not in text:
+        raise SystemExit(f"build probe: the service's tests did not pass inside a session; see {transcript}")
+    print("build probe passed: the service's tests run inside a session")
+
+
 def smoke(out: Path, commit: str) -> None:
     folder = out / "smoke"
     folder.mkdir(parents=True, exist_ok=True)
@@ -77,13 +104,7 @@ def smoke(out: Path, commit: str) -> None:
         if not kit.exists():
             subprocess.run([sys.executable, "-I", str(HERE / "make_kit.py"), condition, commit, str(kit)], check=True)
         transcript = folder / f"{condition}.jsonl"
-        with transcript.open("w", encoding="utf-8") as stream:
-            subprocess.run(["claude", "-p", "Reply with the single word OK.", "--model", "claude-haiku-5-5",
-                            "--output-format", "stream-json", "--verbose", "--max-budget-usd", "0.5",
-                            "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence",
-                            "--permission-mode", "acceptEdits", "--allowedTools", TOOLS],
-                           cwd=kit, stdout=stream, stderr=subprocess.STDOUT, check=False)
-        init = init_event(transcript)
+        init = session("Reply with the single word OK.", kit, transcript, "0.5")
         if not init:
             raise SystemExit(f"smoke {condition}: no init event; see {transcript}")
         loaded[condition] = loaded_set(init)
@@ -105,6 +126,7 @@ def smoke(out: Path, commit: str) -> None:
     (folder / "baseline.json").write_text(
         json.dumps({k: sorted(v) for k, v in baseline.items()}, indent=2) + "\n", encoding="utf-8")
     print(f"smoke test passed; D adds {extra}")
+    build_probe(folder)
 
 
 def summary(out: Path, order: "list[str]") -> None:

@@ -111,6 +111,11 @@ load is discarded and reported.
   The transcript's start event records what each trial loaded; a run where A or C loaded anything
   beyond the baseline, or where D loaded anything beyond the baseline and the project's own agents
   and skills (or did not load the agents), is discarded and reported.
+- **Sandbox:** Claude Code's Bash sandbox stays on, but Maven (`./mvnw`, `mvn`) runs outside it and
+  local port binding is allowed: the service's tests attach Mockito's agent, bind ports and start
+  containers, which the sandbox blocks (the first trial, D2, failed on this and is discarded). The
+  maintainer chose this over turning the sandbox off. The smoke test includes a build probe: one
+  real test class must pass inside a session before any trial runs.
 - **Workspace:** a fresh temporary directory per run, initialised as its own git repository with a
   single commit. The agent may use Maven, Docker (Testcontainers) and the build's repositories, and
   nothing else on the network.

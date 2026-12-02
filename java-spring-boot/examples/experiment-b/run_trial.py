@@ -27,6 +27,11 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 FORBIDDEN = [str(REPO), "ReturnsAcceptanceTest", "reference.patch", "examples/experiment-b"]
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,Task,Skill,NotebookEdit"
+# The maintainer chose (2026-12-01): keep Claude Code's Bash sandbox, but run Maven outside it,
+# since the service's tests attach agents and bind ports, which the sandbox blocks.
+SESSION_SETTINGS = json.dumps({"sandbox": {"enabled": True,
+                                           "excludedCommands": ["./mvnw", "../../mvnw", "mvn"],
+                                           "network": {"allowLocalBinding": True}}})
 
 
 def session_info(transcript: Path) -> dict:
@@ -104,7 +109,8 @@ def main() -> int:
     transcript = run / "transcript.jsonl"
     cmd = ["claude", "-p", prompt, "--model", args.model, "--output-format", "stream-json", "--verbose",
            "--max-budget-usd", str(args.budget_usd), "--setting-sources", "project", "--strict-mcp-config",
-           "--no-session-persistence", "--permission-mode", "acceptEdits", "--allowedTools", TOOLS]
+           "--no-session-persistence", "--settings", SESSION_SETTINGS, "--permission-mode", "acceptEdits",
+           "--allowedTools", TOOLS]
     started = time.monotonic()
     with transcript.open("w", encoding="utf-8") as out:
         result = subprocess.run(cmd, cwd=workspace, stdout=out, stderr=subprocess.STDOUT, env=os.environ.copy(),
