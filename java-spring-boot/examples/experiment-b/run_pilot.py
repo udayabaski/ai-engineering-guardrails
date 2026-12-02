@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 REPO = HERE.parents[2]
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,Task,Skill"
-from run_trial import SESSION_SETTINGS  # noqa: E402  the same sandbox settings as the trials
+from run_trial import SESSION_SETTINGS, session_env  # noqa: E402  the same settings and environment as the trials
 PROBE = ("Run exactly this command and reply with its last 15 lines of output, nothing else: "
          "./mvnw -B -f reference/order-service/pom.xml test -Dtest=OrderApiTest "
          "-Dsurefire.failIfNoSpecifiedTests=false")
@@ -81,7 +81,7 @@ def session(prompt: str, kit: Path, transcript: Path, budget: str) -> dict:
                         "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence",
                         "--settings", SESSION_SETTINGS, "--permission-mode", "acceptEdits",
                         "--allowedTools", TOOLS],
-                       cwd=kit, stdout=stream, stderr=subprocess.STDOUT, check=False)
+                       cwd=kit, stdout=stream, stderr=subprocess.STDOUT, env=session_env(), check=False)
     return init_event(transcript)
 
 

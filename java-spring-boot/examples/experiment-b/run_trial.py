@@ -34,6 +34,20 @@ SESSION_SETTINGS = json.dumps({"sandbox": {"enabled": True,
                                            "network": {"allowLocalBinding": True}}})
 
 
+def session_env() -> "dict[str, str]":
+    """The environment every session gets: JAVA_HOME set to JDK 25, so Maven finds Java without the
+    macOS /usr/bin/java stub (which cannot look the JDK up inside the sandbox) and without the agent
+    having to discover it."""
+    env = os.environ.copy()
+    if not env.get("JAVA_HOME"):
+        found = subprocess.run(["/usr/libexec/java_home", "-v", "25"], capture_output=True, text=True, check=False)
+        if found.returncode != 0 or not found.stdout.strip():
+            raise SystemExit("no JDK 25 found: set JAVA_HOME")
+        env["JAVA_HOME"] = found.stdout.strip()
+    env["PATH"] = env["JAVA_HOME"] + "/bin:" + env.get("PATH", "")
+    return env
+
+
 def session_info(transcript: Path) -> dict:
     """The first system/init event: what the session actually loaded."""
     for line in transcript.read_text(encoding="utf-8").splitlines():
@@ -113,7 +127,7 @@ def main() -> int:
            "--allowedTools", TOOLS]
     started = time.monotonic()
     with transcript.open("w", encoding="utf-8") as out:
-        result = subprocess.run(cmd, cwd=workspace, stdout=out, stderr=subprocess.STDOUT, env=os.environ.copy(),
+        result = subprocess.run(cmd, cwd=workspace, stdout=out, stderr=subprocess.STDOUT, env=session_env(),
                                 check=False)
     elapsed = time.monotonic() - started
     info = session_info(transcript)

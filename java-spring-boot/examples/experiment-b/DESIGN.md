@@ -116,6 +116,8 @@ load is discarded and reported.
   containers, which the sandbox blocks (the first trial, D2, failed on this and is discarded). The
   maintainer chose this over turning the sandbox off. The smoke test includes a build probe: one
   real test class must pass inside a session before any trial runs.
+- **Java:** every session gets `JAVA_HOME` (JDK 25) and its `bin` on `PATH`; without it, Java cannot
+  be found inside the sandbox, and the agent would have to discover it (as the discarded D2 did).
 - **Workspace:** a fresh temporary directory per run, initialised as its own git repository with a
   single commit. The agent may use Maven, Docker (Testcontainers) and the build's repositories, and
   nothing else on the network.
