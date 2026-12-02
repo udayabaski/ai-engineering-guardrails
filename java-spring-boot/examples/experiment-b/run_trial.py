@@ -38,19 +38,41 @@ def session_info(transcript: Path) -> dict:
             continue
         if event.get("type") == "system" and event.get("subtype") == "init":
             return {k: event.get(k) for k in ("model", "tools", "skills", "agents", "plugins", "mcp_servers",
-                                              "slash_commands", "permissionMode", "cwd")}
+                                              "memory_paths", "slash_commands", "permissionMode", "cwd",
+                                              "claude_code_version")}
     return {}
 
 
-def integrity(condition: str, info: dict, transcript: Path) -> dict:
+def integrity(condition: str, info: dict, transcript: Path, baseline_file: Path) -> dict:
+    """A and C must load exactly the smoke test's baseline (Claude Code's built-ins); D the baseline
+    plus the project's own agents and skills, and nothing else."""
     problems = []
     if not info:
         problems.append("no init event in the transcript")
-    loaded_extras = [k for k in ("skills", "plugins", "mcp_servers") if info.get(k)]
-    if condition in ("A", "C") and loaded_extras:
-        problems.append(f"condition {condition} loaded {loaded_extras}: {[info[k] for k in loaded_extras]}")
-    if condition == "D" and not info.get("agents"):
-        problems.append("condition D did not load the project's reviewer agents")
+    elif not baseline_file.is_file():
+        problems.append(f"no baseline at {baseline_file}: run the smoke test (run_pilot.py) first")
+    else:
+        baseline = {k: set(v) for k, v in json.loads(baseline_file.read_text(encoding="utf-8")).items()}
+        memory = info.get("memory_paths") or {}
+        loaded = {
+            "skills": set(info.get("skills") or []),
+            "plugins": {p.get("source", p.get("name", "")) if isinstance(p, dict) else str(p)
+                        for p in info.get("plugins") or []},
+            "agents": set(info.get("agents") or []),
+            "mcp_servers": {m.get("name", "") if isinstance(m, dict) else str(m) for m in info.get("mcp_servers") or []},
+            "memory": {str(v) for k, v in memory.items() if k != "auto"},
+        }
+        cwd = str(info.get("cwd") or "")
+        for key, values in loaded.items():
+            extra = values - baseline.get(key, set())
+            if condition in ("A", "C") and extra:
+                problems.append(f"condition {condition} loaded {key} beyond the baseline: {sorted(extra)}")
+            if condition == "D" and key in ("plugins", "mcp_servers") and extra:
+                problems.append(f"condition D loaded {key} beyond the baseline: {sorted(extra)}")
+            if condition == "D" and key == "memory" and any(not v.startswith(cwd) for v in extra):
+                problems.append(f"condition D read instruction files outside the kit: {sorted(extra)}")
+        if condition == "D" and not loaded["agents"] - baseline["agents"]:
+            problems.append("condition D did not load the project's reviewer agents")
     text = transcript.read_text(encoding="utf-8")
     touched = [needle for needle in FORBIDDEN if needle in text]
     if touched:
@@ -90,7 +112,7 @@ def main() -> int:
     info = session_info(transcript)
     info.update({"exit": result.returncode, "seconds": round(elapsed), "command": cmd[:2] + ["<prompt.txt>"] + cmd[3:]})
     (run / "session.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
-    check = integrity(args.condition, info, transcript)
+    check = integrity(args.condition, info, transcript, args.out_dir.resolve() / "smoke" / "baseline.json")
     (run / "integrity.json").write_text(json.dumps(check, indent=2) + "\n", encoding="utf-8")
     with (run / "score.json").open("w", encoding="utf-8") as score:
         subprocess.run([sys.executable, "-I", str(HERE / "score_trial.py"), args.start_commit, str(workspace),

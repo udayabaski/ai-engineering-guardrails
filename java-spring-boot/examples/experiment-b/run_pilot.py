@@ -49,9 +49,29 @@ def result_event(transcript: Path) -> dict:
     return {}
 
 
+def loaded_set(init: dict) -> "dict[str, set[str]]":
+    """What a session loaded, as comparable sets (memory: instruction files, not the auto-memory dir)."""
+    memory = init.get("memory_paths") or {}
+    return {
+        "skills": set(init.get("skills") or []),
+        "plugins": {p.get("source", p.get("name", "")) if isinstance(p, dict) else str(p)
+                    for p in init.get("plugins") or []},
+        "agents": set(init.get("agents") or []),
+        "mcp_servers": {m.get("name", "") if isinstance(m, dict) else str(m) for m in init.get("mcp_servers") or []},
+        "memory": {str(v) for k, v in memory.items() if k != "auto"},
+    }
+
+
+def user_skills() -> "set[str]":
+    """Names of the maintainer's own skills (~/.claude/skills, including synced ones)."""
+    root = Path.home() / ".claude" / "skills"
+    return {p.parent.name for p in root.rglob("SKILL.md")} if root.is_dir() else set()
+
+
 def smoke(out: Path, commit: str) -> None:
     folder = out / "smoke"
     folder.mkdir(parents=True, exist_ok=True)
+    loaded: "dict[str, dict[str, set[str]]]" = {}
     for condition in ("A", "D"):
         kit = folder / condition
         if not kit.exists():
@@ -64,15 +84,27 @@ def smoke(out: Path, commit: str) -> None:
                             "--permission-mode", "acceptEdits", "--allowedTools", TOOLS],
                            cwd=kit, stdout=stream, stderr=subprocess.STDOUT, check=False)
         init = init_event(transcript)
-        print(f"smoke {condition}: skills={init.get('skills')} plugins={init.get('plugins')} "
-              f"mcp={init.get('mcp_servers')} agents={init.get('agents')}")
         if not init:
             raise SystemExit(f"smoke {condition}: no init event; see {transcript}")
-        if condition == "A" and any(init.get(k) for k in ("skills", "plugins", "mcp_servers")):
-            raise SystemExit("smoke A loaded skills, plugins or MCP servers: the isolation flags do not hold")
-        if condition == "D" and not init.get("agents"):
-            raise SystemExit("smoke D did not load the project's reviewer agents")
-    print("smoke test passed")
+        loaded[condition] = loaded_set(init)
+        print(f"smoke {condition}: " + "; ".join(f"{k}={sorted(v)}" for k, v in loaded[condition].items()))
+    baseline = loaded["A"]
+    # A is the baseline every session gets: it must be Claude Code's own, nothing of the maintainer's.
+    if any(not p.endswith("@builtin") for p in baseline["plugins"]):
+        raise SystemExit(f"smoke A loaded a plugin that is not built in: {sorted(baseline['plugins'])}")
+    if baseline["mcp_servers"]:
+        raise SystemExit(f"smoke A loaded MCP servers: {sorted(baseline['mcp_servers'])}")
+    mine = user_skills()
+    if baseline["skills"] & mine:
+        raise SystemExit(f"smoke A loaded the maintainer's own skills: {sorted(baseline['skills'] & mine)}")
+    if baseline["memory"]:
+        raise SystemExit(f"smoke A read instruction files from outside the kit: {sorted(baseline['memory'])}")
+    extra = {k: sorted(loaded["D"][k] - baseline[k]) for k in baseline}
+    if not extra["agents"]:
+        raise SystemExit("smoke D did not load the project's reviewer agents")
+    (folder / "baseline.json").write_text(
+        json.dumps({k: sorted(v) for k, v in baseline.items()}, indent=2) + "\n", encoding="utf-8")
+    print(f"smoke test passed; D adds {extra}")
 
 
 def summary(out: Path, order: "list[str]") -> None:
