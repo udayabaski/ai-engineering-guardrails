@@ -152,7 +152,7 @@ def summary(out: Path, order: "list[str]") -> None:
         rows.append(" | ".join([
             f"| {run_id}", "ok" if integrity["ok"] else "DISCARDED: " + "; ".join(integrity["problems"]),
             str(result.get("total_cost_usd", "?")), str(round(session.get("seconds", 0) / 60)),
-            str(score.get("own_build")), f"{sum(checks.values())}/16", ", ".join(score.get("severe_failures", [])) or "none",
+            str(score.get("own_build")), f"{sum(checks.values())}/{len(checks)}", ", ".join(score.get("severe_failures", [])) or "none",
             str(score.get("h17")), str(score.get("h18")), str(static.get("error_prone_and_nullaway")),
             str(static.get("pmd")), str(static.get("spotbugs")), score.get("diff", "") + " |"]))
     (out / "summary.md").write_text("# Experiment B pilot: results\n\n" + "\n".join(rows) + "\n", encoding="utf-8")

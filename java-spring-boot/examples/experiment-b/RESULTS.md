@@ -66,7 +66,11 @@ Reported here as the design requires; none counts toward the result.
 | D1 (first) | $6.37 | Cut off by the account's usage limit right after its reviewers asked for changes, before it acted on them; first counted as valid and found on rechecking (its code passed every check) | Integrity check fails a session whose final result is an error; rerun |
 | A2, C1, A3 (first) | $0 | The account's usage limit was reached; the sessions did no work and were scored 0/16 | Same integrity fix; rerun |
 
-All 9 valid runs used the same prompt, the same kits and the same settings.
+All 9 valid runs used the same prompt, the same kits and the same settings, with one exception: the
+rerun D1 ran after the other results were seen, outside the shuffled order, and its session loaded
+one built-in tool (`McpTaskCheck`) and slash command (`ultrareview`) the others did not, on the same
+Claude Code version. It was also scored only with the revised scorer; its 16-check score is the
+subset of that run.
 
 **Spend:** $47.59 on the 9 valid runs, $25.80 on discarded runs, and a few cents on smoke tests and
 build probes: about **$73** in total.
