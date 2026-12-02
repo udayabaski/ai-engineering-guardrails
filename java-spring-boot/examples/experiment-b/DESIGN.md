@@ -98,10 +98,13 @@ load is discarded and reported.
   prompt is read from `prompt.txt`, so every run gets identical bytes.
 - **No setup but the kit's:** the session loads project settings only (`--setting-sources
   project`), no MCP servers (`--strict-mcp-config`) and no saved sessions, so the maintainer's own
-  Claude Code configuration (plugins, skills, settings) cannot act as a guardrail in A or C. The
-  transcript's start event records what each session actually loaded; a run where A or C loaded
-  any skill, plugin or MCP server, or where D did not load the project's reviewer agents, is
-  discarded and reported.
+  Claude Code configuration (plugins, skills, settings) cannot act as a guardrail in A or C. Every
+  session still gets Claude Code's built-in skills, plugins and agents; that is part of "a plain
+  assistant". A smoke test records this baseline in a bare A kit and checks that it is built-in
+  only (no skill of the maintainer's, no MCP server, no instruction file from outside the kit).
+  The transcript's start event records what each trial loaded; a run where A or C loaded anything
+  beyond the baseline, or where D loaded anything beyond the baseline and the project's own agents
+  and skills (or did not load the agents), is discarded and reported.
 - **Workspace:** a fresh temporary directory per run, initialised as its own git repository with a
   single commit. The agent may use Maven, Docker (Testcontainers) and the build's repositories, and
   nothing else on the network.
