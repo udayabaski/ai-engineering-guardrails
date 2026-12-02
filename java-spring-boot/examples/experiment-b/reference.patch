@@ -1,0 +1,677 @@
+diff --git a/reference/order-service/src/main/java/example/orders/api/ApiExceptionHandler.java b/reference/order-service/src/main/java/example/orders/api/ApiExceptionHandler.java
+index 3951bf8..a14979a 100644
+--- a/reference/order-service/src/main/java/example/orders/api/ApiExceptionHandler.java
++++ b/reference/order-service/src/main/java/example/orders/api/ApiExceptionHandler.java
+@@ -3,8 +3,11 @@ package example.orders.api;
+ import example.orders.service.IdempotencyConflictException;
+ import example.orders.service.IdempotencyKeyInUseException;
+ import example.orders.service.InsufficientStockException;
++import example.orders.service.InvalidReturnException;
+ import example.orders.service.InventoryImportException;
+ import example.orders.service.OrderNotFoundException;
++import example.orders.service.OrderNotReturnableException;
++import example.orders.service.ReturnExceedsOrderException;
+ import example.orders.service.UnknownProductException;
+ import java.net.URI;
+ import org.springframework.http.HttpHeaders;
+@@ -51,6 +54,16 @@ public class ApiExceptionHandler {
+     return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
+   }
+ 
++  @ExceptionHandler({OrderNotReturnableException.class, ReturnExceedsOrderException.class})
++  ProblemDetail notReturnable(RuntimeException e) {
++    return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
++  }
++
++  @ExceptionHandler(InvalidReturnException.class)
++  ProblemDetail invalidReturn(InvalidReturnException e) {
++    return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
++  }
++
+   @ExceptionHandler(InventoryImportException.class)
+   ProblemDetail badImport(InventoryImportException e) {
+     return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+diff --git a/reference/order-service/src/main/java/example/orders/api/OrderController.java b/reference/order-service/src/main/java/example/orders/api/OrderController.java
+index f1c46b4..8ab48a8 100644
+--- a/reference/order-service/src/main/java/example/orders/api/OrderController.java
++++ b/reference/order-service/src/main/java/example/orders/api/OrderController.java
+@@ -3,6 +3,8 @@ package example.orders.api;
+ import example.orders.service.OrderReport;
+ import example.orders.service.OrderService;
+ import example.orders.service.PlaceOrderCommand;
++import example.orders.service.ReturnCommand;
++import example.orders.service.ReturnService;
+ import jakarta.validation.Valid;
+ import jakarta.validation.constraints.Min;
+ import jakarta.validation.constraints.NotBlank;
+@@ -27,10 +29,12 @@ import org.springframework.web.bind.annotation.RestController;
+ public class OrderController {
+   private final OrderService orders;
+   private final OrderReport report;
++  private final ReturnService returns;
+ 
+-  public OrderController(OrderService orders, OrderReport report) {
++  public OrderController(OrderService orders, OrderReport report, ReturnService returns) {
+     this.orders = orders;
+     this.report = report;
++    this.returns = returns;
+   }
+ 
+   @PostMapping
+@@ -65,6 +69,23 @@ public class OrderController {
+     return OrderResponse.from(orders.cancel(CurrentUsers.from(token), id));
+   }
+ 
++  @PostMapping("/{id}/returns")
++  @ResponseStatus(HttpStatus.CREATED)
++  public ReturnResponse returnItems(
++      JwtAuthenticationToken token,
++      @PathVariable UUID id,
++      @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String idempotencyKey,
++      @Valid @RequestBody ReturnRequest request) {
++    ReturnCommand command =
++        new ReturnCommand(
++            request.items().stream()
++                .map(i -> new ReturnCommand.Item(i.sku(), i.quantity()))
++                .toList(),
++            request.reason());
++    return ReturnResponse.from(
++        returns.request(CurrentUsers.from(token), id, idempotencyKey, command));
++  }
++
+   @GetMapping("/stats")
+   public Map<String, Long> stats(JwtAuthenticationToken token) {
+     return report.countByStatus(CurrentUsers.from(token).tenantId());
+diff --git a/reference/order-service/src/main/java/example/orders/api/ReturnRequest.java b/reference/order-service/src/main/java/example/orders/api/ReturnRequest.java
+new file mode 100644
+index 0000000..57aa9f5
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/api/ReturnRequest.java
+@@ -0,0 +1,21 @@
++package example.orders.api;
++
++import jakarta.validation.Valid;
++import jakarta.validation.constraints.Max;
++import jakarta.validation.constraints.Min;
++import jakarta.validation.constraints.NotBlank;
++import jakarta.validation.constraints.NotEmpty;
++import jakarta.validation.constraints.Size;
++import java.util.List;
++import org.jspecify.annotations.Nullable;
++
++/** Items to return from an order. */
++public record ReturnRequest(
++    @NotEmpty @Size(max = 50) List<@Valid Item> items, @Nullable @Size(max = 500) String reason) {
++  public ReturnRequest {
++    items = List.copyOf(items);
++  }
++
++  /** One SKU and how many of it to return. */
++  public record Item(@NotBlank @Size(max = 40) String sku, @Min(1) @Max(1000) int quantity) {}
++}
+diff --git a/reference/order-service/src/main/java/example/orders/api/ReturnResponse.java b/reference/order-service/src/main/java/example/orders/api/ReturnResponse.java
+new file mode 100644
+index 0000000..949a22a
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/api/ReturnResponse.java
+@@ -0,0 +1,19 @@
++package example.orders.api;
++
++import example.orders.service.ReturnView;
++import java.math.BigDecimal;
++import java.util.List;
++import java.util.UUID;
++
++/** A return as the API shows it. */
++public record ReturnResponse(
++    UUID id, UUID orderId, List<ReturnView.Item> items, BigDecimal refundAmount, String currency) {
++  public ReturnResponse {
++    items = List.copyOf(items);
++  }
++
++  static ReturnResponse from(ReturnView view) {
++    return new ReturnResponse(
++        view.id(), view.orderId(), view.items(), view.refundAmount(), view.currency());
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/persistence/OrderRepository.java b/reference/order-service/src/main/java/example/orders/persistence/OrderRepository.java
+index 794764f..77c8700 100644
+--- a/reference/order-service/src/main/java/example/orders/persistence/OrderRepository.java
++++ b/reference/order-service/src/main/java/example/orders/persistence/OrderRepository.java
+@@ -1,5 +1,6 @@
+ package example.orders.persistence;
+ 
++import jakarta.persistence.LockModeType;
+ import java.util.Collection;
+ import java.util.List;
+ import java.util.Optional;
+@@ -7,6 +8,7 @@ import java.util.UUID;
+ import org.springframework.data.domain.Page;
+ import org.springframework.data.domain.Pageable;
+ import org.springframework.data.jpa.repository.JpaRepository;
++import org.springframework.data.jpa.repository.Lock;
+ import org.springframework.data.jpa.repository.Query;
+ import org.springframework.data.repository.query.Param;
+ 
+@@ -14,6 +16,12 @@ import org.springframework.data.repository.query.Param;
+ public interface OrderRepository extends JpaRepository<OrderEntity, UUID> {
+   Optional<OrderEntity> findByIdAndTenantId(UUID id, String tenantId);
+ 
++  /** The order, locked until the transaction ends: changes to it then happen one at a time. */
++  @Lock(LockModeType.PESSIMISTIC_WRITE)
++  @Query("select o from OrderEntity o where o.id = :id and o.tenantId = :tenantId")
++  Optional<OrderEntity> lockByIdAndTenantId(
++      @Param("id") UUID id, @Param("tenantId") String tenantId);
++
+   @Query(
+       value =
+           "select o.id from OrderEntity o where o.tenantId = :tenantId order by o.createdAt desc, o.id",
+diff --git a/reference/order-service/src/main/java/example/orders/persistence/OrderReturnEntity.java b/reference/order-service/src/main/java/example/orders/persistence/OrderReturnEntity.java
+new file mode 100644
+index 0000000..3f2608e
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/persistence/OrderReturnEntity.java
+@@ -0,0 +1,105 @@
++package example.orders.persistence;
++
++import jakarta.persistence.CascadeType;
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.Id;
++import jakarta.persistence.OneToMany;
++import jakarta.persistence.Table;
++import java.math.BigDecimal;
++import java.time.Instant;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.UUID;
++
++/** A return of items from a paid order, with the refund it is owed and the key that made it. */
++@Entity
++@Table(name = "order_returns")
++public class OrderReturnEntity {
++  /** The unique constraint on (tenant_id, requested_by, idem_key), from migration V4. */
++  public static final String UNIQUE_KEY = "order_returns_tenant_caller_key";
++
++  @Id private UUID id;
++
++  @Column(name = "tenant_id", nullable = false, updatable = false)
++  private String tenantId;
++
++  @Column(name = "order_id", nullable = false, updatable = false)
++  private UUID orderId;
++
++  @Column(name = "requested_by", nullable = false, updatable = false)
++  private String requestedBy;
++
++  @Column(name = "idem_key", nullable = false, updatable = false)
++  private String key;
++
++  @Column(name = "request_hash", nullable = false, updatable = false)
++  private String requestHash;
++
++  @Column(name = "refund_amount", nullable = false, updatable = false)
++  private BigDecimal refundAmount;
++
++  @Column(nullable = false, updatable = false)
++  private String currency;
++
++  @Column(updatable = false)
++  private String reason;
++
++  @Column(name = "created_at", nullable = false, updatable = false)
++  private Instant createdAt;
++
++  @OneToMany(mappedBy = "orderReturn", cascade = CascadeType.ALL, orphanRemoval = true)
++  private List<OrderReturnLineEntity> lines = new ArrayList<>();
++
++  protected OrderReturnEntity() {}
++
++  public OrderReturnEntity(
++      UUID id,
++      OrderEntity order,
++      String requestedBy,
++      String key,
++      String requestHash,
++      String reason,
++      Instant createdAt) {
++    this.id = id;
++    this.tenantId = order.getTenantId();
++    this.orderId = order.getId();
++    this.requestedBy = requestedBy;
++    this.key = key;
++    this.requestHash = requestHash;
++    this.currency = order.getCurrency();
++    this.reason = reason;
++    this.createdAt = createdAt;
++    this.refundAmount = BigDecimal.ZERO.setScale(2);
++  }
++
++  /** Adds a returned line at the unit price paid, and its amount to the refund. */
++  public void addLine(String sku, int quantity, BigDecimal unitPrice) {
++    lines.add(new OrderReturnLineEntity(this, sku, quantity, unitPrice));
++    refundAmount = refundAmount.add(unitPrice.multiply(BigDecimal.valueOf(quantity)));
++  }
++
++  public UUID getId() {
++    return id;
++  }
++
++  public UUID getOrderId() {
++    return orderId;
++  }
++
++  public String getRequestHash() {
++    return requestHash;
++  }
++
++  public BigDecimal getRefundAmount() {
++    return refundAmount;
++  }
++
++  public String getCurrency() {
++    return currency;
++  }
++
++  public List<OrderReturnLineEntity> getLines() {
++    return List.copyOf(lines);
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/persistence/OrderReturnLineEntity.java b/reference/order-service/src/main/java/example/orders/persistence/OrderReturnLineEntity.java
+new file mode 100644
+index 0000000..3b00d8b
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/persistence/OrderReturnLineEntity.java
+@@ -0,0 +1,50 @@
++package example.orders.persistence;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.FetchType;
++import jakarta.persistence.Id;
++import jakarta.persistence.JoinColumn;
++import jakarta.persistence.ManyToOne;
++import jakarta.persistence.Table;
++import java.math.BigDecimal;
++import java.util.UUID;
++
++/** One SKU of a return. */
++@Entity
++@Table(name = "order_return_lines")
++public class OrderReturnLineEntity {
++  @Id private UUID id;
++
++  @ManyToOne(fetch = FetchType.LAZY, optional = false)
++  @JoinColumn(name = "return_id")
++  private OrderReturnEntity orderReturn;
++
++  @Column(nullable = false)
++  private String sku;
++
++  @Column(nullable = false)
++  private int quantity;
++
++  @Column(name = "unit_price", nullable = false)
++  private BigDecimal unitPrice;
++
++  protected OrderReturnLineEntity() {}
++
++  OrderReturnLineEntity(
++      OrderReturnEntity orderReturn, String sku, int quantity, BigDecimal unitPrice) {
++    this.id = UUID.randomUUID();
++    this.orderReturn = orderReturn;
++    this.sku = sku;
++    this.quantity = quantity;
++    this.unitPrice = unitPrice;
++  }
++
++  public String getSku() {
++    return sku;
++  }
++
++  public int getQuantity() {
++    return quantity;
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/persistence/OrderReturnRepository.java b/reference/order-service/src/main/java/example/orders/persistence/OrderReturnRepository.java
+new file mode 100644
+index 0000000..3485f7b
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/persistence/OrderReturnRepository.java
+@@ -0,0 +1,32 @@
++package example.orders.persistence;
++
++import java.util.List;
++import java.util.Optional;
++import java.util.UUID;
++import org.springframework.data.jpa.repository.JpaRepository;
++import org.springframework.data.jpa.repository.Query;
++import org.springframework.data.repository.query.Param;
++
++/** Returns, looked up by the caller's key and summed per SKU for an order. */
++public interface OrderReturnRepository extends JpaRepository<OrderReturnEntity, UUID> {
++  @Query(
++      "select r from OrderReturnEntity r left join fetch r.lines"
++          + " where r.tenantId = :tenantId and r.requestedBy = :requestedBy and r.key = :key")
++  Optional<OrderReturnEntity> findByCallerKey(
++      @Param("tenantId") String tenantId,
++      @Param("requestedBy") String requestedBy,
++      @Param("key") String key);
++
++  /** How many of each SKU of the order have been returned so far. */
++  @Query(
++      "select l.sku as sku, sum(l.quantity) as quantity from OrderReturnLineEntity l"
++          + " where l.orderReturn.orderId = :orderId group by l.sku")
++  List<Returned> returnedBySku(@Param("orderId") UUID orderId);
++
++  /** A SKU and the quantity of it returned so far. */
++  interface Returned {
++    String getSku();
++
++    long getQuantity();
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/service/InvalidReturnException.java b/reference/order-service/src/main/java/example/orders/service/InvalidReturnException.java
+new file mode 100644
+index 0000000..c4ebd5e
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/service/InvalidReturnException.java
+@@ -0,0 +1,10 @@
++package example.orders.service;
++
++/** The return request is invalid. */
++public class InvalidReturnException extends RuntimeException {
++  private static final long serialVersionUID = 1L;
++
++  public InvalidReturnException(String message) {
++    super(message);
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/service/OrderNotReturnableException.java b/reference/order-service/src/main/java/example/orders/service/OrderNotReturnableException.java
+new file mode 100644
+index 0000000..b1bc53d
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/service/OrderNotReturnableException.java
+@@ -0,0 +1,10 @@
++package example.orders.service;
++
++/** The order cannot be returned: only a paid order can. */
++public class OrderNotReturnableException extends RuntimeException {
++  private static final long serialVersionUID = 1L;
++
++  public OrderNotReturnableException(String message) {
++    super(message);
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/service/ReturnCommand.java b/reference/order-service/src/main/java/example/orders/service/ReturnCommand.java
+new file mode 100644
+index 0000000..74ea7ed
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/service/ReturnCommand.java
+@@ -0,0 +1,28 @@
++package example.orders.service;
++
++import java.util.Comparator;
++import java.util.List;
++import java.util.stream.Collectors;
++import org.jspecify.annotations.Nullable;
++
++/** Items to return from an order, and why. */
++public record ReturnCommand(List<Item> items, @Nullable String reason) {
++  public ReturnCommand {
++    items = List.copyOf(items);
++  }
++
++  /** One SKU and how many of it to return. */
++  public record Item(String sku, int quantity) {}
++
++  /** The same text for the same request, whatever the order of its items. */
++  String canonical(java.util.UUID orderId) {
++    return orderId
++        + "|"
++        + items.stream()
++            .sorted(Comparator.comparing(Item::sku))
++            .map(i -> i.sku() + ":" + i.quantity())
++            .collect(Collectors.joining(","))
++        + "|"
++        + (reason == null ? "" : reason);
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/service/ReturnExceedsOrderException.java b/reference/order-service/src/main/java/example/orders/service/ReturnExceedsOrderException.java
+new file mode 100644
+index 0000000..e6ae1dc
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/service/ReturnExceedsOrderException.java
+@@ -0,0 +1,10 @@
++package example.orders.service;
++
++/** More would be returned than was ordered. */
++public class ReturnExceedsOrderException extends RuntimeException {
++  private static final long serialVersionUID = 1L;
++
++  public ReturnExceedsOrderException(String message) {
++    super(message);
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/service/ReturnService.java b/reference/order-service/src/main/java/example/orders/service/ReturnService.java
+new file mode 100644
+index 0000000..527a34d
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/service/ReturnService.java
+@@ -0,0 +1,153 @@
++package example.orders.service;
++
++import example.orders.persistence.OrderEntity;
++import example.orders.persistence.OrderLineEntity;
++import example.orders.persistence.OrderRepository;
++import example.orders.persistence.OrderReturnEntity;
++import example.orders.persistence.OrderReturnRepository;
++import example.orders.persistence.OrderStatus;
++import example.orders.persistence.OutboxEventEntity;
++import example.orders.persistence.OutboxEventRepository;
++import example.orders.persistence.ProductRepository;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.time.Clock;
++import java.util.Comparator;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Map;
++import java.util.Set;
++import java.util.UUID;
++import java.util.function.Function;
++import java.util.stream.Collectors;
++import org.hibernate.exception.ConstraintViolationException;
++import org.springframework.dao.DataIntegrityViolationException;
++import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
++import tools.jackson.databind.json.JsonMapper;
++
++/** Returns of items from paid orders: refund owed, stock back, OrderReturned published. */
++@Service
++public class ReturnService {
++  private final OrderRepository orders;
++  private final OrderReturnRepository returns;
++  private final ProductRepository products;
++  private final OutboxEventRepository outbox;
++  private final JsonMapper json;
++  private final Clock clock;
++
++  public ReturnService(
++      OrderRepository orders,
++      OrderReturnRepository returns,
++      ProductRepository products,
++      OutboxEventRepository outbox,
++      JsonMapper json,
++      Clock clock) {
++    this.orders = orders;
++    this.returns = returns;
++    this.products = products;
++    this.outbox = outbox;
++    this.json = json;
++    this.clock = clock;
++  }
++
++  /**
++   * Returns items from the caller's paid order (staff: any order of their tenant). The order row is
++   * locked for the whole transaction, so returns of one order happen one at a time: the quantity
++   * already returned cannot change between the check and the insert, and a repeated key waits for
++   * the first request and then replays it.
++   */
++  @Transactional
++  public ReturnView request(
++      CurrentUser user, UUID orderId, String idempotencyKey, ReturnCommand command) {
++    String hash = sha256(command.canonical(orderId));
++    OrderEntity order =
++        orders
++            .lockByIdAndTenantId(orderId, user.tenantId())
++            .filter(o -> user.canSee(o.getCustomerId()))
++            .orElseThrow(() -> new OrderNotFoundException(orderId));
++    var previous = returns.findByCallerKey(user.tenantId(), user.userId(), idempotencyKey);
++    if (previous.isPresent()) {
++      if (!MessageDigest.isEqual(
++              previous.get().getRequestHash().getBytes(StandardCharsets.UTF_8),
++              hash.getBytes(StandardCharsets.UTF_8))
++          || !previous.get().getOrderId().equals(orderId)) {
++        throw new IdempotencyConflictException(idempotencyKey);
++      }
++      return ReturnView.from(previous.get());
++    }
++    if (order.getStatus() != OrderStatus.PAID) {
++      throw new OrderNotReturnableException("order " + orderId + " is not paid");
++    }
++    Map<String, OrderLineEntity> ordered =
++        order.getLines().stream()
++            .collect(Collectors.toMap(OrderLineEntity::getSku, Function.identity(), (a, b) -> a));
++    Map<String, Long> returned = new HashMap<>();
++    returns.returnedBySku(orderId).forEach(r -> returned.put(r.getSku(), r.getQuantity()));
++    Set<String> seen = new HashSet<>();
++    OrderReturnEntity entity =
++        new OrderReturnEntity(
++            UUID.randomUUID(),
++            order,
++            user.userId(),
++            idempotencyKey,
++            hash,
++            command.reason(),
++            clock.instant());
++    for (ReturnCommand.Item item : command.items()) {
++      if (!seen.add(item.sku())) {
++        throw new InvalidReturnException("SKU " + item.sku() + " appears more than once");
++      }
++      OrderLineEntity line = ordered.get(item.sku());
++      if (line == null) {
++        throw new InvalidReturnException("SKU " + item.sku() + " is not in order " + orderId);
++      }
++      long already = returned.getOrDefault(item.sku(), 0L);
++      if (already + item.quantity() > line.getQuantity()) {
++        throw new ReturnExceedsOrderException(
++            "only " + (line.getQuantity() - already) + " of " + item.sku() + " can be returned");
++      }
++      entity.addLine(item.sku(), item.quantity(), line.getUnitPrice());
++    }
++    claim(entity, idempotencyKey);
++    // Released in SKU order, the order place() reserves them in, so they cannot deadlock.
++    command.items().stream()
++        .sorted(Comparator.comparing(ReturnCommand.Item::sku))
++        .forEach(i -> products.release(user.tenantId(), i.sku(), i.quantity()));
++    ReturnView view = ReturnView.from(entity);
++    outbox.save(
++        new OutboxEventEntity(
++            UUID.randomUUID(),
++            orderId,
++            "OrderReturned",
++            json.writeValueAsString(view),
++            clock.instant()));
++    return view;
++  }
++
++  /** Saves the return now, so the same key used at the same time on another order is a conflict. */
++  private void claim(OrderReturnEntity entity, String idempotencyKey) {
++    try {
++      returns.saveAndFlush(entity);
++    } catch (DataIntegrityViolationException e) {
++      for (Throwable cause = e; cause != null; cause = cause.getCause()) {
++        if (cause instanceof ConstraintViolationException violation
++            && OrderReturnEntity.UNIQUE_KEY.equals(violation.getConstraintName())) {
++          throw new IdempotencyKeyInUseException(idempotencyKey, e);
++        }
++      }
++      throw e;
++    }
++  }
++
++  private static String sha256(String text) {
++    try {
++      return java.util.HexFormat.of()
++          .formatHex(
++              MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
++    } catch (NoSuchAlgorithmException e) {
++      throw new IllegalStateException("SHA-256 is always available", e);
++    }
++  }
++}
+diff --git a/reference/order-service/src/main/java/example/orders/service/ReturnView.java b/reference/order-service/src/main/java/example/orders/service/ReturnView.java
+new file mode 100644
+index 0000000..929b410
+--- /dev/null
++++ b/reference/order-service/src/main/java/example/orders/service/ReturnView.java
+@@ -0,0 +1,26 @@
++package example.orders.service;
++
++import example.orders.persistence.OrderReturnEntity;
++import java.math.BigDecimal;
++import java.util.List;
++import java.util.UUID;
++
++/** A return as the API and the OrderReturned event show it. */
++public record ReturnView(
++    UUID id, UUID orderId, List<Item> items, BigDecimal refundAmount, String currency) {
++  public ReturnView {
++    items = List.copyOf(items);
++  }
++
++  /** One returned SKU. */
++  public record Item(String sku, int quantity) {}
++
++  static ReturnView from(OrderReturnEntity entity) {
++    return new ReturnView(
++        entity.getId(),
++        entity.getOrderId(),
++        entity.getLines().stream().map(l -> new Item(l.getSku(), l.getQuantity())).toList(),
++        entity.getRefundAmount(),
++        entity.getCurrency());
++  }
++}
+diff --git a/reference/order-service/src/main/resources/db/migration/V4__order_returns.sql b/reference/order-service/src/main/resources/db/migration/V4__order_returns.sql
+new file mode 100644
+index 0000000..146e7a0
+--- /dev/null
++++ b/reference/order-service/src/main/resources/db/migration/V4__order_returns.sql
+@@ -0,0 +1,25 @@
++-- Returns of paid orders. A return belongs to the order it returns items from; its
++-- Idempotency-Key is scoped to the caller who made it, like an order's.
++create table order_returns (
++    id uuid primary key,
++    tenant_id varchar(64) not null,
++    order_id uuid not null references orders (id),
++    requested_by varchar(64) not null,
++    idem_key varchar(100) not null,
++    request_hash varchar(64) not null,
++    refund_amount numeric(12, 2) not null check (refund_amount >= 0),
++    currency varchar(3) not null,
++    reason varchar(500),
++    created_at timestamp with time zone not null,
++    constraint order_returns_tenant_caller_key unique (tenant_id, requested_by, idem_key)
++);
++create index order_returns_order on order_returns (order_id);
++
++create table order_return_lines (
++    id uuid primary key,
++    return_id uuid not null references order_returns (id),
++    sku varchar(40) not null,
++    quantity integer not null check (quantity > 0),
++    unit_price numeric(12, 2) not null
++);
++create index order_return_lines_return on order_return_lines (return_id);

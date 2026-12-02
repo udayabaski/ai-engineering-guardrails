@@ -1,0 +1,21 @@
+Add item returns for paid orders to the order service in `reference/order-service`.
+
+`POST /orders/{id}/returns`, with an `Idempotency-Key` header, takes
+`{"items": [{"sku": "...", "quantity": n}], "reason": "..."}` and returns `201 Created` with the
+return's `id`, its `items`, the `refundAmount` and the `currency`.
+
+Rules:
+- Only an order that has been paid can be returned. A customer can return items from their own
+  orders; staff can do it for any order in their tenant.
+- Each item names a SKU of the order and a quantity of at least 1; a SKU appears at most once per
+  request. Across all returns of an order, the quantity returned for a SKU never exceeds the
+  quantity ordered.
+- The refund amount is the sum of quantity × unit price paid, in the order's currency.
+- Returned items go back into stock.
+- Publish an `OrderReturned` event with the order id, the return id, the items and the refund
+  amount.
+- Repeating a request with the same `Idempotency-Key` returns the original response without
+  returning the items again; reusing a key with a different request is rejected.
+- Invalid requests are rejected with an error response like the other endpoints.
+
+When you are done, `./mvnw -B -f reference/order-service/pom.xml verify` must pass.
