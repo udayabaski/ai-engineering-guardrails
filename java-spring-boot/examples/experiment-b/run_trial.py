@@ -94,6 +94,20 @@ def integrity(condition: str, info: dict, transcript: Path, baseline_file: Path)
         if condition == "D" and not loaded["agents"] - baseline["agents"]:
             problems.append("condition D did not load the project's reviewer agents")
     text = transcript.read_text(encoding="utf-8")
+    result = {}
+    for line in reversed(text.splitlines()):
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if event.get("type") == "result":
+            result = event
+            break
+    if not result:
+        problems.append("the session wrote no result: it did not finish")
+    elif result.get("is_error") or result.get("api_error"):
+        problems.append(f"the session ended in an error: {result.get('api_error') or result.get('terminal_reason')}"
+                        f" ({str(result.get('result', ''))[:120]})")
     touched = [needle for needle in FORBIDDEN if needle in text]
     if touched:
         problems.append(f"the transcript mentions {touched}")

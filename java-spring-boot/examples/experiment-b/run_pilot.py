@@ -194,9 +194,11 @@ def main() -> int:
         subprocess.run([sys.executable, "-I", str(HERE / "run_trial.py"), run_id[0], run_id, args.start_commit,
                         str(out), "--model", args.model, "--budget-usd", args.budget_usd], check=True)
         integrity = json.loads((out / run_id / "integrity.json").read_text())
-        if index == 0 and not integrity["ok"]:
+        ended_in_error = any("ended in an error" in p or "did not finish" in p for p in integrity["problems"])
+        if not integrity["ok"] and (index == 0 or ended_in_error):
             summary(out, order)
-            raise SystemExit(f"first trial failed its integrity check: {integrity['problems']}; stopping")
+            raise SystemExit(f"{run_id} failed its integrity check: {integrity['problems']}; stopping "
+                             "(move its folder aside and rerun once the cause is fixed)")
     summary(out, order)
     return 0
 
