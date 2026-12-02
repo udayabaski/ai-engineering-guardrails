@@ -1,9 +1,26 @@
 # Changelog
 
 Notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/);
-the project has no tagged release yet.
+versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor version may break).
 
 ## Unreleased
+
+## [0.1.0] - 2026-12-02
+
+First tagged release: the Java / Spring Boot stack (instructions, skills, reviewers, quality gates,
+CI, review orchestration, project generator, reference order service) and its measurements. Python,
+TypeScript and Go are planned. Known limits: the AI layer (instructions, skills, reviewers) is
+provided but its effect is not shown. A pilot found no measurable difference on one task (below), and
+only Claude Code has hooks.
+
+### Added (measurement)
+- Experiment B pilot ([`examples/experiment-b/`](java-spring-boot/examples/experiment-b/RESULTS.md)):
+  one feature (order returns) built 3 times each with no guardrails (A), deterministic gates only
+  (C) and the full framework (D), by Claude Code with Opus 5.5, scored against hidden checks the
+  agent never saw. Every run passed every check (16, and 18 after the suite was tightened); the
+  only static finding was one SpotBugs issue in an A run. The full framework cost about 7× as much
+  per run and took about 3.5× as long. The task stated every rule explicitly, so this is a ceiling,
+  not a verdict. Kits, hidden suite, seeded-variant proof, scorer and raw scores are included.
 
 ### Changed (review gate)
 - Evidence must hold on the commit: the gate runs every test a reviewer cites as passed evidence
@@ -36,16 +53,9 @@ the project has no tagged release yet.
   code can save it, and a poisoned CycloneDX plugin could drop a vulnerable dependency from the SBOM.
   The validator rejects a cache in any job whose verdict judges the pull request.
 
-### Changed
-- CI: the order-service seeded-defect job runs as two parallel shards
-  (`detect_defects.py --shard K/N`, whole cases per shard; only shard 1 runs the clean baseline).
-  One job took 58.6 of its 60 minutes after #18.
-
 ### Fixed
 - `deadlock-lock-order`: `TransfersTest` forces the interleaving instead of relying on 200,000
   racing transfers, so it detects the defect on every run (it sometimes missed it in CI).
-
-### Fixed
 - Order service: an idempotency key belongs to one customer. Another customer of the same tenant
   who sent the same key and body used to receive the first customer's order; now it is a new
   order (`V3` migration: key unique per tenant, customer and key; existing keys take their order's
@@ -97,18 +107,19 @@ the project has no tagged release yet.
   drops them, on any machine. It sometimes missed the `shutdown-drops-async-work` defect.
 - Review gate: a `CHANGES_REQUIRED` decision blocks, even with no findings; a review whose
   `reviewer` is not the reviewer it is filed under blocks; a HIGH or CRITICAL finding marked
-  `not-applicable` blocks until a maintainer accepts the risk (`review-escalation-approved`).
+  `not-applicable` blocks until a maintainer accepts the risk (an `/approve-review` comment; see
+  "Changed (review gate)").
 
 ### Changed
+- CI: the order-service seeded-defect job runs as two parallel shards
+  (`detect_defects.py --shard K/N`, whole cases per shard; only shard 1 runs the clean baseline).
+  One job took 58.6 of its 60 minutes after #18.
 - One required check: `ci.yml` calls every guardrail workflow (now reusable) and ends with the
   **Engineering Guardrails Gate**, which runs `if: always()` and passes only if every workflow
   succeeded; rulesets require only the gate. Scheduled scans keep their own schedules.
 - The benchmark smoke run and the Java 21/25 compatibility matrix are now required (through the
   gate): a configuration that stops passing is no longer "Tested".
-- The Review job reads the `review-escalation-approved` label through the API when it runs (a
-  re-run reuses the event payload, so labels taken from the event were stale): approving an
-  escalation is now "add the label, re-run the failed Review job". Each push to `main` has its own
-  concurrency group, so no commit on `main` loses its run.
+- Each push to `main` has its own concurrency group, so no commit on `main` loses its run.
 - Root CODEOWNERS owns build files, gate configuration, agent instructions, registries and schemas in
   any stack (`**/` patterns), including build wrappers and dependency manifests for Gradle, npm,
   Python and Go.
@@ -133,7 +144,7 @@ the project has no tagged release yet.
 - `scripts/validate-configurations.py`: repository-wide consistency checks (required checks name real
   CI jobs, actions pinned to SHAs, workflow permissions) in CI as `Configuration consistency`.
 
-## 2026-11-28
+## Before 0.1.0 (untagged, 2026-11-28)
 
 ### Added
 - Adoption profiles (`--profile essential|standard|enterprise`), tested Java 21 and 25 with Spring

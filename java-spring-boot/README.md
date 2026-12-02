@@ -54,9 +54,9 @@ Status: **Gate** fails `./mvnw verify` · **CI gate** fails a GitHub workflow ·
 | Testcontainers | Real database and infrastructure tests | Recommended | Planned | With the first database, cache or broker (Spring Boot `@ServiceConnection`) |
 | Error Prone | Compile-time bug detection | Recommended | Gate | `maven-compiler-plugin`; needs `.mvn/jvm.config` |
 | NullAway / JSpecify | Null-safety enforcement and annotations | Recommended | Gate | JSpecify mode, `@NullMarked` packages |
-| PIT | Mutation testing | Advanced | Planned | Opt-in profile and nightly job; starting target 70% mutation score |
+| PIT | Mutation testing | Advanced | Included (enterprise) | `./mvnw verify -Pmutation` in the enterprise profile; floor 70% mutation score |
 | CodeQL | Deeper static security analysis | Recommended | CI gate | `codeql.yml`, `security-extended` queries |
-| JMH | JVM microbenchmarking | Recommended | Planned | `benchmarks/` module with the first measured hot path |
+| JMH | JVM microbenchmarking | Recommended | Included (this repository) | `benchmarks/` module with measured scenarios; the generator drops it, so copy it to add your own |
 | JFR | JVM profiling | Recommended | Included | Built into the JDK: `-XX:StartFlightRecording=duration=60s,filename=app.jfr` |
 | Gatling / k6 | Load and performance testing | Recommended | Planned | Pre-release job against a deployed service |
 | OpenRewrite | Automated Java and Spring modernization | Advanced | Planned | Manual `rewrite:dryRun`; never bound to the build |
@@ -80,7 +80,7 @@ python3 -I scripts/detect_defects.py --jobs 4 --cost 3 --write # regenerate RESU
 [`reference/order-service`](reference/order-service/) is a second, realistic application held to the same gate: Spring Security with ownership and tenant checks, transactions, idempotency keys, PostgreSQL with Flyway, a Kafka outbox and idempotent consumer, a transaction-aware Redis cache, a bounded async executor, HTTP timeouts and structured logs. Every Spring Boot rule it follows (proxy self-invocation, rollback rules, N+1, pagination caps, migration safety, IDOR, tenant isolation, entity exposure, validated configuration, bounded executors, graceful shutdown, timeouts, cache invalidation, idempotent consumers, connection leaks, metric cardinality) has a guard, and a seeded case proves the guard fails on the defect. Its integration tests need Docker. Projects created with `scripts/new-java-project.sh` do not include it.
 
 ### Not yet in the repository
-Automatic risk-based reviewer selection, a shared JSON schema for reviewer output, `database-reviewer`, `api-reviewer` and `code-reviewer`, git pre-commit/pre-push hooks, equivalent edit hooks for Codex and Copilot, an installer with Essential/Standard/Enterprise profiles, measurements of the AI reviewer layer, the A/B/C/D experiment results (`docs/experiment.md`), PIT mutation testing and JMH benchmarks. In this monorepo, CI runs from the root `.github/workflows/`; the copies under `java-spring-boot/.github/` are the ones you take when adopting this stack as a standalone repository. GitHub branch protection (required checks and "Require review from Code Owners", which activates `.github/CODEOWNERS`), secret-scanning push protection and code scanning must be enabled in the repository settings. See "Protecting the gates" in `docs/policy.md`.
+`database-reviewer`, `api-reviewer` and `code-reviewer`, git pre-commit/pre-push hooks, equivalent edit hooks for Codex and Copilot, measurements of the AI reviewer layer, and an A/B/C/D experiment beyond the one-task pilot (`docs/experiment.md`). In this monorepo, CI runs from the root `.github/workflows/`; the copies under `java-spring-boot/.github/` are the ones you take when adopting this stack as a standalone repository. GitHub branch protection (required checks and "Require review from Code Owners", which activates `.github/CODEOWNERS`), secret-scanning push protection and code scanning must be enabled in the repository settings. See "Protecting the gates" in `docs/policy.md`.
 
 ## References
 - https://spotbugs.readthedocs.io/en/stable/maven.html
