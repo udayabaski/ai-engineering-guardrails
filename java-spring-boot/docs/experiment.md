@@ -5,5 +5,6 @@ The protocol is shared by all stacks: [measurement-protocol.md](../../shared-eng
 - **AI reviewer layer (§2):** not yet measured. `case.json` already names the reviewer and the required evidence for each case.
 - **A/B/C/D experiment (§3):** a pilot ran (A, C and D, 3 runs each, one task, Claude Code with
   Opus 5.5): every run passed all hidden checks, so it shows no measurable difference on that task,
-  and the full framework cost about 6× as much. Design and results:
+  and the full framework cost about 7× as much. A tightened hidden suite (18 checks) gave the same
+  result. Design and results:
   [`examples/experiment-b/`](../examples/experiment-b/RESULTS.md).

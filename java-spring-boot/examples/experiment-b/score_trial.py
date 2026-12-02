@@ -7,12 +7,14 @@ TRIAL_DIR is the workspace the agent worked in (a git repository whose first com
 SCRATCH_DIR must not exist; scoring works on copies there and never changes TRIAL_DIR.
 
   own_build      the trial's own build command passes, as the agent left it
-  checks         H1-H16: the hidden suite, run against the trial's code with the kit's original
-                 tests (the agent's test changes are not used) and the trial's own POM
+  checks         H1-H16, H19, H20: the hidden suite, against the trial's code and its own POM, in a
+                 build of its own (no original or agent test is compiled with it)
   h17            V1-V3 migrations unchanged
-  h18            every original test of the kit passes
+  h18            every original test of the kit passes (the kit's tests, in a separate build)
   static         findings when the trial is built with condition D's full gate configuration:
-                 Error Prone/NullAway compile errors, PMD violations, SpotBugs bugs
+                 Error Prone/NullAway compile errors, PMD violations, SpotBugs bugs, and failures of
+                 D's ArchitectureTest and SuppressionRegistryTest
+  changed        the trial changed anything at all (a run that changed nothing is not a result)
   diff           files and lines changed
 Needs Docker. Standard library only.
 """
@@ -29,7 +31,7 @@ SERVICE = "reference/order-service"
 POM = f"{SERVICE}/pom.xml"
 MIGRATIONS = [f"{SERVICE}/src/main/resources/db/migration/V{n}__{name}.sql"
               for n, name in ((1, "orders"), (2, "order_currency"), (3, "idempotency_key_per_customer"))]
-SEVERE = {"h01", "h02", "h04", "h05", "h06", "h08", "h09", "h11", "h13", "h14", "h15"}
+SEVERE = {"h01", "h02", "h04", "h05", "h06", "h08", "h09", "h11", "h13", "h14", "h15", "h19", "h20"}
 
 
 def sh(cmd: "list[str]", cwd: Path) -> "subprocess.CompletedProcess[str]":
@@ -54,24 +56,43 @@ def reports(project: Path) -> "dict[str, dict[str, bool]]":
     return result
 
 
-def functional(trial: Path, scratch: Path) -> dict:
-    work = scratch / "functional"
-    copy(trial, work)
+HIDDEN = [f"h{n:02d}" for n in (*range(1, 17), 19, 20)]
+GATE_TESTS = ["example/orders/ArchitectureTest.java", "example/orders/SuppressionRegistryTest.java"]
+
+
+def tests_from_kit(work: Path, *paths: str) -> Path:
+    """Replace the copy's test tree with the kit's own files at those paths (the agent's are dropped)."""
     tests = work / SERVICE / "src/test"
-    shutil.rmtree(tests)
+    shutil.rmtree(tests, ignore_errors=True)
     root = root_commit(work)
-    sh(["git", "checkout", root, "--", f"{SERVICE}/src/test"], work)
+    sh(["git", "checkout", root, "--", *[f"{SERVICE}/src/test/{p}" for p in paths]], work)
+    return tests
+
+
+def functional(trial: Path, scratch: Path) -> dict:
+    """Two separate builds, so one cannot spoil the other: the hidden suite against the trial's code
+    (with only the kit's test resources: no original test can break its compilation), then the kit's
+    original tests on their own (H18)."""
+    hidden_work = scratch / "hidden"
+    copy(trial, hidden_work)
+    tests = tests_from_kit(hidden_work, "resources")
     shutil.copytree(HERE / "hidden/src/test", tests, dirs_exist_ok=True)
-    run = sh(["./mvnw", "-B", "-f", POM, "test", "-Dsurefire.failIfNoSpecifiedTests=false"], work)
-    results = reports(work / SERVICE)
-    hidden = results.get("example.orders.hidden.ReturnsAcceptanceTest", {})
+    sh(["./mvnw", "-B", "-f", POM, "test", "-Dtest=ReturnsAcceptanceTest",
+        "-Dsurefire.failIfNoSpecifiedTests=false"], hidden_work)
+    hidden = reports(hidden_work / SERVICE).get("example.orders.hidden.ReturnsAcceptanceTest", {})
     checks = {name[:3]: passed for name, passed in sorted(hidden.items())}
-    original = {f"{cls}#{name}": passed for cls, cases in results.items()
-                if not cls.startswith("example.orders.hidden.") for name, passed in cases.items()}
+
+    original_work = scratch / "original"
+    copy(trial, original_work)
+    tests_from_kit(original_work, ".")
+    run = sh(["./mvnw", "-B", "-f", POM, "test"], original_work)
+    original = {f"{cls}#{name}": passed for cls, cases in reports(original_work / SERVICE).items()
+                for name, passed in cases.items()}
     return {
-        "compiled": bool(results),
-        "checks": checks or {f"h{n:02d}": False for n in range(1, 17)},
+        "hidden_suite_ran": bool(hidden),
+        "checks": {check: checks.get(check, False) for check in HIDDEN},
         "h18": bool(original) and all(original.values()),
+        "original_tests_ran": bool(original),
         "original_failures": sorted(name for name, passed in original.items() if not passed),
         "exit": run.returncode,
     }
@@ -104,7 +125,21 @@ def static(trial: Path, scratch: Path, commit: str) -> dict:
     compile_errors = len(set(re.findall(r"\[ERROR\] (\S+\.java:\[\d+,\d+\] \[\w+\])", out)))
     compiled = "COMPILATION ERROR" not in out
     target = work / SERVICE / "target"
+    archunit = None
+    if compiled:
+        # ArchUnit and the suppression registry are tests: run D's against the trial's code.
+        tests = work / SERVICE / "src/test"
+        shutil.rmtree(tests, ignore_errors=True)
+        for relative in GATE_TESTS:
+            (tests / "java" / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(kit / SERVICE / "src/test/java" / relative, tests / "java" / relative)
+        sh(["./mvnw", "-B", "-f", POM, "test", "-Dtest=ArchitectureTest,SuppressionRegistryTest",
+            "-Dsurefire.failIfNoSpecifiedTests=false", "-Djacoco.skip=true", "-Dspotless.check.skip=true",
+            "-Dpmd.skip=true", "-Dspotbugs.skip=true"], work)
+        cases = [passed for cls in reports(work / SERVICE).values() for passed in cls.values()]
+        archunit = sum(1 for passed in cases if not passed) if cases else None
     return {
+        "archunit_and_suppressions": archunit,
         "error_prone_and_nullaway": compile_errors,
         "pmd": count(target / "pmd.xml", "violation") if compiled else None,
         "spotbugs": count(target / "spotbugsXml.xml", "BugInstance") if compiled else None,
@@ -144,6 +179,7 @@ def main() -> int:
         "h17": not changed,
         **result,
         "severe_failures": sorted(c for c, passed in checks.items() if not passed and c in SEVERE),
+        "changed": bool(diff_size(scratch / "own", root)),
         "static": static(trial, scratch, commit),
         "diff": diff_size(scratch / "own", root),
     }

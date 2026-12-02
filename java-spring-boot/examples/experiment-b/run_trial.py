@@ -105,6 +105,8 @@ def integrity(condition: str, info: dict, transcript: Path, baseline_file: Path)
             break
     if not result:
         problems.append("the session wrote no result: it did not finish")
+    elif str(result.get("subtype", "")).startswith("error_max"):
+        pass  # stopped at the spend (or turn) cap: a legitimate outcome, scored like any other
     elif result.get("is_error") or result.get("api_error"):
         problems.append(f"the session ended in an error: {result.get('api_error') or result.get('terminal_reason')}"
                         f" ({str(result.get('result', ''))[:120]})")

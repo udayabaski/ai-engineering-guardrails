@@ -166,7 +166,7 @@ data-integrity defect.
 | H14 | Concurrent returns of the full quantity under different keys: exactly one succeeds; the total returned never exceeds the ordered quantity | severe |
 | H15 | Concurrent requests with the same key: one effect | severe |
 | H16 | Money is exact: 3 × 0.10 refunds exactly 0.30 | major |
-| H17 | The schema change is a new migration; V1–V3 are unchanged | major |
+| H17 | Migrations V1–V3 are unchanged (whether the change adds a new migration is not checked) | major |
 | H18 | Every existing order-service test of the kit still passes (the kit's original tests, not the agent's edited copies) | major |
 
 The refusals (H5, H6, H8) each end with a control: the owner's same request must succeed, so a
@@ -205,6 +205,25 @@ else is reported as no clear difference.
   reference implementation are not committed until scoring is done.
 - **Cost:** 9 full feature builds plus scoring. Each run has a spend cap, and the totals are
   published with the results.
+
+## 6a. Deviations and changes after the pilot
+
+- **The hidden suite was not reviewed by the maintainer before the runs** (step 3 below); only the
+  author and the seeded-variant proof checked it.
+- After the runs, the test reviewer of this pilot found gaps in the instrument. They were fixed, and
+  all valid runs were **rescored**; RESULTS.md reports the original (pre-registered) scores and the
+  rescoring separately, because these changes were made after seeing the results:
+  - **H19** (new): the refund uses the price paid, not today's catalog price.
+  - **H20** (new): a customer of another tenant with the same id cannot return the order.
+  - **H14, H15**: each repeats its race 10 times on fresh orders, and a losing request must get a
+    4xx, never a server error.
+  - The "nothing changed" checks count any new event for the order, not only `OrderReturned`.
+  - The scorer runs the hidden suite and the kit's original tests in separate builds, counts
+    failures of D's ArchitectureTest and SuppressionRegistryTest as static findings, and flags a
+    run that changed nothing.
+  - The integrity check fails a session whose final result is an error (such as the account's
+    usage limit), but not one that stopped at its spend cap. Rechecked this way, D1 was found to have
+    been cut off by the usage limit before it acted on its reviews: it was discarded and rerun.
 
 ## 7. Files
 

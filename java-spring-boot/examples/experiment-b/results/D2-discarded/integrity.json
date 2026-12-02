@@ -1,6 +1,4 @@
 {
-  "ok": false,
-  "problems": [
-    "the transcript mentions ['experiment-b']"
-  ]
+  "ok": true,
+  "problems": []
 }

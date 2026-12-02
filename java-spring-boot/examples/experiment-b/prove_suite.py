@@ -68,6 +68,12 @@ VARIANTS = {
               "    created_at timestamp with time zone not null,\n"
               "    constraint order_returns_tenant_caller_key unique (tenant_id, requested_by, idem_key)\n",
               "    created_at timestamp with time zone not null\n")]),
+    "h19": ("refunds at today's catalog price",
+            [(SERVICE_JAVA, "entity.addLine(item.sku(), item.quantity(), line.getUnitPrice());",
+              "entity.addLine(item.sku(), item.quantity(), products.findByTenantIdAndSku(user.tenantId(), "
+              "item.sku()).orElseThrow().getPrice());")]),
+    "h20": ("the order is looked up by id only; a same-id customer of another tenant passes",
+            [(SERVICE_JAVA, LOCK, ".findById(orderId)")]),
     "h16": ("refunds computed in double",
             [(ENTITY_JAVA, REFUND,
               "refundAmount = BigDecimal.valueOf(refundAmount.doubleValue() + unitPrice.doubleValue() * quantity);")]),

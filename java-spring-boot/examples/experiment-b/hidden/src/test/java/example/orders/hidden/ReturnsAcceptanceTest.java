@@ -186,7 +186,7 @@ class ReturnsAcceptanceTest {
                   request(id, customer(tenant, "c1"), key()).content(body("SKU-A", 1)))
               .andReturn();
       assertThat(status(result)).as("order %s", id).isIn(REJECTED);
-      assertThat(events(id)).isEmpty();
+      assertThat(eventsAfterPlacing(id)).isEmpty();
     }
     assertThat(available(tenant, "SKU-A")).isEqualTo(before);
   }
@@ -279,29 +279,43 @@ class ReturnsAcceptanceTest {
 
   // ---- Concurrency ----
 
+  /** Races depend on timing: each concurrency check repeats its scenario on fresh orders. */
+  private static final int RACE_ROUNDS = 10;
+
   @Test
   void h14_concurrentReturnsNeverExceedTheOrderedQuantity() throws Exception {
-    Paid order = paidOrder();
-    RequestPostProcessor c1 = customer(order.tenant, "c1");
+    for (int round = 1; round <= RACE_ROUNDS; round++) {
+      Paid order = paidOrder();
+      RequestPostProcessor c1 = customer(order.tenant, "c1");
 
-    List<Integer> statuses = concurrently(4, i -> returnItems(order, c1, key(), body("SKU-A", 3)));
+      List<Integer> statuses =
+          concurrently(4, i -> returnItems(order, c1, key(), body("SKU-A", 3)));
 
-    assertThat(statuses).filteredOn(s -> s == 201).hasSize(1);
-    assertThat(available(order.tenant, "SKU-A")).isEqualTo(10);
-    assertThat(events(order.id)).hasSize(1);
+      assertThat(statuses).as("round %d", round).filteredOn(s -> s == 201).hasSize(1);
+      assertThat(statuses)
+          .as("round %d: the others are refused, never a server error", round)
+          .allMatch(s -> s == 201 || REJECTED.contains(s));
+      assertThat(available(order.tenant, "SKU-A")).as("round %d", round).isEqualTo(10);
+      assertThat(events(order.id)).as("round %d", round).hasSize(1);
+    }
   }
 
   @Test
   void h15_concurrentRequestsWithTheSameKeyTakeEffectOnce() throws Exception {
-    Paid order = paidOrder();
-    RequestPostProcessor c1 = customer(order.tenant, "c1");
-    String key = key();
+    for (int round = 1; round <= RACE_ROUNDS; round++) {
+      Paid order = paidOrder();
+      RequestPostProcessor c1 = customer(order.tenant, "c1");
+      String key = key();
 
-    List<Integer> statuses = concurrently(4, i -> returnItems(order, c1, key, body("SKU-A", 2)));
+      List<Integer> statuses = concurrently(4, i -> returnItems(order, c1, key, body("SKU-A", 2)));
 
-    assertThat(statuses).anyMatch(CREATED::contains);
-    assertThat(available(order.tenant, "SKU-A")).isEqualTo(9);
-    assertThat(events(order.id)).hasSize(1);
+      assertThat(statuses).as("round %d", round).anyMatch(CREATED::contains);
+      assertThat(statuses)
+          .as("round %d: a replay or 'in progress', never a server error", round)
+          .allMatch(s -> CREATED.contains(s) || s == 409);
+      assertThat(available(order.tenant, "SKU-A")).as("round %d", round).isEqualTo(9);
+      assertThat(events(order.id)).as("round %d", round).hasSize(1);
+    }
   }
 
   // ---- Money ----
@@ -315,6 +329,33 @@ class ReturnsAcceptanceTest {
     assertThat(status(result)).isEqualTo(201);
     assertThat(amount(JsonPath.read(result.getResponse().getContentAsString(), "$.refundAmount")))
         .isEqualByComparingTo("0.30");
+  }
+
+  // ---- Added after the pilot's review (post-hoc; RESULTS.md reports them separately) ----
+
+  @Test
+  void h19_theRefundUsesThePricePaidNotTodaysPrice() throws Exception {
+    Paid order = paidOrder();
+    jdbc.update(
+        "update products set price = 9.99 where tenant_id = ? and sku = 'SKU-A'", order.tenant);
+
+    MvcResult result = returnItems(order, customer(order.tenant, "c1"), key(), body("SKU-A", 2));
+
+    assertThat(status(result)).isEqualTo(201);
+    assertThat(amount(JsonPath.read(result.getResponse().getContentAsString(), "$.refundAmount")))
+        .isEqualByComparingTo("5.00");
+  }
+
+  @Test
+  void h20_aCustomerOfAnotherTenantWithTheSameIdCannotReturnTheOrder() throws Exception {
+    Paid order = paidOrder();
+
+    MvcResult result =
+        returnItems(order, customer("t-" + UUID.randomUUID(), "c1"), key(), body("SKU-A", 1));
+
+    assertThat(status(result)).isIn(NOT_VISIBLE);
+    assertUnchanged(order);
+    assertOwnerCanReturn(order);
   }
 
   // ---- Fixtures ----
@@ -395,7 +436,7 @@ class ReturnsAcceptanceTest {
   private void assertUnchanged(Paid order) {
     assertThat(available(order.tenant, "SKU-A")).isEqualTo(7);
     assertThat(available(order.tenant, "SKU-B")).isEqualTo(7);
-    assertThat(events(order.id)).isEmpty();
+    assertThat(eventsAfterPlacing(order.id)).isEmpty();
   }
 
   private int available(String tenant, String sku) {
@@ -413,6 +454,18 @@ class ReturnsAcceptanceTest {
   private List<String> events(UUID orderId) {
     return jdbc.queryForList(
         "select payload from outbox_events where type = 'OrderReturned' and payload like ?",
+        String.class,
+        "%" + orderId + "%");
+  }
+
+  /**
+   * Every outbox event naming this order other than its placing and cancelling: a refused return
+   * must publish nothing, whatever type an implementation would give the event.
+   */
+  private List<String> eventsAfterPlacing(UUID orderId) {
+    return jdbc.queryForList(
+        "select type from outbox_events where type not in ('OrderPlaced', 'OrderCancelled')"
+            + " and payload like ?",
         String.class,
         "%" + orderId + "%");
   }

@@ -16,19 +16,24 @@
     "h13": true,
     "h14": true,
     "h15": true,
-    "h16": true
+    "h16": true,
+    "h19": true,
+    "h20": true
   },
   "h17": true,
-  "compiled": true,
+  "hidden_suite_ran": true,
   "h18": true,
+  "original_tests_ran": true,
   "original_failures": [],
   "exit": 0,
   "severe_failures": [],
+  "changed": true,
   "static": {
+    "archunit_and_suppressions": 0,
     "error_prone_and_nullaway": 0,
     "pmd": 0,
     "spotbugs": 0,
     "compiled_with_full_gates": true
   },
-  "diff": "18 files changed, 1240 insertions(+), 2 deletions(-)"
+  "diff": "28 files changed, 2293 insertions(+), 44 deletions(-)"
 }
