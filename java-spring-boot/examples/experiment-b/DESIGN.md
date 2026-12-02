@@ -111,11 +111,13 @@ load is discarded and reported.
   The transcript's start event records what each trial loaded; a run where A or C loaded anything
   beyond the baseline, or where D loaded anything beyond the baseline and the project's own agents
   and skills (or did not load the agents), is discarded and reported.
-- **Sandbox:** Claude Code's Bash sandbox stays on, but Maven (`./mvnw`, `mvn`) runs outside it and
-  local port binding is allowed: the service's tests attach Mockito's agent, bind ports and start
-  containers, which the sandbox blocks (the first trial, D2, failed on this and is discarded). The
-  maintainer chose this over turning the sandbox off. The smoke test includes a build probe: one
-  real test class must pass inside a session before any trial runs.
+- **Sandbox:** trials run without Claude Code's Bash sandbox (the maintainer's decision). Inside it,
+  Maven could not write its local repository or run the service's tests (attaching Mockito's agent,
+  binding ports, starting containers), an exemption for Maven did not take effect, and agents could
+  switch it off per command anyway, as the discarded D2 did three times; leaving it on would only
+  add noise that differs by run. Every trial gets the same unsandboxed shell, in its own folder
+  outside this repository; transcripts are checked afterwards. The smoke test includes a build
+  probe: one real test class must pass inside a session before any trial runs.
 - **Java:** every session gets `JAVA_HOME` (JDK 25) and its `bin` on `PATH`; without it, Java cannot
   be found inside the sandbox, and the agent would have to discover it (as the discarded D2 did).
 - **Workspace:** a fresh temporary directory per run, initialised as its own git repository with a

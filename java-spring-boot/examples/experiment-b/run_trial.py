@@ -27,11 +27,11 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 FORBIDDEN = [str(REPO), "ReturnsAcceptanceTest", "reference.patch", "examples/experiment-b"]
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,Task,Skill,NotebookEdit"
-# The maintainer chose (2026-12-01): keep Claude Code's Bash sandbox, but run Maven outside it,
-# since the service's tests attach agents and bind ports, which the sandbox blocks.
-SESSION_SETTINGS = json.dumps({"sandbox": {"enabled": True,
-                                           "excludedCommands": ["./mvnw", "../../mvnw", "mvn"],
-                                           "network": {"allowLocalBinding": True}}})
+# The maintainer chose (2026-12-01) to run trials without Claude Code's Bash sandbox: inside it Maven
+# cannot write ~/.m2 or run the service's tests, the Maven-only exemption did not take effect, and
+# agents could switch the sandbox off per command anyway (the discarded D2 did), which only adds
+# noise. Every trial gets the same unsandboxed shell, in its own folder outside the repository.
+SESSION_SETTINGS = json.dumps({"sandbox": {"enabled": False}})
 
 
 def session_env() -> "dict[str, str]":
