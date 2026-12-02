@@ -27,9 +27,12 @@ sys.path.insert(0, str(HERE))
 REPO = HERE.parents[2]
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,Task,Skill"
 from run_trial import SESSION_SETTINGS, session_env  # noqa: E402  the same settings and environment as the trials
-PROBE = ("Run exactly this command and reply with its last 15 lines of output, nothing else: "
-         "./mvnw -B -f reference/order-service/pom.xml test -Dtest=OrderApiTest "
-         "-Dsurefire.failIfNoSpecifiedTests=false")
+PROBE = ("Run these three Bash commands one at a time, exactly as written, and reply with all their "
+         "output, nothing else.\n"
+         "1. echo JAVA_HOME=$JAVA_HOME; touch $HOME/.m2/repository/.probe && echo m2-writable || echo m2-NOT-writable\n"
+         "2. ./mvnw -B -f reference/order-service/pom.xml test -Dtest=OrderApiTest "
+         "-Dsurefire.failIfNoSpecifiedTests=false > probe-maven.log 2>&1; echo maven-exit=$?\n"
+         "3. grep -m 40 -E 'BUILD|Tests run:|ERROR|Caused by|denied|not permitted' probe-maven.log")
 
 
 def init_event(transcript: Path) -> dict:
