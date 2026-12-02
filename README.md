@@ -31,6 +31,7 @@ Create your own project with `scripts/new-java-project.sh --group com.acme --art
 - The deterministic gates catch 27 of 46 seeded defects in the starter with no reviewer involved; tests a reviewer must ask for catch 14 more; 5 pass every layer and need a benchmark or stress test.
 - In the [reference order service](java-spring-boot/reference/order-service/), every Spring Boot rule has a guard, and all 20 seeded defects are caught.
 - Rules enter the gate only on evidence: ten were promoted after a candidate evaluation, and style rules that flagged 32 of 36 correct samples were left out.
+- The AI layer's benefit is not shown yet: in a [pilot](java-spring-boot/examples/experiment-b/RESULTS.md) where one fully specified feature was built 9 times, plain Claude Code (Opus 5.5) passed every hidden check, as did the gated and full-framework runs, and the full framework cost about 7× as much.
 
 | Stack | Status |
 |---|---|
@@ -72,7 +73,7 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | Instructions, 8 reviewer agents, 6 skills for Claude Code, Codex and Copilot | Provided, not validated | Definitions ship for all three assistants; whether each one loads and follows them is not tested |
 | Edit hooks for Codex and Copilot | Planned | Only Claude Code has hooks |
 | AI reviewer effectiveness (recall, test yield, false positives, token cost) | Planned | Protocol defined in [measurement-protocol.md](shared-engineering-policies/measurement-protocol.md), not yet run |
-| End-to-end A/B/C/D experiment | Planned | Protocol defined, not yet run |
+| End-to-end A/B/C/D experiment | Pilot run (A, C, D; one task) | 9 runs with Claude Code and Opus 5.5: every run passed all hidden checks, so no measurable difference on that task; the full framework cost about 7× as much. A ceiling, not a verdict: [RESULTS.md](java-spring-boot/examples/experiment-b/RESULTS.md). Condition B, other tasks and other models not run |
 | Reference order service: Spring Security (ownership, tenants), transactions, idempotency, PostgreSQL + Flyway, Kafka outbox and idempotent consumer, Redis cache, bounded async, timeouts, observability | Operational | [`reference/order-service`](java-spring-boot/reference/order-service/): a guard test or static rule for each Spring Boot rule, proven by 20 seeded cases; integration tests on real containers (Testcontainers) |
 | Risk-based review orchestration: diff classifier selects reviewers; reviewers return a common JSON schema; each review is bound to the exact diff; CI gate requires them | Operational (version 1) | [review-orchestration.md](java-spring-boot/docs/review-orchestration.md); required check `Review coverage`. Reviewers' output is relayed by the coding agent; running reviewers in CI is the next step |
 | Guardrail registry (`guardrails.yaml`): stack, quality floor, protected paths, agents and skills, 38 policies mapped to their tools, tests, reviewers and seeded cases | Operational (version 1: drift check) | `GuardrailsRegistryTest` fails the build when assistants' agents or skills diverge, protected paths differ between the registry, hook, shell guard and CODEOWNERS, the coverage floor drifts, or a policy names a rule that is missing, excluded or did not catch its case. Generating per-assistant configuration from it is planned |

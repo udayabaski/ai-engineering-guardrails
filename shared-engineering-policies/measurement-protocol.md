@@ -112,7 +112,9 @@ prewritten test.
 Do not count duplicate findings twice. A reviewer finding without a credible failure scenario counts
 as a false positive.
 
-## 3. End-to-end experiment (not yet run)
+## 3. End-to-end experiment (pilot run)
+
+A pilot ran conditions A, C and D on one Java task: [Experiment B results](../java-spring-boot/examples/experiment-b/RESULTS.md).
 
 Run identical feature prompts against the same starting commit with:
 
