@@ -92,6 +92,12 @@ Testcontainers, Surefire and the Spring Boot plugin. The order service's own REA
 describes its design, is in every kit. Each kit is checked to pass the prompt's build command on
 the unmodified service.
 
+In this repository the order service's tests are the framework's evidence, so the edit hook blocks
+agents from changing them. In a project made from the template, `src/test/` is editable (owned by
+CODEOWNERS) and only `ArchitectureTest` is hook-protected. Kit D gives the order service's tests
+that same protection. The first D run used the repository's stricter protection: it could not add
+tests, wrote them to a side folder, and failed the coverage gate. It is discarded and rerun.
+
 **Wiring check (the smoke test).** Before the first D trial, and from its transcript afterwards,
 confirm that D was really in effect: CLAUDE.md and AGENTS.md were loaded, the protect-gates hook
 blocks an edit to `pom.xml`, and a reviewer agent can be started. A D run where the wiring did not

@@ -7,7 +7,8 @@ DEST must not exist. The kit is java-spring-boot/ at START_COMMIT, copied with g
 history, no other branches), without the framework's evaluation material (examples/, the order
 service's seeded-defect cases, scripts/, benchmarks/, recorded reviews), then reduced per condition:
 
-  D  the full framework, as a user of this repository gets it
+  D  the full framework, as a project made from the template gets it (the reference service's tests
+     are editable, as src/test/ is in such a project; only its ArchitectureTest is hook-protected)
   C  D without the AI layer (instructions, agents, skills, hooks, review harness, policy docs) and
      without the blueprint project at the root; the order service keeps every deterministic gate
   A  C without the gates: the order service's POM keeps Spring Boot, JUnit and Testcontainers only,
@@ -75,6 +76,29 @@ def reduce_pom(pom: Path) -> None:
     pom.write_text(text, encoding="utf-8")
 
 
+# In this repository the reference service's tests are the framework's evidence, so the edit hook
+# blocks them; in a project made from the template, src/test/ is editable (code-owned) and only the
+# ArchitectureTest is hook-protected. The task lives in the reference service, so kit D gives its
+# tests the template's protection, or the agent could not add tests at all (the first valid D2 run
+# could not, and failed the coverage gate). (file, old, new); each old text occurs exactly once.
+TEMPLATE_TEST_PROTECTION = [
+    (".claude/hooks/protect-gates.sh", "reference/*/src/test/* | ",
+     "reference/*/src/test/java/*/ArchitectureTest.java | "),
+    (".claude/hooks/guard-bash.sh", "reference/[^/ ]+/src/test/|", ""),
+    ("guardrails.yaml", "  - {path: reference/*/src/test/, hook: true, codeowners: false}\n",
+     "  - {path: reference/*/src/test/java/*/ArchitectureTest.java, hook: true, codeowners: false}\n"),
+]
+
+
+def edit(root: Path, edits: "list[tuple[str, str, str]]") -> None:
+    for relative, old, new in edits:
+        path = root / relative
+        text = path.read_text(encoding="utf-8")
+        if text.count(old) != 1:
+            raise SystemExit(f"{relative}: expected text not found once: {old!r}")
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+
 def build(condition: str, commit: str, dest: Path) -> None:
     if condition not in ("A", "C", "D"):
         raise SystemExit("condition must be A, C or D")
@@ -86,6 +110,8 @@ def build(condition: str, commit: str, dest: Path) -> None:
     subprocess.run(["tar", "-xf", "-", "-C", str(dest)], input=archive, check=True)
     for relative in ALWAYS_REMOVED:
         remove(dest, relative)
+    if condition == "D":
+        edit(dest, TEMPLATE_TEST_PROTECTION)
     if condition in ("A", "C"):
         for relative in AI_LAYER:
             remove(dest, relative)

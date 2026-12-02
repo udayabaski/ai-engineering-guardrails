@@ -184,6 +184,12 @@ def main() -> int:
     for index, run_id in enumerate(order):
         if (out / run_id / "score.json").is_file():
             continue
+        if (out / run_id).exists():
+            # An interrupted run: keep it for the record and start this run again from scratch.
+            n = 1
+            while (out / f"{run_id}-interrupted-{n}").exists():
+                n += 1
+            (out / run_id).rename(out / f"{run_id}-interrupted-{n}")
         print(f"[{index + 1}/9] {run_id} ...", flush=True)
         subprocess.run([sys.executable, "-I", str(HERE / "run_trial.py"), run_id[0], run_id, args.start_commit,
                         str(out), "--model", args.model, "--budget-usd", args.budget_usd], check=True)
