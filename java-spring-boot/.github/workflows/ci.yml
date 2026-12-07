@@ -37,6 +37,47 @@ jobs:
     permissions:
       contents: read
       pull-requests: read  # reads approval comments when the job runs, not from the event
+    secrets:
+      AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}  # used only by the independent AI review job
+  report:
+    name: Consolidated review report
+    # One page that joins every check, the risk tier and route, the independent AI review, the risk
+    # policy and review coverage, and names the next step. It explains; the gate decides. The
+    # script comes from the base commit (or this commit on main), never from the pull request.
+    if: always()
+    needs:
+      - quality
+      - security
+      # guardrails:standard:begin
+      - codeql
+      # guardrails:standard:end
+      - review
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: tools/review
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # outside pull requests there are no review reports
+        with:
+          pattern: review-report-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/review-report
+      - name: Report
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          script=tools/review/consolidated_report.py
+          if [[ ! -f "$script" ]]; then
+            echo "The base commit predates the consolidated report." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 -I "$script" "$RUNNER_TEMP/review-report" >> "$GITHUB_STEP_SUMMARY"
   # guardrails:enterprise:end
   gate:
     name: Engineering Guardrails Gate
@@ -51,6 +92,7 @@ jobs:
       # guardrails:standard:end
       # guardrails:enterprise:begin
       - review
+      - report
       # guardrails:enterprise:end
     runs-on: ubuntu-latest
     timeout-minutes: 5

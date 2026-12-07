@@ -16,6 +16,20 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   maintainer, a design proposal with required sections, auto-merge eligibility) against the pull
   request's reviews, read when the job runs. `review.policy_mode: advisory` (the default here)
   reports and passes; `enforce` blocks.
+- Independent AI review in CI (`Independent AI review` job, `review.sh ai-review`,
+  [review-orchestration.md](java-spring-boot/docs/review-orchestration.md#independent-ai-review)):
+  each reviewer the risk plan requires runs against a model with no tools, and the pipeline binds
+  its review to the diff, so the coding agent never relays it. The harness, reviewers, registry and
+  policy come from the base commit. Vendor-neutral (`review.independent`): `anthropic`, `openai`
+  (and any OpenAI-compatible server), `gemini`, or `command` (any program); provider and model per
+  project, per reviewer, or through repository variables. The key is the `AI_REVIEW_API_KEY`
+  secret. `mode: advisory` (default) reports; `enforce` blocks; it can block a change, never
+  approve one.
+- `Consolidated review report` job: one page joining the checks, the tier and its route, the
+  independent AI review, the risk policy and review coverage, with the next step (auto-merge, code
+  owner review, or domain and architecture review).
+- Validator rule 11: the independent review job builds from the base commit, restores no cache and
+  has no write permission, and no other job reads its key.
 
 ### Changed
 - `review.critical_paths` is now `review.high_risk_paths` (it always meant "at least high").

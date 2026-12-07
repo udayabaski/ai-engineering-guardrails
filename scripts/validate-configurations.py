@@ -27,6 +27,10 @@
   10. A job whose verdict judges the pull request without testing its code (review gate, risk policy,
      SBOM scan, CodeQL) restores no cache: jobs that run pull request code can save one.
   9. No build output (a target/ directory) is committed anywhere.
+  11. The independent AI review job (review.sh ai-review) holds the model key, so it runs no pull
+     request code: it checks out the base commit, runs that harness (working-directory trusted...)
+     against the pull request's project (--project), restores no cache and has no write permission.
+     No other job reads the AI_REVIEW_API_KEY secret.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
@@ -176,7 +180,7 @@ def codeowners_entries(text: str) -> "list[tuple[str, list[str]]]":
 
 # Jobs whose verdict judges the pull request without testing its code: they must not run anything a
 # pull request job could have written (the Maven cache).
-VERDICT_MARKERS = ("review.sh gate", "review.sh policy", "trivy", "github/codeql-action")
+VERDICT_MARKERS = ("review.sh gate", "review.sh policy", "review.sh ai-review", "trivy", "github/codeql-action")
 
 
 def workflow_jobs(text: str) -> "list[str]":
@@ -241,6 +245,21 @@ def main() -> int:
                     problems.append(f"{wf.relative_to(ROOT)}: filters approvals by author_association, which "
                                     "is not repository access; check the approver's permission instead")
             for job in workflow_jobs(text):
+                job_id = (re.match(r"[\w-]+", job) or [None])[0]
+                if "review.sh ai-review" in job:
+                    required = {"github.event.pull_request.base.sha": "checks out the base commit",
+                                "working-directory: trusted": "runs the base commit's harness",
+                                "--project": "reviews the pull request's project as data"}
+                    for needle, what in required.items():
+                        if needle not in job:
+                            problems.append(f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) no "
+                                            f"longer {what} (expected {needle!r})")
+                    if re.search(r"(?m)^\s+[\w-]+:\s*write\b", job):
+                        problems.append(f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) has a write "
+                                        "permission; it needs contents: read only")
+                elif "secrets.AI_REVIEW_API_KEY" in job and wf.name != "ci.yml":
+                    problems.append(f"{wf.relative_to(ROOT)}: job {job_id} reads AI_REVIEW_API_KEY; only the "
+                                    "independent AI review job may")
                 if any(marker in job for marker in VERDICT_MARKERS) and re.search(r"(?m)^\s*cache:|actions/cache", job):
                     name = re.match(r"[\w-]+", job)
                     problems.append(f"{wf.relative_to(ROOT)}: job {name.group(0) if name else '?'} restores a cache, "

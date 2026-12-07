@@ -36,6 +36,11 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  *                                          clean; reads the reports in DIR, or runs the tests itself
  *   policy [--base REF] [--suggest TIER]   the tier's route (approvals, maintainer, design proposal)
  *                                          checked against the pull request's reviews
+ *   ai-review --out DIR [--project DIR] [--base REF]
+ *                                          independent AI review: the required reviewers run against
+ *                                          the configured model; with --project, the pull request's
+ *                                          project is reviewed with this project's (the base
+ *                                          commit's) reviewers, registry and policy
  * </pre>
  *
  * {@code --suggest} passes a tier suggested from outside the classifier (for example by a model).
@@ -61,7 +66,31 @@ public final class ReviewCli {
       Path localEvidence,
       String riskReviews,
       String riskDescription,
-      String riskHead) {
+      String riskHead,
+      Map<String, String> variables,
+      ModelClient.Transport transport) {
+
+    Env(
+        TestEvidence.Runner runner,
+        String approvalComments,
+        String pullRequestAuthor,
+        Duration evidenceBudget,
+        Path localEvidence,
+        String riskReviews,
+        String riskDescription,
+        String riskHead) {
+      this(
+          runner,
+          approvalComments,
+          pullRequestAuthor,
+          evidenceBudget,
+          localEvidence,
+          riskReviews,
+          riskDescription,
+          riskHead,
+          Map.of(),
+          ModelClient.http());
+    }
 
     Env(
         TestEvidence.Runner runner,
@@ -90,7 +119,9 @@ public final class ReviewCli {
           project.resolve("target/review-evidence"),
           readEnvFile("RISK_REVIEWS"),
           readEnvFile("RISK_PR_BODY"),
-          Objects.requireNonNullElse(System.getenv("RISK_HEAD_SHA"), ""));
+          Objects.requireNonNullElse(System.getenv("RISK_HEAD_SHA"), ""),
+          System.getenv(),
+          ModelClient.http());
     }
   }
 
@@ -102,7 +133,14 @@ public final class ReviewCli {
   static int run(Path project, String[] args, java.io.InputStream stdin, Env env) throws Exception {
     String command = args.length > 0 ? args[0] : "plan";
     String base = option(args, "--base", "origin/main");
-    Git git = new Git(project);
+    Path target =
+        Path.of(option(args, "--project", project.toString())).toAbsolutePath().normalize();
+    if (!target.equals(project) && !"ai-review".equals(command)) {
+      System.err.println("--project is only for ai-review");
+      return 2;
+    }
+    // Registry from this project; with ai-review --project, the diff from the pull request's.
+    Git git = new Git(target);
     JsonNode registry =
         YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
     String mergeBase = git.mergeBase(base);
@@ -132,6 +170,29 @@ public final class ReviewCli {
         }
         yield evidence(project, plan, diff, env, Path.of(out));
       }
+      case "ai-review" -> {
+        String out = option(args, "--out", "");
+        if (out.isBlank()) {
+          System.err.println("usage: review.sh ai-review --out DIR [--project DIR] [--base REF]");
+          yield 2;
+        }
+        IndependentReview.Result result =
+            IndependentReview.run(
+                project,
+                target,
+                registry,
+                plan,
+                git.head(),
+                mergeBase,
+                diff,
+                env.variables(),
+                env.transport(),
+                Path.of(out));
+        String report = IndependentReview.report(plan, result);
+        System.out.print(report);
+        appendSummary(report);
+        yield result.passed() ? 0 : 1;
+      }
       case "gate" -> {
         String dir = option(args, "--evidence-dir", "");
         yield gate(project, registry, plan, diff, env, dir.isEmpty() ? null : Path.of(dir));
@@ -139,7 +200,8 @@ public final class ReviewCli {
       default -> {
         System.err.println(
             "usage: review.sh plan|record --reviewer NAME|evidence --out DIR"
-                + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER]");
+                + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER]"
+                + "|ai-review --out DIR [--project DIR]");
         yield 2;
       }
     };
@@ -340,14 +402,20 @@ public final class ReviewCli {
     return file == null || file.isBlank() ? "" : Files.readString(Path.of(file));
   }
 
+  /**
+   * Appends a report to the job summary and, when REVIEW_REPORT_OUT names a file, to that file,
+   * which the workflow hands to the consolidated report.
+   */
   private static void appendSummary(CharSequence report) throws IOException {
-    String summary = System.getenv("GITHUB_STEP_SUMMARY");
-    if (summary != null && !summary.isBlank()) {
-      Files.writeString(
-          Path.of(summary),
-          report,
-          java.nio.file.StandardOpenOption.CREATE,
-          java.nio.file.StandardOpenOption.APPEND);
+    for (String name : List.of("GITHUB_STEP_SUMMARY", "REVIEW_REPORT_OUT")) {
+      String file = System.getenv(name);
+      if (file != null && !file.isBlank()) {
+        Files.writeString(
+            Path.of(file),
+            report,
+            java.nio.file.StandardOpenOption.CREATE,
+            java.nio.file.StandardOpenOption.APPEND);
+      }
     }
   }
 

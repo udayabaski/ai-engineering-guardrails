@@ -86,6 +86,25 @@ review:
   # advisory: the Risk policy job reports what is missing and passes (start here, and stay here with a
   # single maintainer, who cannot approve their own pull requests); enforce: it blocks the merge.
   policy_mode: advisory
+  # Independent AI review in CI (review.sh ai-review): each required reviewer runs against a model
+  # with no tools, from the base commit's reviewers and policy, and its review is bound to the diff
+  # by the pipeline, not relayed by the coding agent. It can block a change, never approve one.
+  # mode: off, advisory (report only; start here) or enforce. provider: anthropic, openai (also any
+  # OpenAI-compatible server through base_url), gemini, or command (a program you name that reads
+  # the request as JSON on stdin and prints the answer). The key is read from api_key_env (a CI
+  # secret). Repository variables AI_REVIEW_PROVIDER, AI_REVIEW_MODEL and AI_REVIEW_BASE_URL
+  # override provider, model and base_url without a code change; reviewers: overrides per reviewer,
+  # e.g. security-reviewer: {provider: openai, model: gpt-5, api_key_env: OPENAI_API_KEY}.
+  independent:
+    mode: advisory
+    provider: anthropic
+    model: claude-opus-5-5
+    api_key_env: AI_REVIEW_API_KEY
+    effort: high
+    max_output_tokens: 16000
+    max_input_chars: 300000
+    timeout_minutes: 10
+    reviewers: {}
   triggers:
     - area: authentication
       level: high

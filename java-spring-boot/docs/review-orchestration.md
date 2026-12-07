@@ -12,6 +12,8 @@ git diff (merge base..HEAD)
   -> aggregator and gate    tools/review/review.sh gate     (CI check "Review coverage")
   -> decision               accept | changes required | escalate to a human
   -> risk-based routing     tools/review/review.sh policy   (CI check "Risk policy": review.tiers)
+  -> independent AI review  tools/review/review.sh ai-review (CI job "Independent AI review")
+  -> consolidated report    tools/review/consolidated_report.py (CI job "Consolidated review report")
 ```
 
 ## Risk classifier
@@ -187,14 +189,96 @@ Advisory mode is safe as it stands. Two gaps must close before `policy_mode: enf
   `pull_request_review` trigger (submitted, dismissed) that re-evaluates the policy, or keep the
   ruleset's own approval count and stale-approval dismissal as the blocking layer.
 
+## Independent AI review
+
+The reviews in `.reviews/` are relayed by the coding agent. The `Independent AI review` job runs
+the same reviewers in CI, where the coding agent cannot reach them:
+
+1. The job checks out the **base commit** and the pull request side by side. It builds the harness
+   from the base and reads the reviewers (`.claude/agents/`), the registry, `AGENTS.md`,
+   `docs/policy.md` and the result schema from it. A pull request cannot change what reviews it,
+   and no pull request code runs in the job that holds the key.
+2. The risk plan picks the reviewers. Each one gets a single request: its instructions, the policy,
+   the schema, the tier and why it was selected, the diff, and the changed files' content (within
+   `max_input_chars`; anything left out is named, and the reviewer must list it as unverified).
+3. The model gets **no tools**. The pull request appears inside tags with a random token, as data:
+   text in it that reads like an instruction is reported as a `PROMPT_INJECTION` finding.
+4. The answer must be a review valid against `review-result.schema.json`, written by that reviewer.
+   An invalid answer is sent back once with the errors; a second invalid answer, a refusal, a
+   truncated answer or an API error is reported as a failed reviewer, never as an approval. The
+   pipeline adds the binding (commit, base, diff fingerprint); a binding in the answer is discarded.
+5. Each review and `ai-review.json` (tier, route, outcome per reviewer, what would block) go to the
+   `review-report-ai` artifact; the summary escapes model output so it cannot render links or images.
+
+In enforce mode the job fails when a reviewer did not run, a review is incomplete, a reviewer did
+not approve, or a HIGH or CRITICAL finding is not verified. An independent reviewer can block a
+change, **never approve one**: its approval waives no other check, and humans still approve per the
+tier's route.
+
+### Any model
+
+`review.independent` in `guardrails.yaml`, per project:
+
+```yaml
+independent:
+  mode: advisory            # off | advisory | enforce
+  provider: anthropic       # anthropic | openai | gemini | command
+  model: claude-opus-5-5
+  api_key_env: AI_REVIEW_API_KEY
+  base_url: ""              # e.g. an OpenAI-compatible server: Azure OpenAI, Mistral, Ollama, vLLM
+  reviewers:                # optional, per reviewer
+    security-reviewer: {provider: openai, model: gpt-5, api_key_env: OPENAI_API_KEY}
+```
+
+- `openai` speaks Chat Completions, so `base_url` reaches any compatible server. `base_url` must be
+  https (or localhost).
+- `command` runs a program you name (`command: [my-llm, --json]`). It reads
+  `{model, system, messages}` as JSON on stdin and prints the answer, for any vendor or gateway the
+  built-in providers do not cover.
+- Repository variables `AI_REVIEW_PROVIDER`, `AI_REVIEW_MODEL` and `AI_REVIEW_BASE_URL` override
+  the project's settings without a code change. Change the model along with the provider.
+- `api_key_env` must name a variable ending in `_KEY` (never `GITHUB_TOKEN`).
+
+Set it up: add the `AI_REVIEW_API_KEY` repository secret (Settings, Secrets and variables, Actions);
+for another provider, set the variables or edit `guardrails.yaml`. Without a key, the reviewers are
+reported as not run, which blocks only in enforce mode. Pull requests from forks get no secrets.
+
+```sh
+AI_REVIEW_API_KEY=... tools/review/review.sh ai-review --out target/ai-review   # locally
+```
+
+Each review is one request per reviewer per push, with the diff and changed files as input. Large
+pull requests cost more; `max_input_chars` (default 300,000 characters) refuses a diff above it
+rather than truncating it.
+
+## Consolidated review report
+
+The `Consolidated review report` job (in `ci.yml`) writes one page per pull request:
+
+- the checks and their results;
+- the tier, its reasons and its route;
+- each independent reviewer's decision;
+- the Independent AI review, Risk policy and Review coverage reports.
+
+It ends with the next step, as in the architecture: fix failing checks first, then, by tier:
+- policy-based auto-merge (very low);
+- code owner review (low, medium);
+- domain and architecture review (high, critical: a maintainer, and a design proposal when critical).
+
+It explains and never decides: the Engineering Guardrails Gate decides. Its script comes from the
+base commit.
+
 ## Limits (version 1)
 
-- **The coding agent relays the reviewer's output.** It could fabricate or edit a review before
+- **The coding agent relays the reviews the gate counts.** It could fabricate or edit a review before
   recording it, for example citing a passing test that does not prove the fix. The gate narrows
   this: cited tests must run and pass on the commit, the binding is computed by the tool, the summary
-  lists each cited test, and `.reviews/` is code-owned, so a changed review needs a code owner.
-  The next step is to run the required reviewers in CI (headless, read-only tools) so the gate
-  consumes reviews the coding agent never touched.
+  lists each cited test, and `.reviews/` is code-owned, so a changed review needs a code owner. The
+  independent AI review runs the same reviewers where the agent cannot reach them; while it is
+  advisory, it is a cross-check rather than the gate's input.
+- **An independent reviewer sees the diff and the changed files only.** It has no tools, so it cannot
+  follow call paths into unchanged files or run tests. It must list what it could not check, and
+  the cited-test evidence above still applies to the relayed reviews.
 - **Triggers are patterns.** A risky change that matches no trigger needs no review. Tune triggers
   from missed findings, and keep `implement-feature` step 2 (the agent adds reviewers the plan
   missed).
