@@ -24,8 +24,8 @@
      reuses the payload, so an approval given after the run would have no effect).
      The gate's job decides from reports another job produced (review.sh gate --evidence-dir) and
      never runs the cited tests itself, since they execute the pull request's code.
-  10. A job whose verdict judges the pull request without testing its code (review gate, SBOM scan,
-     CodeQL) restores no cache: jobs that run pull request code can save one.
+  10. A job whose verdict judges the pull request without testing its code (review gate, risk policy,
+     SBOM scan, CodeQL) restores no cache: jobs that run pull request code can save one.
   9. No build output (a target/ directory) is committed anywhere.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
@@ -176,7 +176,7 @@ def codeowners_entries(text: str) -> "list[tuple[str, list[str]]]":
 
 # Jobs whose verdict judges the pull request without testing its code: they must not run anything a
 # pull request job could have written (the Maven cache).
-VERDICT_MARKERS = ("review.sh gate", "trivy", "github/codeql-action")
+VERDICT_MARKERS = ("review.sh gate", "review.sh policy", "trivy", "github/codeql-action")
 
 
 def workflow_jobs(text: str) -> "list[str]":

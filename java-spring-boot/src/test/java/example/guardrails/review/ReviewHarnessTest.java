@@ -58,9 +58,14 @@ class ReviewHarnessTest {
             file("src/main/java/a/service/OrderService.java", "  @Transactional", "  @Async"),
             file("pom.xml", "<dependency>"));
     assertThat(plan.areas()).containsExactly("concurrency", "dependencies", "persistence");
+    // pom.xml is also a gate (the build defines the quality checks): critical, so test-reviewer
+    // too.
     assertThat(plan.reviewers())
-        .containsOnlyKeys("spring-reviewer", "reliability-reviewer", "dependency-reviewer");
-    assertThat(plan.risk()).isEqualTo(Risk.MEDIUM);
+        .containsOnlyKeys(
+            "spring-reviewer", "reliability-reviewer", "dependency-reviewer", "test-reviewer");
+    assertThat(plan.risk()).isEqualTo(Risk.CRITICAL);
+    assertThat(plan(file("src/main/java/a/service/OrderService.java", "  @Transactional")).risk())
+        .isEqualTo(Risk.MEDIUM);
   }
 
   @Test
@@ -75,12 +80,13 @@ class ReviewHarnessTest {
   }
 
   @Test
-  void docsAndTestCodeAloneNeedNoReview() {
+  void docsAndTestCodeAloneNeedNoAiReviewButTestsNeedAHuman() {
     Plan plan =
         plan(
             file("README.md", "@Transactional"),
             file("src/test/java/a/ServiceTest.java", "@Transactional"));
-    assertThat(plan.risk()).isEqualTo(Risk.NONE);
+    // Test code is not on the very-low allowlist: weakening a test is a change a human must see.
+    assertThat(plan.risk()).isEqualTo(Risk.LOW);
     assertThat(plan.reviewers()).isEmpty();
   }
 
@@ -110,7 +116,7 @@ class ReviewHarnessTest {
   }
 
   @Test
-  void aChangeToACriticalPathIsHighRiskOnItsOwn() {
+  void aChangeToAHighRiskPathIsHighRiskOnItsOwn() {
     // A body change in an existing controller: no trigger content, only the critical path.
     Plan plan =
         plan(
@@ -125,7 +131,7 @@ class ReviewHarnessTest {
   }
 
   @Test
-  void criticalPathsCoverNestedProjects() {
+  void highRiskPathsCoverNestedProjects() {
     Plan plan =
         plan(
             file(
@@ -133,7 +139,7 @@ class ReviewHarnessTest {
                 "    return service.get(user, id);"),
             file(
                 "reference/order-service/src/main/resources/db/migration/V9__x.sql",
-                "alter table orders drop column total;"));
+                "alter table orders add column note varchar(200);"));
     assertThat(plan.risk()).isEqualTo(Risk.HIGH);
     assertThat(plan.areas()).contains("public_api", "persistence");
   }
@@ -598,6 +604,82 @@ class ReviewHarnessTest {
     assertThat(ReviewCli.run(repo, gate, empty(), env))
         .as("code changed after review")
         .isEqualTo(1);
+  }
+
+  @Test
+  void thePolicyCommandChecksTheRouteAndHonoursTheMode(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Files.createDirectories(repo.resolve("docs"));
+    Files.writeString(
+        repo.resolve("guardrails.yaml"),
+        Files.readString(Path.of("guardrails.yaml"))
+            .replace("policy_mode: advisory", "policy_mode: enforce"));
+    Path service = repo.resolve("src/main/java/a/service/Orders.java");
+    Files.createDirectories(service.getParent());
+    Files.writeString(service, "class Orders {}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    commit(git, service, "class Orders {\n  @Transactional void place() {}\n}\n"); // medium
+    String head = git.head();
+    String approval =
+        "{\"author\":\"lead\",\"state\":\"APPROVED\",\"commit_id\":\""
+            + head
+            + "\",\"role\":\"admin\"}\n";
+    String[] policy = {"policy", "--base", "main"};
+
+    assertThat(ReviewCli.run(repo, policy, empty(), policyEnv(repo, "", "")))
+        .as("enforce, no approval")
+        .isEqualTo(1);
+    assertThat(ReviewCli.run(repo, policy, empty(), policyEnv(repo, approval, "")))
+        .as("enforce, an approval of HEAD (head taken from git)")
+        .isZero();
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"policy", "--base", "main", "--suggest", "critical"},
+                empty(),
+                policyEnv(repo, approval, "")))
+        .as("a suggestion raises medium to critical: two approvals and a proposal")
+        .isEqualTo(1);
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"policy", "--base", "main", "--suggest", "very_low"},
+                empty(),
+                policyEnv(repo, "", "")))
+        .as("a lower suggestion cannot waive the approval")
+        .isEqualTo(1);
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"plan", "--base", "main", "--suggest", "bogus"},
+                empty(),
+                policyEnv(repo, "", "")))
+        .as("an unknown tier is a usage error")
+        .isEqualTo(2);
+
+    // Advisory mode reports and passes.
+    Files.writeString(
+        repo.resolve("guardrails.yaml"),
+        Files.readString(repo.resolve("guardrails.yaml"))
+            .replace("policy_mode: enforce", "policy_mode: advisory"));
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "mode");
+    assertThat(ReviewCli.run(repo, policy, empty(), policyEnv(repo, "", ""))).isZero();
+  }
+
+  private static ReviewCli.Env policyEnv(Path repo, String reviews, String description) {
+    return new ReviewCli.Env(
+        (p, t, r, l, d) -> {},
+        "",
+        "author",
+        Duration.ofMinutes(20),
+        repo.resolve("target/logs"),
+        reviews,
+        description,
+        "");
   }
 
   @Test

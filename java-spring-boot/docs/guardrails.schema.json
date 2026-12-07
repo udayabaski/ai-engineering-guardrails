@@ -133,11 +133,156 @@
           "type": "integer",
           "minimum": 1
         },
-        "critical_paths": {
+        "high_risk_paths": {
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "critical_excludes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "very_low_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tiers": {
+          "type": "object",
+          "required": [
+            "very_low",
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "very_low": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "approvals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maintainer": {
+                  "type": "boolean"
+                },
+                "design_proposal": {
+                  "type": "boolean"
+                },
+                "auto_merge": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "low": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "approvals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maintainer": {
+                  "type": "boolean"
+                },
+                "design_proposal": {
+                  "type": "boolean"
+                },
+                "auto_merge": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "medium": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "approvals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maintainer": {
+                  "type": "boolean"
+                },
+                "design_proposal": {
+                  "type": "boolean"
+                },
+                "auto_merge": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "high": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "approvals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maintainer": {
+                  "type": "boolean"
+                },
+                "design_proposal": {
+                  "type": "boolean"
+                },
+                "auto_merge": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "critical": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "approvals": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maintainer": {
+                  "type": "boolean"
+                },
+                "design_proposal": {
+                  "type": "boolean"
+                },
+                "auto_merge": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "design_proposal": {
+          "type": "object",
+          "required": [
+            "directory",
+            "sections"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "sections": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "policy_mode": {
+          "enum": [
+            "advisory",
+            "enforce"
+          ]
         },
         "triggers": {
           "type": "array",
@@ -156,7 +301,8 @@
                 "enum": [
                   "low",
                   "medium",
-                  "high"
+                  "high",
+                  "critical"
                 ]
               },
               "paths": {

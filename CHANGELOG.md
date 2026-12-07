@@ -5,6 +5,22 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 
 ## Unreleased
 
+### Added
+- Risk tiers and risk-based routing ([review-orchestration.md](java-spring-boot/docs/review-orchestration.md#risk-tiers)):
+  the classifier assigns `very_low`, `low`, `medium`, `high` or `critical`. Only allowlisted files
+  (documentation) are very low, an unknown change defaults to low (a human), and a change to a gate is
+  critical. New triggers: messaging (Kafka offset and acknowledgement settings, high), irreversible
+  data operations and financial calculations (critical). A suggested tier can raise the result but
+  never lower it (`review.sh plan --suggest`).
+- `Risk policy` job: checks each tier's route (`review.tiers`: approvals of the head commit, a
+  maintainer, a design proposal with required sections, auto-merge eligibility) against the pull
+  request's reviews, read when the job runs. `review.policy_mode: advisory` (the default here)
+  reports and passes; `enforce` blocks.
+
+### Changed
+- `review.critical_paths` is now `review.high_risk_paths` (it always meant "at least high").
+  Test-only changes are `low` (one human) instead of needing no review.
+
 ## [0.1.0] - 2026-12-02
 
 First tagged release: the Java / Spring Boot stack (instructions, skills, reviewers, quality gates,

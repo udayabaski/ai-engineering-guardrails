@@ -106,3 +106,65 @@ jobs:
         env:
           REVIEW_APPROVALS: ${{ runner.temp }}/review-approvals.jsonl
           REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+  policy:
+    name: Risk policy
+    # The change's risk tier decides what it needs before merge (guardrails.yaml: review.tiers):
+    # human approvals of the head commit, a maintainer, a design proposal. Reviews and the description
+    # are read when the job runs, so after approving, re-run this job. In advisory mode
+    # (review.policy_mode) it reports what is missing and passes.
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          # No Maven cache: the verdict must not run anything a pull request job wrote.
+      - name: Read reviews and description
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        # Each human review with its time and id (the check orders by them, not by line), and the
+        # reviewer's permission on this repository (an organization member without access has
+        # none). The check ignores the author.
+        run: |
+          raw="$RUNNER_TEMP/reviews-raw.jsonl"
+          gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
+            --jq '.[] | select(.user.type == "User")
+                  | {author: .user.login, state: .state, commit_id: .commit_id,
+                     submitted_at: .submitted_at, id: .id} | @json' > "$raw"
+          : > "$RUNNER_TEMP/risk-reviews.jsonl"
+          for login in $(jq -r '.author' "$raw" | sort -u); do
+            [[ "$login" =~ ^[A-Za-z0-9-]+$ ]] || continue
+            # 404: not a collaborator (no permission). Any other error fails the job rather than
+            # silently dropping an approval. A custom role counts by its base permission.
+            if perm=$(gh api "repos/$REPO/collaborators/$login/permission" 2>"$RUNNER_TEMP/perm.err"); then
+              role=$(jq -r 'if (.role_name | IN("admin", "maintain", "write")) then .role_name
+                            elif .permission == "admin" or .permission == "write" then .permission
+                            else "none" end' <<< "$perm")
+            elif grep -q 'HTTP 404' "$RUNNER_TEMP/perm.err"; then
+              role=none
+            else
+              cat "$RUNNER_TEMP/perm.err" >&2; exit 1
+            fi
+            echo "$login: $role"
+            jq -c --arg login "$login" --arg role "$role" 'select(.author == $login) | .role = $role' "$raw" \
+              >> "$RUNNER_TEMP/risk-reviews.jsonl"
+          done
+          gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/risk-pr-body.md"
+      - run: tools/review/review.sh policy --base "origin/${{ github.base_ref }}"
+        env:
+          RISK_REVIEWS: ${{ runner.temp }}/risk-reviews.jsonl
+          RISK_PR_BODY: ${{ runner.temp }}/risk-pr-body.md
+          RISK_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}

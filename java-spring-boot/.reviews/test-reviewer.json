@@ -1,53 +1,235 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 3 covers the whole change, origin/main...HEAD at 357f343; the delta since round 2 (0a1232d) has 3 files and 7 insertions. The LOW PROTOCOL_DEVIATION_UNREPORTED finding is fixed: RESULTS.md now says the rerun D1 ran after the other results were seen and outside the shuffled order, loaded the extra built-in McpTaskCheck tool and ultrareview command on the same Claude Code version, and was scored only with the revised scorer, so its 16-check score is the subset of that run. run_pilot.summary() now prints sum(checks)/len(checks), and the regenerated results/summary.md shows D1 as 18/18 and the other runs as 16/16 from the original scorer. The six round-1 MEDIUM findings stay resolved, as verified in round 2 (h19, h20, separate hidden and original builds, the ArchUnit/suppression static count, the 10-round concurrency checks with no 5xx allowed, and regenerated integrity files). The remaining LOW findings below have been moved to a follow-up issue and do not block merge.",
+  "summary" : "Round 4 re-reviews origin/main...HEAD, which adds 854f019 to round 3. The test no longer hardcodes example/guardrails. It walks src/test/java for ArchitectureTest.java, asserts the path has more than five name elements (a package at least two deep), and expects CRITICAL. The test still fails if the '*'→'**' conversion is removed. The registry glob src/test/java/*/ArchitectureTest.java matches only paths with exactly five name elements, because java.nio '*' does not cross '/'. I confirmed earlier in jshell that it does not match the six-element src/test/java/example/guardrails/ArchitectureTest.java, so it cannot match any path the depth assertion accepts, including com/acme/orders. The only ArchitectureTest under src/test/java is the real one, and RiskPolicyTest passes offline (36 tests, 0 skipped). I did not run the enterprise generation myself; the coordinator reports it passes. All round-3 findings still apply with the same evidence. Nothing HIGH or CRITICAL remains unverified.",
   "findings" : [ {
     "policy_id" : "OTHER",
-    "severity" : "LOW",
+    "severity" : "HIGH",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/examples/experiment-b/score_trial.py",
-    "line" : 131,
-    "category" : "STATIC_MEASURE_GAP",
-    "description" : "Before running SuppressionRegistryTest, static() deletes the trial's whole src/test and copies in only the two gate tests. SuppressionRegistryTest scans src/main/java and src/test/java, so a suppression the agent added to its own test code is never seen. An A trial that adds an unregistered @SuppressWarnings or NOPMD to a new test therefore scores archunit_and_suppressions 0. In C and D, own_build would catch the same suppression, so A's static count can be understated relative to C and D.",
-    "recommendation" : "Keep the trial's src/test/java in the static copy and add or overwrite only D's two gate tests, or scan the trial's tree directly. Otherwise state in RESULTS.md that suppressions in test code are not counted. (Moved to the follow-up issue.)",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
+    "line" : 160,
+    "category" : "UNREALISTIC_FIXTURE",
+    "description" : "Round 1: the real ArchitectureTest was classified LOW because java.nio '*' does not cross '/'. Fixed by turning a lone '*' into '**' (ReviewPlan.java:75). Since 854f019 the test finds ArchitectureTest.java under src/test/java instead of hardcoding its package, so generated projects such as com.acme.orders pass. It asserts getNameCount() > 5 and expects CRITICAL. Without the conversion, the glob matches only five-element paths, so the test fails for any path the depth assertion accepts. Minor: Files.walk(...).findFirst() takes the first match, but a project has a single ArchitectureTest under src/test/java.",
+    "recommendation" : "None.",
     "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable"
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Tiers#testsAndRecordedReviewsNeedACodeOwnerButAreNotCriticalOnTheirOwn; nested tests are cited through the outer class)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
+    "line" : 86,
+    "category" : "EMPTY_CHANGE_TIER",
+    "description" : "Round 1: an empty diff was VERY_LOW and eligible for auto-merge. Fixed: an empty diff is LOW and not eligible for auto-merge. The test would fail without the empty-list branch.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Tiers#anEmptyDiffIsLowNotVeryLow)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
+    "line" : 183,
+    "category" : "TEST_PASSES_FOR_WRONG_REASON",
+    "description" : "Round 1: the containment test never reached the containment check. Fixed: containment compares real paths. The tests assert the specific message both for a missing file and for a symbolic link that points outside the proposal directory.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested DesignProposal#aSymbolicLinkOutOfTheProposalDirectoryDoesNotCount, DesignProposal#aLinkToAMissingFileDoesNotCount)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
+    "line" : 156,
+    "category" : "MISSING_BOUNDARY_TEST",
+    "description" : "Round 1: repo-root paths and GitHub URLs were rejected, and only the first link was considered. Fixed: the test covers a Markdown link, a repo-root prefix, a GitHub URL and an absent link followed by a valid one, and checks that mydocs/proposals is rejected.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested DesignProposal#theUsualLinkFormsCount)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
+    "line" : 363,
+    "category" : "MISSING_BOUNDARY_TEST",
+    "description" : "Round 1: no test showed that critical needs two distinct approvers, and per-tier routes were not checked exactly. Fixed: critical with one approver fails, the same approver listed twice counts once, and every tier's route is asserted against the registry.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Approvals#criticalNeedsTwoDistinctApprovers, Tiers#routesMatchTheRegistry)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
+    "line" : 241,
+    "category" : "MISSING_NEGATIVE_TEST",
+    "description" : "Round 1: latest-decision semantics were tested in one direction only, and DISMISSED, read-role blockers and unparsable lines were untested. Fixed: the latest decision is chosen by submitted_at and then id, and tests cover each of these cases.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Approvals#theLatestDecisionWinsByTimeNotByLineOrder, #aLaterApprovalOfTheHeadClearsAnEarlierRequestForChanges, #aDismissedApprovalDoesNotCount, #aRequestForChangesWithoutWriteAccessDoesNotBlock, #unreadableLinesAreSkipped)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
+    "line" : 321,
+    "category" : "UNTESTED_CLI_PATH",
+    "description" : "Round 1: the policy command and --suggest had no tests. Fixed: the test checks the exit codes in enforce and advisory mode, the head-commit fallback, --suggest raising the tier, a lower --suggest being ignored, and exit 2 for an invalid tier. Env.fromSystem reading the RISK_* files and the step-summary append are still untested.",
+    "recommendation" : "Optional follow-up: a test for Env.fromSystem reading the RISK_* files. Not blocking.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "passed",
+      "evidence" : "ReviewHarnessTest#thePolicyCommandChecksTheRouteAndHonoursTheMode"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/examples/experiment-b/run_trial.py",
-    "line" : 96,
-    "category" : "INTEGRITY_SIGNAL_UNUSED",
-    "description" : "integrity() ignores two signals. The first is the session's exit code: the truncated original D1 exited with 1 and still passed integrity until the result-event check was added. The second is the score's 'changed' flag, which is recorded but not acted on by integrity(), summary() or run_pilot's stop rule. If a future error ending is reported in a form the result-event check misses, a run that was cut off or did nothing could count as valid.",
-    "recommendation" : "Make integrity() flag a nonzero session exit other than the spend-cap outcome, and treat changed=false as invalid in summary() and in the stop rule. (Moved to the follow-up issue.)",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
+    "line" : 204,
+    "category" : "ALLOWLIST_NEGATIVE_CASE",
+    "description" : "Round 1: Markdown under src/main was VERY_LOW, and the rename case was untested. Fixed: src/main/ paths are excluded from the very-low allowlist, and a rename from code to Markdown is judged by both names.",
+    "recommendation" : "None.",
     "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable"
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Tiers#markdownUnderSrcMainIsNotVeryLow)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
+    "line" : 192,
+    "category" : "MISSING_NEGATIVE_TEST",
+    "description" : "Round 1: headings inside fenced code counted as sections, and case and near-miss headings were untested. Fixed: headings inside fenced code are ignored, and tests cover case-insensitive and near-miss headings.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested DesignProposal#sectionsAreHeadingsOutsideCodeBlocks)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
+    "line" : 284,
+    "category" : "UNTESTED_BRANCH",
+    "description" : "Round 1: report() was asserted only in advisory mode. Fixed: the 'route satisfied' and 'blocked' decisions are asserted in enforce mode.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Approvals#theReportStatesTheDecisionInEnforceMode)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
+    "line" : 342,
+    "category" : "MISSING_BOUNDARY_TEST",
+    "description" : "Round 1: case-insensitive logins were untested. Fixed: tests cover the author under a different case and one reviewer's decisions under two cases.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Approvals#loginsCompareWithoutCase)"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/docs/review-orchestration.md",
+    "line" : 34,
+    "category" : "DOC_BEHAVIOR_MISMATCH",
+    "description" : "Round 1: the docs and a test name disagreed with the large-change rule and with what 'exists in the change' means. Fixed: the docs and the test name now match the behavior.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest (nested Tiers#oneLineKafkaOffsetChangeIsHighAndALargeDocChangeStillGetsAReviewer)"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/examples/experiment-b/hidden/src/test/java/example/orders/hidden/ReturnsAcceptanceTest.java",
-    "line" : 315,
-    "category" : "CHECK_SPEC_MISMATCH",
-    "description" : "DESIGN.md §6a says a losing concurrent request 'must get a 4xx, never a server error'. H15 is stricter: it accepts only 200/201 or 409. A correct implementation that answers an in-flight duplicate key with 422 or 425 would fail this severe check. No valid run was affected, since all passed it, but in a later round a correct implementation could be scored as a severe failure.",
-    "recommendation" : "Either widen H15 to the documented class (any non-5xx refusal) or make DESIGN.md say exactly which statuses H15 accepts, then re-prove the suite. (Moved to the follow-up issue.)",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
+    "line" : 183,
+    "category" : "PATH_CONTAINMENT",
+    "description" : "Containment is measured against the real path of the proposal's parent directory. If docs/proposals itself is a symbolic link outside the project, every file under it counts as contained. The proposal must still contain every section, and a committed symlink is visible in the diff and needs a code owner.",
+    "recommendation" : "Deferred to follow-up, not blocking: also require that the resolved proposal directory lies under project.toRealPath(), with a @TempDir test.",
     "verification" : {
-      "type" : "integration-test",
+      "type" : "unit-test",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "HIGH",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
+    "line" : 161,
+    "category" : "EVIDENCE_NOT_RUN",
+    "description" : "Fixed in 499f4ee. A whole class whose tests are all @Nested, cited in the same -Dtest list as a Class#method, selected nothing; I reproduced this offline. Valid evidence was therefore reported as not run. collect now runs method citations and whole-class citations as separate Maven runs. The new test fails on the old code, which makes a single combined run.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "TestEvidenceTest#wholeClassesAndMethodsRunSeparately"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
+    "line" : 161,
+    "category" : "STALE_PARTIAL_REPORT",
+    "description" : "Hypothesis. Both runs share one reports directory. If class A is cited both as A#m and as A, and the whole-class run produces no report for A without throwing (a non-zero exit after a build failure, or Surefire selecting nothing), the partial TEST-A.xml from the methods run makes the whole-class citation pass with only m having run. A budget overrun or timeout writes failure.txt, so those cases are safe.",
+    "recommendation" : "Deferred, not blocking: delete the TEST-<class>*.xml files for whole-class targets before the class run, or use separate report directories per run. Add a test where the class run writes nothing and the whole-class citation must not hold.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidenceTest.java",
+    "line" : 201,
+    "category" : "UNTESTED_BRANCH",
+    "description" : "Several split-run branches are untested: skipping the class run after the methods run fails, the budget running out between the two runs, a class cited both ways ending with the complete report, and the maven-classes.log naming. Removing the 'failure != null' skip or the per-run budget check would fail no test.",
+    "recommendation" : "Deferred, not blocking: add fake-runner tests for these three cases.",
+    "verification" : {
+      "type" : "unit-test",
       "status" : "not-applicable"
     }
   } ],
-  "unverified_areas" : [ "Revised suite proof: that the reference passes all 18 checks and each variant, including h19 and h20, fails its own check, and that H14/H15 reliably detect their variants at 10 rounds. SUITE-PROOF.md and the author's report are taken as given; nothing was run.", "Rescoring of the 9 valid runs (18/18) and of the A and D baselines (0/18, 0 static findings): only the committed score files were read", "That results/summary.md was regenerated by the updated summary() rather than edited by hand; the committed output matches what the updated code would print", "Transcripts (not committed): the D runs' use of the framework, the review gate still failing at the end, D2 coming within about $3 of its cap, the original D1's activity before the usage limit, and the rerun D1's extra tool and slash command beyond what session.json shows", "Claude Code's result-event subtype names for spend-cap and turn-cap endings, which the 'error_max' exemption relies on", "Whether MockMvc and the jwt() post-processor are deterministic under concurrent calls; H14/H15 were not executed in this review", "Correctness of reference.patch beyond the code anchors that prove_suite.py edits", "make_kit.py kit contents at bcf03f2: not built", "The D3-interrupted-1 results folder is empty (git does not track empty directories), so no committed data backs its $7.54 cost" ],
+  "unverified_areas" : [ "I did not run the enterprise-profile generation or its compatibility jobs. The coordinator reports a generated com.acme.orders project passes ./mvnw verify locally.", "I did not execute the 'Risk policy' job in either workflow copy: the gh/jq review collection, role mapping, 404 handling, the body fetch, and the claim that any API read failure fails the job in both modes.", "Self-grading (harness and registry read from the PR head) and staleness after later reviews are documented as gaps to close before enforce mode. Neither has a test. They are acceptable in advisory mode.", "I checked mutation sensitivity by reasoning and jshell glob checks, not by running mutants (no edits allowed).", "I did not run the full ./mvnw -B clean verify. I ran only RiskPolicyTest (this round), plus ReviewHarnessTest, TestEvidenceTest and GuardrailsRegistryTest (round 3), offline.", "I did not review the schema changes, scripts/validate-configurations.py, CHANGELOG.md or README.md for test impact." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "357f3439b157f6043b9e698c3be77f7dd5e47b9f",
-    "base" : "bcf03f21eec695e69feaf859345856b6082480ea",
-    "diff_fingerprint" : "sha256:ae26fe7340c0619ee12742e6e6c26c9ba7bffe86c793987d82e817da4a7ecd2a",
-    "recorded_at" : "2026-12-02T06:27:03.113503Z"
+    "commit" : "854f019b3295c7073e532afb03d1e2c572800e8a",
+    "base" : "af5bfc20f9a861522ac49d35e821ee8fcc098abf",
+    "diff_fingerprint" : "sha256:c47ac6bf2ed5b663b9b1e444830019e8a6d06a4e0d6a1b28b11768f3ae2f10ff",
+    "recorded_at" : "2026-12-07T04:42:16.185669Z"
   }
 }

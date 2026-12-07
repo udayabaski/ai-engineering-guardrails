@@ -141,24 +141,43 @@ final class TestEvidence {
       deleteRecursively(dir); // a report or failure from an earlier run never counts
       Path reports = dir.resolve("reports");
       Files.createDirectories(reports);
-      Path log = dir.resolve("maven.log");
-      Duration left = Duration.between(Instant.now(), deadline);
+      // Methods and whole classes run separately: in one -Dtest list, Surefire selects nothing
+      // from a cited class whose tests are all @Nested once any Class#method is also cited. The
+      // whole-class run goes last, so its complete report replaces a partial one for the same
+      // class.
+      List<String> methods =
+          entry.getValue().stream()
+              .filter(t -> t.method() != null)
+              .map(Target::name)
+              .distinct()
+              .toList();
+      List<String> classes =
+          entry.getValue().stream()
+              .filter(t -> t.method() == null)
+              .map(Target::name)
+              .distinct()
+              .toList();
       String failure = null;
-      if (left.isNegative() || left.isZero()) {
-        failure = "not run: the evidence time budget (" + budget.toMinutes() + " min) was used up";
-      } else {
+      for (List<String> selection : List.of(methods, classes)) {
+        if (selection.isEmpty() || failure != null) {
+          continue;
+        }
+        Path log =
+            dir.resolve(
+                selection == classes && !methods.isEmpty() ? "maven-classes.log" : "maven.log");
+        Duration left = Duration.between(Instant.now(), deadline);
+        if (left.isNegative() || left.isZero()) {
+          failure =
+              "not run: the evidence time budget (" + budget.toMinutes() + " min) was used up";
+          continue;
+        }
         try {
-          runner.run(
-              entry.getKey(),
-              String.join(",", entry.getValue().stream().map(Target::name).distinct().toList()),
-              reports,
-              log,
-              left);
+          runner.run(entry.getKey(), String.join(",", selection), reports, log, left);
         } catch (IOException e) {
-          failure = "the test run failed (" + e.getMessage() + "); see its maven.log";
+          failure = "the test run failed (" + e.getMessage() + "); see its " + log.getFileName();
         } catch (InterruptedException e) {
           Thread.currentThread().interrupt();
-          failure = "the test run was interrupted; see its maven.log";
+          failure = "the test run was interrupted; see its " + log.getFileName();
         }
       }
       if (failure != null) {
