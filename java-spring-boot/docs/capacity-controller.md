@@ -6,7 +6,7 @@ clear it. The capacity controller decides how much new agent work may start, fro
 consumers can actually absorb, the way a streaming system applies backpressure.
 
 ```
-Agent capacity workflow (hourly on working days, read-only)
+Agent capacity workflow (hourly, read-only)
   -> signals     review demand (rho), CI queue time, change failure rate
   -> pressure    the highest of the three, as a percentage of what the consumers can absorb
   -> state       bands + hysteresis, remembered from the previous run
@@ -18,8 +18,8 @@ Agent capacity workflow (hourly on working days, read-only)
 | Signal | Measured | Against |
 |---|---|---|
 | Review demand, rho = lambda / (c x mu) | Pull requests opened in the last `window_days`, per working day, each weighted by its risk tier's human review minutes (`review_minutes`) | `reviewers` x `review_minutes_per_day` |
-| CI queue time | 90th percentile of how long CI jobs waited for a runner in the last 24 hours | `ci_queue_target_minutes` |
-| Change failure rate | Failed CI runs on pushes to the default branch in the last 14 days | `change_failure_target` |
+| CI queue time | 90th percentile of how long CI jobs waited for a runner in the last 24 hours (a job still queued counts its wait so far) | `ci_queue_target_minutes` |
+| Change failure rate | CI runs on pushes to the default branch in the last 14 days that failed, timed out or could not start, out of those that also succeeded; cancelled, skipped and neutral runs say nothing about a change and are not counted. Fewer than `min_main_runs` (5) runs: not counted at all | `change_failure_target` |
 
 Review demand uses the risk tiers ([review-orchestration.md](review-orchestration.md#risk-tiers)):
 each pull request's diff is classified, and a very low change (documentation) costs no reviewer time.
@@ -44,7 +44,10 @@ low, demand falls to 133%.
 Going up is immediate. Coming down after throttling is not: the controller keeps throttling while
 the pressure is at or above `recovery_below` (70%), opens a recovery window (state `recovering`,
 still throttled) when it falls below, restarts the window if the pressure rises again, and resumes
-normal concurrency only after `recovery_window_minutes` with every reading below 70%. A pause and a
+normal concurrency only after `recovery_window_minutes` with every reading below 70%, and at least
+`min_recovery_readings` (2) of them. A gap of more than `max_reading_gap_minutes` (180) between
+readings restarts the window: the pressure was not observed in between, so it cannot count as
+recovered. A pause and a
 resume at 85% and 84% would flip-flop; separate bands do not.
 
 The illustrative day from the article is a test (`CapacityTest`):
@@ -68,15 +71,15 @@ tools/review/capacity-status.sh        # prints the decision; exit 0 open or hol
                                        # 11 throttled, 12 paused, 3 no decision or a stale one
 ```
 
-Fixes for failing builds and production incidents are not throttled. A decision older than
-`CAPACITY_MAX_AGE_HOURS` (3) means the controller may not be running: treat capacity as unknown and
-ask a human. The exit codes let a hook or an orchestrator enforce the decision; the instruction alone
+Fixes for failing builds and production incidents are not throttled. Exit 3 means there is no
+decision to follow: none yet, `gh` failed, or the latest one is older than `CAPACITY_MAX_AGE_HOURS`
+(3; the controller runs every hour, every day). Treat capacity as unknown and ask a human. Only runs
+on the default branch count, so a test run from a feature branch never becomes the decision. The exit codes let a hook or an orchestrator enforce the decision; the instruction alone
 is advisory, like the risk policy's advisory mode.
 
 ## Running it
 
-The `Agent capacity` workflow (`.github/workflows/capacity.yml`) runs hourly on working days and on
-demand (Actions, Agent capacity, Run workflow). It needs no secret: the default token reads pull
+The `Agent capacity` workflow (`.github/workflows/capacity.yml`) runs hourly and on demand (Actions, Agent capacity, Run workflow). It needs no secret: the default token reads pull
 requests and workflow runs. Its decision is the `agent-capacity` artifact (kept 30 days) and the run
 summary, which shows the state, the pressure, each signal and the last readings. Locally:
 
@@ -95,6 +98,10 @@ tune the bands. Limits:
 
 - **mu is configured, not measured.** The controller does not yet learn review speed from history.
 - **CI queue time covers the last 24 hours of CI runs**, and the change failure rate uses CI results
-  on the default branch as a proxy for failed changes; a deployment failure signal would be better.
+  on the default branch as a proxy for failed changes, so an infrastructure failure (a registry
+  outage) counts as a failed change; a deployment failure signal would be better.
+- **Diffs are fetched only for pull requests inside the demand window**, up to 1,000 pull requests;
+  a diff too large for the API counts as low. Each run makes roughly one API call per pull request
+  in the window plus one per CI run in the last 24 hours; a failed call drops that item.
 - **Admission is advisory.** Agents are told; nothing stops a person from starting more work. An
   orchestrator that launches agents can enforce it with the status script's exit code.

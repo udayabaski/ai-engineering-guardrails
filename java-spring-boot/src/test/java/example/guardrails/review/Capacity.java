@@ -75,7 +75,10 @@ final class Capacity {
       double throttle,
       double pause,
       double recoveryBelow,
-      Duration recoveryWindow) {
+      Duration recoveryWindow,
+      int minRecoveryReadings,
+      Duration maxReadingGap,
+      int minMainRuns) {
 
     static Config from(JsonNode registry) {
       JsonNode c = registry.path("capacity");
@@ -104,15 +107,24 @@ final class Capacity {
               bands.path("throttle").asDouble(85),
               bands.path("pause").asDouble(100),
               c.path("recovery_below").asDouble(70),
-              Duration.ofMinutes(c.path("recovery_window_minutes").asLong(60)));
+              Duration.ofMinutes(c.path("recovery_window_minutes").asLong(60)),
+              c.path("min_recovery_readings").asInt(2),
+              Duration.ofMinutes(c.path("max_reading_gap_minutes").asLong(180)),
+              c.path("min_main_runs").asInt(5));
       config.check();
       return config;
     }
 
     private void check() {
-      if (reviewers < 1 || reviewMinutesPerDay <= 0 || windowDays < 1) {
+      if (reviewers < 1
+          || reviewMinutesPerDay <= 0
+          || windowDays < 1
+          || minRecoveryReadings < 1
+          || maxReadingGap.isNegative()
+          || maxReadingGap.isZero()) {
         throw new IllegalArgumentException(
-            "capacity: reviewers, review_minutes_per_day and window_days must be positive");
+            "capacity: reviewers, review_minutes_per_day, window_days, min_recovery_readings and"
+                + " max_reading_gap_minutes must be positive");
       }
       if (!(hold < finish && finish < throttle && throttle <= pause)) {
         throw new IllegalArgumentException(
@@ -156,14 +168,28 @@ final class Capacity {
   }
 
   /** The controller's memory between readings. */
-  record Memory(State state, @Nullable Instant recoverySince) {
-    static final Memory START = new Memory(State.NORMAL, null);
+  record Memory(
+      State state,
+      @Nullable Instant recoverySince,
+      int readingsBelow,
+      @Nullable Instant lastReading) {
+    static final Memory START = new Memory(State.NORMAL, null, 0, null);
+
+    Memory(State state, @Nullable Instant recoverySince) {
+      this(state, recoverySince, recoverySince == null ? 0 : 1, null);
+    }
   }
 
   /** One reading's outcome. */
-  record Decision(State state, double pressure, @Nullable Instant recoverySince, String why) {
+  record Decision(
+      State state,
+      double pressure,
+      @Nullable Instant recoverySince,
+      int readingsBelow,
+      Instant at,
+      String why) {
     Memory memory() {
-      return new Memory(state, recoverySince);
+      return new Memory(state, recoverySince, readingsBelow, at);
     }
   }
 
@@ -188,56 +214,76 @@ final class Capacity {
 
   /**
    * The next state. Going up is immediate. Once throttling (throttle, pause or recovering), the
-   * controller keeps throttling while the pressure is at or above the recovery threshold, starts
-   * the observation window when it falls below, restarts it if the pressure rises again, and
-   * resumes normal concurrency only when the window has passed with every reading below the
-   * threshold.
+   * controller keeps throttling while the pressure is at or above the recovery threshold, opens the
+   * observation window when it falls below, and restarts the window if the pressure rises again or
+   * if readings stop for longer than {@code max_reading_gap_minutes} (pressure was not observed in
+   * between). It resumes normal concurrency only when the window has passed and at least {@code
+   * min_recovery_readings} readings, all below the threshold, fell inside it.
    */
   static Decision decide(Config c, Memory before, double pressure, Instant now) {
     State band = band(c, pressure);
     String at = percent(pressure);
     if (!before.state().throttling()) {
-      return new Decision(band, pressure, null, at + " is in the " + band.key() + " band");
+      return new Decision(band, pressure, null, 0, now, at + " is in the " + band.key() + " band");
     }
     if (band == State.PAUSE) {
-      return new Decision(State.PAUSE, pressure, null, at + " is above the pause band");
+      return new Decision(State.PAUSE, pressure, null, 0, now, at + " is above the pause band");
     }
     if (pressure >= c.recoveryBelow()) {
       return new Decision(
           State.THROTTLE,
           pressure,
           null,
+          0,
+          now,
           at
               + " is not below "
               + percent(c.recoveryBelow())
               + ": keep throttling until it stays below that for "
               + minutes(c.recoveryWindow()));
     }
-    Instant since = before.recoverySince() == null ? now : before.recoverySince();
+    boolean gap =
+        before.lastReading() != null
+            && Duration.between(before.lastReading(), now).compareTo(c.maxReadingGap()) > 0;
+    boolean continuing = before.recoverySince() != null && !gap;
+    Instant since = continuing ? before.recoverySince() : now;
+    int readings = continuing ? before.readingsBelow() + 1 : 1;
     Duration below = Duration.between(since, now);
-    if (below.compareTo(c.recoveryWindow()) >= 0) {
+    if (below.compareTo(c.recoveryWindow()) >= 0 && readings >= c.minRecoveryReadings()) {
       return new Decision(
           State.NORMAL,
           pressure,
           null,
+          0,
+          now,
           at
               + " has stayed below "
               + percent(c.recoveryBelow())
               + " for "
               + minutes(below)
-              + ": resume normal concurrency");
+              + " ("
+              + readings
+              + " readings): resume normal concurrency");
     }
     return new Decision(
         State.RECOVERING,
         pressure,
         since,
+        readings,
+        now,
         at
             + " is below "
             + percent(c.recoveryBelow())
             + ": recovery window "
             + minutes(below)
             + " of "
-            + minutes(c.recoveryWindow()));
+            + minutes(c.recoveryWindow())
+            + ", "
+            + readings
+            + " of "
+            + c.minRecoveryReadings()
+            + " reading(s)"
+            + (gap ? " (restarted: no reading for over " + minutes(c.maxReadingGap()) + ")" : ""));
   }
 
   /**
@@ -293,8 +339,18 @@ final class Capacity {
               true);
     }
     Signal failure;
-    if (mainRunFailed.isEmpty()) {
-      failure = new Signal("change failure rate", "no main-branch runs", "", 0, false);
+    if (mainRunFailed.size() < c.minMainRuns()) {
+      // One failure in three runs is not a rate: too few runs say nothing either way.
+      failure =
+          new Signal(
+              "change failure rate",
+              mainRunFailed.size()
+                  + " main run(s), fewer than min_main_runs ("
+                  + c.minMainRuns()
+                  + ")",
+              "",
+              0,
+              false);
     } else {
       long failed = mainRunFailed.stream().filter(f -> f).count();
       double rate = (double) failed / mainRunFailed.size();

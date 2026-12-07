@@ -517,9 +517,17 @@ public final class ReviewCli {
     }
     List<Duration> waits = new ArrayList<>();
     data.path("ci_waits_seconds").forEach(w -> waits.add(Duration.ofSeconds(w.asLong())));
+    // A failed change is a run that failed, timed out or could not start; a cancelled, skipped or
+    // neutral run says nothing about the change, so it is not counted at all.
     List<Boolean> failed = new ArrayList<>();
-    data.path("main_runs")
-        .forEach(r -> failed.add("failure".equals(r.path("conclusion").asString(""))));
+    for (JsonNode r : data.path("main_runs")) {
+      String conclusion = r.path("conclusion").asString("");
+      if (java.util.Set.of("failure", "timed_out", "startup_failure").contains(conclusion)) {
+        failed.add(true);
+      } else if ("success".equals(conclusion)) {
+        failed.add(false);
+      }
+    }
     Capacity.Signals signals = Capacity.signals(config, pullRequests, waits, failed, now);
 
     Capacity.Memory before = Capacity.Memory.START;
@@ -529,11 +537,14 @@ public final class ReviewCli {
       JsonNode previous = JSON.readTree(Files.readString(Path.of(stateFile)));
       try {
         String since = previous.path("recovery_since").asString("");
+        String last = previous.path("generated_at").asString("");
         before =
             new Capacity.Memory(
                 Capacity.State.valueOf(
                     previous.path("state").asString("normal").toUpperCase(java.util.Locale.ROOT)),
-                since.isBlank() ? null : Instant.parse(since));
+                since.isBlank() ? null : Instant.parse(since),
+                previous.path("recovery_readings").asInt(since.isBlank() ? 0 : 1),
+                last.isBlank() ? null : Instant.parse(last));
         previous.path("history").forEach(history::add);
       } catch (RuntimeException e) {
         System.err.println("capacity: previous state unreadable, starting from normal");
@@ -551,6 +562,7 @@ public final class ReviewCli {
     state.put("why", decision.why());
     if (decision.recoverySince() != null) {
       state.put("recovery_since", decision.recoverySince().toString());
+      state.put("recovery_readings", decision.readingsBelow());
     }
     ObjectNode signalNode = state.putObject("signals");
     for (Capacity.Signal s :

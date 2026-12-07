@@ -1,13 +1,13 @@
 name: Agent capacity
-# Capacity controller for AI coding agents (docs/capacity-controller.md). Every hour on working days
-# it measures how loaded the consumers of agent work are (review demand weighted by risk tier, CI
-# queue time, change failure rate), applies the bands and the recovery window, and publishes the
-# admission decision as the agent-capacity artifact and this run's summary. Agents read it before
-# starting new work (tools/review/capacity-status.sh). Read-only: it judges no pull request and
-# runs no pull request code (diffs are read as data). The previous run's decision is its memory.
+# Capacity controller for AI coding agents (docs/capacity-controller.md). Every hour it measures how
+# loaded the consumers of agent work are (review demand weighted by risk tier, CI queue time, change
+# failure rate), applies the bands and the recovery window, and publishes the admission decision as
+# the agent-capacity artifact and this run's summary. Agents read it before starting new work
+# (tools/review/capacity-status.sh). Read-only: it judges no pull request and runs no pull request
+# code (diffs are read as data). The previous run's decision on the default branch is its memory.
 on:
   schedule:
-    - cron: '17 * * * 1-5'
+    - cron: '17 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,45 +36,57 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        # Pull requests opened in the last 14 days and every open one, each with its diff (data for
-        # the classifier); runner waits of CI jobs in the last 24 hours; CI results on the default
-        # branch in the last 14 days.
+        # Pull requests opened in the last 14 days and every open one; diffs (data for the
+        # classifier) only for those inside the demand window. Runner waits of CI jobs in the last
+        # 24 hours, a job still queued counting until now. CI results on the default branch in the
+        # last 14 days. A failed API call drops that item, it does not stop the controller.
         run: |
           d="$RUNNER_TEMP/capacity-input"
           mkdir -p "$d/diffs"
+          window=$(awk '/^capacity:/{f=1; next} f && /^  window_days:/{print $2; exit} f && /^[^ #]/{exit}' guardrails.yaml)
+          window=${window:-5}
           since=$(date -u -d '14 days ago' +%Y-%m-%d)
-          gh pr list --repo "$REPO" --state all --search "created:>=$since" --limit 300 \
+          gh pr list --repo "$REPO" --state all --search "created:>=$since" --limit 1000 \
             --json number,createdAt,isDraft,state > "$d/recent.json"
-          gh pr list --repo "$REPO" --state open --limit 300 --json number,createdAt,isDraft,state > "$d/open.json"
+          gh pr list --repo "$REPO" --state open --limit 1000 --json number,createdAt,isDraft,state > "$d/open.json"
           jq -s 'add | unique_by(.number)' "$d/recent.json" "$d/open.json" > "$d/prs.json"
-          for n in $(jq -r '.[].number' "$d/prs.json"); do
+          echo "$(jq length "$d/prs.json") pull requests (recent or open)"
+          cutoff=$(date -u -d "$window days ago" +%s)
+          for n in $(jq -r --argjson cutoff "$cutoff" \
+              '.[] | select((.isDraft | not) and (.createdAt | fromdate) >= $cutoff) | .number' "$d/prs.json"); do
             gh pr diff "$n" --repo "$REPO" > "$d/diffs/$n.diff" || : > "$d/diffs/$n.diff"
           done
           day=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          gh api "repos/$REPO/actions/workflows/ci.yml/runs?created=>=$day&per_page=50" \
-            --jq '.workflow_runs[].id' > "$d/runs.txt"
-          : > "$d/waits.txt"
-          for id in $(cat "$d/runs.txt"); do
+          gh api --paginate "repos/$REPO/actions/workflows/ci.yml/runs?created=>=$day&per_page=100" \
+            --jq '.workflow_runs[].id' > "$d/runs.txt" || true
+          echo "$(wc -l < "$d/runs.txt") CI runs in 24 hours"
+          : > "$d/jobs.jsonl"
+          while read -r id; do
             gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" \
-              --jq '.jobs[] | select(.started_at != null and .created_at != null)
-                    | ((.started_at | fromdate) - (.created_at | fromdate))' >> "$d/waits.txt"
-          done
-          gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=$DEFAULT_BRANCH&event=push&status=completed&created=>=$since&per_page=100" \
-            --jq '[.workflow_runs[] | {conclusion}]' > "$d/main.json"
-          jq -n --slurpfile prs "$d/prs.json" --slurpfile main "$d/main.json" --rawfile waits "$d/waits.txt" '
+              --jq '.jobs[] | {created_at, started_at, status}' >> "$d/jobs.jsonl" \
+              || echo "skipped the jobs of run $id (API error)"
+          done < "$d/runs.txt"
+          gh api --paginate "repos/$REPO/actions/workflows/ci.yml/runs?branch=$DEFAULT_BRANCH&event=push&status=completed&created=>=$since&per_page=100" \
+            --jq '.workflow_runs[] | {conclusion}' > "$d/main.jsonl" || : > "$d/main.jsonl"
+          jq -n --slurpfile prs "$d/prs.json" --slurpfile main "$d/main.jsonl" --slurpfile jobs "$d/jobs.jsonl" \
+            --argjson now "$(date -u +%s)" '
             {pull_requests: [$prs[0][] | {number, created_at: .createdAt, state, draft: .isDraft,
                                           diff: "diffs/\(.number).diff"}],
-             ci_waits_seconds: ($waits | split("\n") | map(select(length > 0) | tonumber | floor | select(. >= 0))),
-             main_runs: $main[0]}' > "$d/input.json"
-          echo "$(jq '.pull_requests | length' "$d/input.json") pull requests, $(wc -l < "$d/waits.txt") CI jobs"
+             ci_waits_seconds: [$jobs[] | select(.created_at != null)
+                                | if .started_at != null then (.started_at | fromdate) - (.created_at | fromdate)
+                                  elif .status == "queued" then $now - (.created_at | fromdate) else empty end
+                                | floor | select(. >= 0)],
+             main_runs: $main}' > "$d/input.json"
       - name: Read the previous decision
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        # The controller's memory (throttling, the recovery window). None yet: it starts at normal.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        # The controller's memory (throttling, the recovery window), from the default branch only.
+        # None, or unreadable: it starts at normal.
         run: |
-          id=$(gh run list --repo "$REPO" --workflow capacity.yml --status success --limit 1 \
-            --json databaseId --jq '.[0].databaseId // empty')
+          id=$(gh run list --repo "$REPO" --workflow capacity.yml --branch "$DEFAULT_BRANCH" --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)
           if [[ -n "$id" ]]; then
             gh run download "$id" --repo "$REPO" -n agent-capacity -D "$RUNNER_TEMP/previous" || true
           fi

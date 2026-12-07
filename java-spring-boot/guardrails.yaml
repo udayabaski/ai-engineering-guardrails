@@ -175,9 +175,12 @@ capacity:
   window_days: 5
   ci_queue_target_minutes: 10
   change_failure_target: 0.15
+  min_main_runs: 5              # fewer completed main-branch runs: the failure rate is not counted
   bands: {hold: 60, finish: 75, throttle: 85, pause: 100}
   recovery_below: 70
   recovery_window_minutes: 60
+  min_recovery_readings: 2      # readings below recovery_below inside the window
+  max_reading_gap_minutes: 180  # a longer silence restarts the window (pressure was not observed)
 # guardrails:enterprise:end
 
 protected_paths:

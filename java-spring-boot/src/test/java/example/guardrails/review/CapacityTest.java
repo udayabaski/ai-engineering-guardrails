@@ -45,6 +45,15 @@ class CapacityTest {
     }
   }
 
+  private static final String POM_DIFF =
+      """
+      diff --git a/java-spring-boot/pom.xml b/java-spring-boot/pom.xml
+      --- a/java-spring-boot/pom.xml
+      +++ b/java-spring-boot/pom.xml
+      @@ -1 +1,2 @@
+      +  <version>2</version>
+      """;
+
   private static Instant at(int hour) {
     return MONDAY_9AM.plus(Duration.ofHours(hour - 9));
   }
@@ -125,6 +134,48 @@ class CapacityTest {
     }
 
     @Test
+    void exactlyAtTheRecoveryThresholdKeepsThrottling() {
+      Memory throttling = new Memory(State.THROTTLE, null);
+      Decision at70 = Capacity.decide(CONFIG, throttling, 70, at(9));
+      assertThat(at70.state()).isEqualTo(State.THROTTLE);
+      assertThat(at70.recoverySince()).isNull();
+      assertThat(Capacity.decide(CONFIG, throttling, 69.9, at(9)).state())
+          .isEqualTo(State.RECOVERING);
+    }
+
+    @Test
+    void recoveryNeedsReadingsNotJustTime() {
+      // One reading below 70%, then the next one 2 hours later: the window has passed, but only
+      // with two readings does it count; a single long-ago reading is not enough on its own.
+      Decision first = Capacity.decide(CONFIG, new Memory(State.THROTTLE, null), 60, at(9));
+      assertThat(first.readingsBelow()).isEqualTo(1);
+      Decision second = Capacity.decide(CONFIG, first.memory(), 60, at(11));
+      assertThat(second.state()).isEqualTo(State.NORMAL);
+      Config three =
+          Config.from(
+              YAMLMapper.builder().build().readTree("capacity:\n  min_recovery_readings: 3\n"));
+      Decision notYet = Capacity.decide(three, first.memory(), 60, at(11));
+      assertThat(notYet.state())
+          .as("an hour passed, two of three readings")
+          .isEqualTo(State.RECOVERING);
+      assertThat(notYet.readingsBelow()).isEqualTo(2);
+    }
+
+    @Test
+    void aLongSilenceRestartsTheRecoveryWindow() {
+      // Friday 23:17 below 70%, the next reading Monday 00:17: pressure was not observed in
+      // between.
+      Instant friday = Instant.parse("2026-12-11T23:17:00Z");
+      Decision first = Capacity.decide(CONFIG, new Memory(State.THROTTLE, null), 60, friday);
+      Decision monday =
+          Capacity.decide(CONFIG, first.memory(), 60, Instant.parse("2026-12-14T00:17:00Z"));
+      assertThat(monday.state()).isEqualTo(State.RECOVERING);
+      assertThat(monday.recoverySince()).isEqualTo(Instant.parse("2026-12-14T00:17:00Z"));
+      assertThat(monday.readingsBelow()).isEqualTo(1);
+      assertThat(monday.why()).contains("restarted");
+    }
+
+    @Test
     void withoutThrottlingTheStateFollowsTheBandBothWays() {
       Decision up = Capacity.decide(CONFIG, Memory.START, 80, at(9));
       assertThat(up.state()).isEqualTo(State.FINISH);
@@ -146,9 +197,32 @@ class CapacityTest {
               Config.from(
                   YAMLMapper.builder().build().readTree("capacity:\n  recovery_below: 85\n")))
           .hasMessageContaining("recovery_below");
+      for (String bad :
+          List.of(
+              "reviewers: 0",
+              "review_minutes_per_day: 0",
+              "window_days: 0",
+              "min_recovery_readings: 0",
+              "max_reading_gap_minutes: 0")) {
+        assertThatThrownBy(() ->
+                Config.from(YAMLMapper.builder().build().readTree("capacity:\n  " + bad + "\n")))
+            .as(bad)
+            .hasMessageContaining("positive");
+      }
       assertThatThrownBy(() ->
-              Config.from(YAMLMapper.builder().build().readTree("capacity:\n  reviewers: 0\n")))
-          .hasMessageContaining("positive");
+              Config.from(
+                  YAMLMapper.builder()
+                      .build()
+                      .readTree("capacity:\n  bands: {hold: 60, finish: 85, throttle: 85}\n")))
+          .hasMessageContaining("must rise");
+      assertThat(
+              Config.from(
+                      YAMLMapper.builder()
+                          .build()
+                          .readTree("capacity:\n  bands: {throttle: 90, pause: 90}\n"))
+                  .pause())
+          .as("throttle may equal pause")
+          .isEqualTo(90);
     }
   }
 
@@ -214,19 +288,69 @@ class CapacityTest {
     }
 
     @Test
+    void demandIsDividedByWorkingDaysNotCalendarDays() {
+      // Default 5-day window ending Monday noon: Thursday, Friday, Monday are working days.
+      Instant monday = Instant.parse("2026-12-14T12:00:00Z");
+      List<PullRequest> prs =
+          List.of(
+              new PullRequest(1, monday.minusSeconds(3600), Risk.MEDIUM, true),
+              new PullRequest(2, monday.minusSeconds(7200), Risk.MEDIUM, true),
+              new PullRequest(3, monday.minusSeconds(10800), Risk.MEDIUM, true));
+      Signals s = Capacity.signals(CONFIG, prs, List.of(), List.of(), monday);
+      assertThat(Math.round(s.review().percent())).as("60 min / 3 days / 60").isEqualTo(33);
+    }
+
+    @Test
+    void theWindowIncludesItsStartAndExcludesTheFuture() {
+      Instant now = Instant.parse("2026-12-11T12:00:00Z"); // Friday
+      Instant start = now.minus(Duration.ofDays(5));
+      List<PullRequest> prs =
+          List.of(
+              new PullRequest(1, start, Risk.MEDIUM, false),
+              new PullRequest(2, start.minusSeconds(1), Risk.MEDIUM, false),
+              new PullRequest(3, now.plusSeconds(1), Risk.MEDIUM, false));
+      assertThat(Capacity.signals(CONFIG, prs, List.of(), List.of(), now).review().measured())
+          .startsWith("1 PR(s)");
+    }
+
+    @Test
+    void thePercentileIsTheNearestRank() {
+      List<Duration> fifteen = new ArrayList<>();
+      for (int i = 15; i >= 1; i--) {
+        fifteen.add(Duration.ofMinutes(i)); // reversed: the sort matters
+      }
+      // p90 of 15 values is rank ceil(13.5) = 14 (floor or rounding would give 13 or 14 vs 13).
+      assertThat(Capacity.percentile(fifteen, 0.9)).isEqualTo(Duration.ofMinutes(14));
+      assertThat(Capacity.percentile(List.of(Duration.ofMinutes(1), Duration.ofMinutes(9)), 0.9))
+          .isEqualTo(Duration.ofMinutes(9));
+    }
+
+    @Test
+    void anUnknownSignalNeverRaisesThePressure() {
+      Signals s =
+          new Signals(
+              new Capacity.Signal("review demand", "", "", 20, true),
+              new Capacity.Signal("CI queue time", "", "", 500, false),
+              new Capacity.Signal("change failure rate", "", "", 30, true),
+              0);
+      assertThat(s.pressure()).isEqualTo(30);
+      assertThat(s.driver()).isEqualTo("change failure rate");
+    }
+
+    @Test
     void ciQueueAndFailureRateCountAndTheHighestSignalDrives() {
       List<Duration> waits = new ArrayList<>();
       for (int i = 1; i <= 10; i++) {
         waits.add(Duration.ofMinutes(i)); // p90 = 9 minutes
       }
-      Collections.shuffle(waits);
+      Collections.reverse(waits);
       Signals s =
           Capacity.signals(
-              CONFIG, List.of(), waits, List.of(true, false, false, false), MONDAY_9AM);
+              CONFIG, List.of(), waits, List.of(true, false, false, false, false), MONDAY_9AM);
       assertThat(Math.round(s.ciQueue().percent())).isEqualTo(90);
-      assertThat(Math.round(s.changeFailure().percent())).as("25% against 15%").isEqualTo(167);
+      assertThat(Math.round(s.changeFailure().percent())).as("20% against 15%").isEqualTo(133);
       assertThat(s.driver()).isEqualTo("change failure rate");
-      assertThat(Math.round(s.pressure())).isEqualTo(167);
+      assertThat(Math.round(s.pressure())).isEqualTo(133);
     }
 
     @Test
@@ -266,10 +390,16 @@ class CapacityTest {
   class Command {
     @TempDir Path dir;
 
+    private Path in() {
+      return dir.resolve("in");
+    }
+
     private ObjectNode input(Instant now) throws IOException {
-      Files.createDirectories(dir.resolve("diffs"));
+      Files.createDirectories(in().resolve("diffs"));
+      // A real diff outside the input directory, which would cost 90 minutes (critical) if read.
+      Files.writeString(dir.resolve("outside.diff"), POM_DIFF);
       Files.writeString(
-          dir.resolve("diffs/1.diff"),
+          in().resolve("diffs/1.diff"),
           """
           diff --git a/java-spring-boot/src/main/java/a/Orders.java b/java-spring-boot/src/main/java/a/Orders.java
           --- a/java-spring-boot/src/main/java/a/Orders.java
@@ -278,7 +408,7 @@ class CapacityTest {
           +  @Transactional
           """);
       Files.writeString(
-          dir.resolve("diffs/2.diff"),
+          in().resolve("diffs/2.diff"),
           """
           diff --git a/java-spring-boot/README.md b/java-spring-boot/README.md
           --- a/java-spring-boot/README.md
@@ -309,11 +439,28 @@ class CapacityTest {
           .put("number", 4)
           .put("created_at", now.minusSeconds(3600).toString())
           .put("state", "OPEN")
-          .put("diff", "../../etc/passwd");
+          .put("diff", "../outside.diff");
+      prs.addObject() // nor by an absolute path
+          .put("number", 5)
+          .put("created_at", now.minusSeconds(3600).toString())
+          .put("state", "CLOSED")
+          .put("diff", dir.resolve("outside.diff").toString());
       in.putArray("ci_waits_seconds").add(60).add(120);
       in.putArray("main_runs").addObject().put("conclusion", "success");
-      Files.writeString(dir.resolve("input.json"), in.toString());
+      write(in);
       return in;
+    }
+
+    private void write(ObjectNode in) throws IOException {
+      Files.writeString(in().resolve("input.json"), in.toString());
+    }
+
+    private JsonNode state() throws IOException {
+      return JSON.readTree(Files.readString(dir.resolve("out/capacity.json")));
+    }
+
+    private double demandLoad() throws IOException {
+      return state().path("signals").path("review_demand").path("load").asDouble();
     }
 
     private int run(String... extra) throws Exception {
@@ -322,7 +469,7 @@ class CapacityTest {
               List.of(
                   "capacity",
                   "--input",
-                  dir.resolve("input.json").toString(),
+                  in().resolve("input.json").toString(),
                   "--out",
                   dir.resolve("out").toString(),
                   "--prefix",
@@ -350,13 +497,17 @@ class CapacityTest {
       input(MONDAY_9AM);
       assertThat(run()).isZero();
       JsonNode state = JSON.readTree(Files.readString(dir.resolve("out/capacity.json")));
-      // Medium (20) + very low (0) + low for the unreadable diff (10), the draft not counted:
-      // 30 minutes over the window's working days, against 60 minutes a day.
+      // Medium (20) + very low (0) + low (10) for each diff outside the input directory, which is
+      // never read, the draft not counted: 40 minutes over 3 working days (the 5 days to Monday)
+      // against 60 minutes a day = 22.2%. Reading the outside diff (critical, 90) would give 61%+.
       assertThat(state.path("signals").path("review_demand").path("measured").asString())
-          .startsWith("3 PR(s)");
+          .isEqualTo("4 PR(s) in 3 working day(s), 13 review min/day");
+      assertThat(demandLoad()).isEqualTo(22.2);
       assertThat(state.path("state").asString()).isEqualTo("normal");
       assertThat(state.path("admission").asString()).isEqualTo("open");
-      assertThat(state.path("open_pull_requests").asInt()).isEqualTo(2);
+      assertThat(state.path("open_pull_requests").asInt())
+          .as("1 and 4; the draft is not counted")
+          .isEqualTo(2);
       assertThat(state.path("history")).hasSize(1);
       assertThat(Files.readString(dir.resolve("out/capacity.md")))
           .contains("## Agent capacity")
@@ -388,12 +539,126 @@ class CapacityTest {
     void anUnreadablePreviousStateStartsFromNormal() throws Exception {
       input(MONDAY_9AM);
       Files.writeString(dir.resolve("previous.json"), "{\"state\":\"bogus\"}");
+      // (an unknown state name)
       assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
       assertThat(
               JSON.readTree(Files.readString(dir.resolve("out/capacity.json")))
                   .path("state")
                   .asString())
           .isEqualTo("normal");
+    }
+
+    @Test
+    void theProjectPrefixIsStrippedBeforeClassifying() throws Exception {
+      ObjectNode in = input(MONDAY_9AM);
+      Files.writeString(in().resolve("diffs/6.diff"), POM_DIFF);
+      ((tools.jackson.databind.node.ArrayNode) in.path("pull_requests"))
+          .addObject()
+          .put("number", 6)
+          .put("created_at", MONDAY_9AM.minusSeconds(60).toString())
+          .put("state", "OPEN")
+          .put("diff", "diffs/6.diff");
+      write(in);
+      assertThat(run()).isZero();
+      // java-spring-boot/pom.xml is the project's pom.xml, a gate: critical, 90 minutes.
+      // 40 + 90 = 130 minutes over 3 working days = 72.2%; without the prefix it would be low.
+      assertThat(demandLoad()).isEqualTo(72.2);
+    }
+
+    @Test
+    void cancelledOrSkippedRunsAreNotChangesThatFailedOrPassed() throws Exception {
+      ObjectNode in = input(MONDAY_9AM);
+      var runs = (tools.jackson.databind.node.ArrayNode) in.path("main_runs");
+      runs.removeAll();
+      for (String c :
+          List.of(
+              "success",
+              "success",
+              "success",
+              "failure",
+              "timed_out",
+              "cancelled",
+              "cancelled",
+              "skipped",
+              "neutral")) {
+        runs.addObject().put("conclusion", c);
+      }
+      write(in);
+      assertThat(run()).isZero();
+      JsonNode failure = state().path("signals").path("change_failure_rate");
+      assertThat(failure.path("measured").asString()).isEqualTo("2 of 5 main runs failed");
+      assertThat(failure.path("load").asDouble()).as("40% against 15%").isEqualTo(266.7);
+    }
+
+    @Test
+    void tooFewMainRunsSayNothing() throws Exception {
+      input(MONDAY_9AM); // one successful run
+      assertThat(run()).isZero();
+      JsonNode failure = state().path("signals").path("change_failure_rate");
+      assertThat(failure.path("known").asBoolean()).isFalse();
+      assertThat(failure.path("measured").asString()).contains("fewer than min_main_runs");
+    }
+
+    private void previous(String json) throws IOException {
+      Files.writeString(dir.resolve("previous.json"), json);
+    }
+
+    @Test
+    void anOpenRecoveryWindowIsCarriedAcrossRunsUntilItCompletes() throws Exception {
+      input(MONDAY_9AM);
+      // 30 minutes into the window, one reading so far: still recovering, same window.
+      previous(
+          "{\"state\":\"recovering\",\"recovery_since\":\""
+              + MONDAY_9AM.minusSeconds(1800)
+              + "\",\"recovery_readings\":1,\"generated_at\":\""
+              + MONDAY_9AM.minusSeconds(1800)
+              + "\"}");
+      assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
+      assertThat(state().path("state").asString()).isEqualTo("recovering");
+      assertThat(state().path("recovery_since").asString())
+          .as("the window keeps its start across runs")
+          .isEqualTo(MONDAY_9AM.minusSeconds(1800).toString());
+      assertThat(state().path("recovery_readings").asInt()).isEqualTo(2);
+
+      // 61 minutes in, after an hourly reading: resume.
+      previous(
+          "{\"state\":\"recovering\",\"recovery_since\":\""
+              + MONDAY_9AM.minusSeconds(3660)
+              + "\",\"recovery_readings\":1,\"generated_at\":\""
+              + MONDAY_9AM.minusSeconds(3600)
+              + "\"}");
+      assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
+      assertThat(state().path("state").asString()).isEqualTo("normal");
+      assertThat(state().has("recovery_since")).isFalse();
+
+      // Recovering with no start recorded: a window opens now.
+      previous("{\"state\":\"recovering\"}");
+      assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
+      assertThat(state().path("state").asString()).isEqualTo("recovering");
+      assertThat(state().path("recovery_since").asString()).isEqualTo(MONDAY_9AM.toString());
+    }
+
+    @Test
+    void theHistoryKeepsTheLast48ReadingsAndTheReportTheLast12() throws Exception {
+      input(MONDAY_9AM);
+      ObjectNode previous = JSON.createObjectNode();
+      previous.put("state", "normal");
+      var history = previous.putArray("history");
+      for (int i = 0; i < 48; i++) {
+        history.addObject().put("at", "reading-" + i).put("pressure", i).put("state", "normal");
+      }
+      previous(previous.toString());
+      assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
+      JsonNode kept = state().path("history");
+      assertThat(kept).hasSize(48);
+      assertThat(kept.get(0).path("at").asString()).as("the oldest dropped").isEqualTo("reading-1");
+      assertThat(kept.get(47).path("at").asString()).isEqualTo(MONDAY_9AM.toString());
+      long rows =
+          Files.readString(dir.resolve("out/capacity.md"))
+              .lines()
+              .filter(l -> l.startsWith("| `"))
+              .count();
+      assertThat(rows).isEqualTo(12);
     }
 
     @Test

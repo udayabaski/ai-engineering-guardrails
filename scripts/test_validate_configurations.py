@@ -317,6 +317,16 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("exposes every secret",
                       self.run_main({".github/workflows/ci.yml": inherit, ".github/workflows/review.yml": review}))
 
+    def test_run_scripts_must_parse_and_continue_their_commands(self):
+        build = FIXTURE_BUILD.replace("      - run: echo build\n",
+                                      "      - run: |\n          tool --a x \\\\\n            --prefix y/\n")
+        self.assertIn("doubled backslash splits the command", self.run_main({".github/workflows/build.yml": build}))
+        fine = FIXTURE_BUILD.replace("      - run: echo build\n",
+                                     "      - run: |\n          tool --a \"${{ github.sha }}\" \\\n            --prefix y/\n")
+        self.assertNotIn("run script", self.run_main({".github/workflows/build.yml": fine}))
+        broken = FIXTURE_BUILD.replace("      - run: echo build\n", "      - run: |\n          if true; then echo x\n")
+        self.assertIn("does not parse", self.run_main({".github/workflows/build.yml": broken}))
+
     def test_required_check_naming_a_reusable_caller(self):
         self.assertIn("required check 'Build' matches no job", self.run_main({}, ruleset_check="Build"))
 

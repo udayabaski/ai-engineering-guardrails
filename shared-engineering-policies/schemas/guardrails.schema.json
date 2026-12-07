@@ -527,6 +527,21 @@
         "recovery_window_minutes": {
           "type": "integer",
           "minimum": 0
+        },
+        "min_recovery_readings": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Readings below recovery_below needed inside the window before resuming"
+        },
+        "max_reading_gap_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A longer gap between readings restarts the recovery window"
+        },
+        "min_main_runs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Completed main-branch runs needed before the change failure rate counts"
         }
       }
     },

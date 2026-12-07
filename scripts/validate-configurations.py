@@ -27,6 +27,9 @@
   10. A job whose verdict judges the pull request without testing its code (review gate, risk policy,
      SBOM scan, CodeQL) restores no cache: jobs that run pull request code can save one.
   9. No build output (a target/ directory) is committed anywhere.
+  12. Every run: script parses (bash -n, with ${{ }} expressions replaced), and a line that
+     continues a command (starts with --option) follows a line ending in a single backslash: a
+     doubled backslash is valid shell that silently splits the command in two.
   11. The independent AI review job (review.sh ai-review) holds the model key, so it runs no pull
      request code: it checks out the base commit, runs that harness (working-directory trusted...)
      against the pull request's project (--project), restores no cache and has no write permission.
@@ -279,6 +282,51 @@ def workflow_jobs(text: str) -> "list[str]":
     return re.split(r"(?m)^  (?=[\w-]+:\s*$)", text.split("\njobs:\n", 1)[-1])[1:]
 
 
+def run_scripts(text: str) -> "list[tuple[int, str]]":
+    """Each run: script of a workflow with the line it starts on: block scalars (run: |) and one-line
+    runs, ${{ }} expressions replaced by a placeholder word."""
+    lines = text.splitlines()
+    scripts = []
+    i = 0
+    while i < len(lines):
+        m = re.match(r"^(\s*)(?:- )?run:\s*(.*)$", lines[i])
+        if not m:
+            i += 1
+            continue
+        indent, rest = len(m.group(1)), m.group(2).strip()
+        if rest in ("|", "|-", ">", ">-"):
+            body, j = [], i + 1
+            while j < len(lines) and (not lines[j].strip() or len(lines[j]) - len(lines[j].lstrip()) > indent):
+                body.append(lines[j])
+                j += 1
+            strip = min((len(b) - len(b.lstrip()) for b in body if b.strip()), default=0)
+            script = "\n".join(b[strip:] for b in body)
+            scripts.append((i + 1, script))
+            i = j
+        else:
+            scripts.append((i + 1, rest))
+            i += 1
+    return [(n, re.sub(r"\$\{\{.*?\}\}", "GHA_EXPRESSION", body, flags=re.S)) for n, body in scripts]
+
+
+def script_problems(script: str) -> "list[str]":
+    """Rule 12 for one script: it parses, and option lines continue a command."""
+    problems = []
+    lines = script.splitlines()
+    for k in range(1, len(lines)):
+        if re.match(r"^\s+--?[A-Za-z]", lines[k]):
+            prev = lines[k - 1].rstrip()
+            trailing = len(prev) - len(prev.rstrip("\\"))
+            if trailing % 2 == 0:
+                problems.append(f"line +{k + 1} looks like a continued option, but the line before does not end "
+                                "in a single backslash (a doubled backslash splits the command)")
+    if shutil.which("bash"):
+        result = subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True)
+        if result.returncode != 0:
+            problems.append("does not parse: " + " ".join(result.stderr.split())[:200])
+    return problems
+
+
 def committed_build_output(root: Path) -> "list[str]":
     """Rule 9: no build output is committed. The review gate builds itself from source; a committed
     target/ directory could carry classes that a careless build step would run instead."""
@@ -358,6 +406,8 @@ def main() -> int:
                     problems.append(f"{wf.relative_to(ROOT)}: job {name.group(0) if name else '?'} restores a cache, "
                                     "which jobs running pull request code can write; a job whose verdict judges the "
                                     "pull request (review gate, SBOM scan, CodeQL) must build from fresh downloads")
+            for line, script in run_scripts(text):
+                problems += [f"{wf.relative_to(ROOT)}:{line}: run script {p}" for p in script_problems(script)]
             if "pull_request" in events:
                 names |= job_names(wf)
             if wf.name != "ci.yml" and events & {"push", "pull_request", "pull_request_target", "merge_group"}:
