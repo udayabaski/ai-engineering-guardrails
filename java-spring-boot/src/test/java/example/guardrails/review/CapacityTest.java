@@ -808,6 +808,37 @@ class CapacityTest {
     }
 
     @Test
+    void incompleteRunsDoNotBridgeTheGapAcrossRuns() throws Exception {
+      // Real runs chained through the state file, as the hourly workflow does: a complete reading
+      // throttled-then-low on Friday 23:17, four runs whose CI query failed, then a complete one.
+      Instant friday = Instant.parse("2026-12-11T23:17:00Z");
+      previous("{\"state\":\"throttle\"}");
+      Path state = dir.resolve("previous.json");
+      for (int h = 0; h <= 5; h++) {
+        Instant t = friday.plus(Duration.ofHours(h));
+        ObjectNode in = input(t);
+        if (h > 0 && h < 5) {
+          in.putArray("degraded").add("ci_queue");
+        }
+        write(in);
+        assertThat(run("--state", state.toString())).isZero();
+        Files.copy(
+            dir.resolve("out/capacity.json"),
+            state,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      }
+      JsonNode last = state();
+      assertThat(last.path("last_complete_reading").asString())
+          .isEqualTo(friday.plus(Duration.ofHours(5)).toString());
+      assertThat(last.path("state").asString())
+          .as("5 hours since the last complete reading: the window restarts, no resume")
+          .isEqualTo("recovering");
+      assertThat(last.path("recovery_since").asString())
+          .isEqualTo(friday.plus(Duration.ofHours(5)).toString());
+      assertThat(last.path("why").asString()).contains("restarted");
+    }
+
+    @Test
     void theHistoryKeepsTheLast48ReadingsAndTheReportTheLast12() throws Exception {
       input(MONDAY_9AM);
       ObjectNode previous = JSON.createObjectNode();

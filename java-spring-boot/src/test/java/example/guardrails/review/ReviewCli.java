@@ -542,7 +542,12 @@ public final class ReviewCli {
       JsonNode previous = JSON.readTree(Files.readString(Path.of(stateFile)));
       try {
         String since = previous.path("recovery_since").asString("");
-        String last = previous.path("generated_at").asString("");
+        // The last complete reading, not merely the last run: an incomplete reading is not an
+        // observation for the gap rule. Older state files have only generated_at.
+        String last =
+            previous
+                .path("last_complete_reading")
+                .asString(previous.path("generated_at").asString(""));
         before =
             new Capacity.Memory(
                 Capacity.State.valueOf(
@@ -563,6 +568,7 @@ public final class ReviewCli {
 
     ObjectNode state = JSON.createObjectNode();
     state.put("generated_at", now.toString());
+    state.put("last_complete_reading", decision.at().toString());
     state.put("state", decision.state().key());
     state.put("admission", decision.state().admission);
     state.put("action", decision.state().action);
