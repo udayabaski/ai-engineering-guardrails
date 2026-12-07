@@ -176,22 +176,8 @@ public final class ReviewCli {
           System.err.println("usage: review.sh ai-review --out DIR [--project DIR] [--base REF]");
           yield 2;
         }
-        IndependentReview.Result result =
-            IndependentReview.run(
-                project,
-                target,
-                registry,
-                plan,
-                git.head(),
-                mergeBase,
-                diff,
-                env.variables(),
-                env.transport(),
-                Path.of(out));
-        String report = IndependentReview.report(plan, result);
-        System.out.print(report);
-        appendSummary(report);
-        yield result.passed() ? 0 : 1;
+        yield aiReview(
+            project, target, registry, plan, git.head(), mergeBase, diff, env, Path.of(out));
       }
       case "gate" -> {
         String dir = option(args, "--evidence-dir", "");
@@ -370,7 +356,7 @@ public final class ReviewCli {
     report.append(
         decision.passed() ? "\nDecision: **accept**\n" : "\nDecision: **changes required**\n");
     System.out.print(report);
-    appendSummary(report);
+    appendSummary(report, env.variables());
     return decision.passed() ? 0 : 1;
   }
 
@@ -393,8 +379,70 @@ public final class ReviewCli {
                 project);
     String report = RiskPolicy.report(plan, result);
     System.out.print(report);
-    appendSummary(report);
+    appendSummary(report, env.variables());
     return result.passed() ? 0 : 1;
+  }
+
+  /**
+   * The independent review. A configuration or runtime error is reported like a reviewer that did
+   * not run: it fails the job only in enforce mode, so advisory mode never blocks a merge.
+   */
+  private static int aiReview(
+      Path project,
+      Path target,
+      JsonNode registry,
+      Plan plan,
+      String head,
+      String mergeBase,
+      String diff,
+      Env env,
+      Path out)
+      throws IOException {
+    IndependentReview.Result result;
+    try {
+      result =
+          IndependentReview.run(
+              project,
+              target,
+              registry,
+              plan,
+              head,
+              mergeBase,
+              diff,
+              env.variables(),
+              env.transport(),
+              budget(env.variables()),
+              out);
+    } catch (IOException | RuntimeException e) {
+      result =
+          new IndependentReview.Result(
+              IndependentReview.mode(registry),
+              List.of(),
+              List.of("the independent review did not run: " + e.getMessage()));
+      Files.createDirectories(out);
+      Files.writeString(
+          out.resolve("ai-review.json"),
+          JSON.writerWithDefaultPrettyPrinter()
+                  .writeValueAsString(IndependentReview.manifest(plan, result, registry))
+              + "\n");
+    }
+    String report = IndependentReview.report(plan, result);
+    System.out.print(report);
+    appendSummary(report, env.variables());
+    return result.passed() ? 0 : 1;
+  }
+
+  /**
+   * AI_REVIEW_MINUTES: the time all reviewers share (default 20), below the job's 30-minute limit
+   * so the report is always written.
+   */
+  private static Duration budget(Map<String, String> variables) {
+    try {
+      long minutes = Long.parseLong(variables.getOrDefault("AI_REVIEW_MINUTES", "20").strip());
+      return Duration.ofMinutes(Math.clamp(minutes, 1, 25));
+    } catch (NumberFormatException e) {
+      return Duration.ofMinutes(20);
+    }
   }
 
   private static String readEnvFile(String name) throws IOException {
@@ -406,9 +454,10 @@ public final class ReviewCli {
    * Appends a report to the job summary and, when REVIEW_REPORT_OUT names a file, to that file,
    * which the workflow hands to the consolidated report.
    */
-  private static void appendSummary(CharSequence report) throws IOException {
+  private static void appendSummary(CharSequence report, Map<String, String> variables)
+      throws IOException {
     for (String name : List.of("GITHUB_STEP_SUMMARY", "REVIEW_REPORT_OUT")) {
-      String file = System.getenv(name);
+      String file = variables.get(name);
       if (file != null && !file.isBlank()) {
         Files.writeString(
             Path.of(file),

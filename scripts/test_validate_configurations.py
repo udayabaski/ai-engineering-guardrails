@@ -234,8 +234,40 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("job ai-review restores a cache", self.run_main({".github/workflows/review.yml": ai_cache}))
         leak = shipped.replace("          RISK_HEAD_SHA:", "          LEAK: ${{ secrets.AI_REVIEW_API_KEY }}\n          RISK_HEAD_SHA:", 1)
         self.assertIn("job policy reads AI_REVIEW_API_KEY", self.run_main({".github/workflows/review.yml": leak}))
+        review_step = shipped[ai:].index("working-directory: trusted")
+        head_harness = shipped[:ai] + shipped[ai:ai + review_step] + "working-directory: pr" \
+            + shipped[ai + review_step + len("working-directory: trusted"):]
+        out = self.run_main({".github/workflows/review.yml": head_harness})
+        self.assertIn("no longer runs the base commit's harness", out)
+        self.assertIn("runs a step in the pull request's checkout", out)
+        no_project = shipped[:ai] + shipped[ai:].replace("--project", "--repo", 1)
+        self.assertIn("reviews the pull request's project as data",
+                      self.run_main({".github/workflows/review.yml": no_project}))
+        # A comment naming the base commit does not stand in for checking it out.
+        commented = shipped[:ai] + shipped[ai:].replace(
+            "ref: ${{ github.event.pull_request.base.sha }}",
+            "ref: ${{ github.event.pull_request.head.sha }} # github.event.pull_request.base.sha", 1)
+        self.assertIn("no longer checks out the base commit",
+                      self.run_main({".github/workflows/review.yml": commented}))
+        inherit = shipped.replace("          RISK_HEAD_SHA:", "          ALL: ${{ toJSON(secrets) }}\n          RISK_HEAD_SHA:", 1)
+        self.assertIn("exposes every secret", self.run_main({".github/workflows/review.yml": inherit}))
         legacy = shipped.replace('.user.type == "User"', '.author_association == "MEMBER"')
         self.assertIn("filters approvals by author_association", self.run_main({".github/workflows/review.yml": legacy}))
+
+    def test_only_the_review_call_in_ci_yml_may_pass_the_model_key(self):
+        root = Path(__file__).resolve().parents[1]
+        ci = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        review = (root / ".github/workflows/review.yml").read_text(encoding="utf-8")
+        shipped = self.run_main({".github/workflows/ci.yml": ci, ".github/workflows/review.yml": review})
+        self.assertNotIn("AI_REVIEW_API_KEY", shipped)
+        leak = ci.replace("    uses: ./.github/workflows/java-spring-boot.yml\n",
+                          "    uses: ./.github/workflows/java-spring-boot.yml\n    secrets:\n"
+                          "      AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}\n", 1)
+        self.assertIn("job java reads AI_REVIEW_API_KEY",
+                      self.run_main({".github/workflows/ci.yml": leak, ".github/workflows/review.yml": review}))
+        inherit = ci.replace("      AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}", "    secrets: inherit", 1)
+        self.assertIn("exposes every secret",
+                      self.run_main({".github/workflows/ci.yml": inherit, ".github/workflows/review.yml": review}))
 
     def test_required_check_naming_a_reusable_caller(self):
         self.assertIn("required check 'Build' matches no job", self.run_main({}, ruleset_check="Build"))

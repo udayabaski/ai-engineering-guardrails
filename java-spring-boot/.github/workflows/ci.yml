@@ -63,12 +63,22 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
           sparse-checkout: tools/review
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true  # outside pull requests there are no review reports
+        continue-on-error: true  # missing outside pull requests, or when the job did not run
         with:
-          pattern: review-report-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/review-report
+          name: review-report-ai  # by exact name, never a pattern: no other upload can stand in
+          path: ${{ runner.temp }}/review-report/ai
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # missing outside pull requests, or when the job did not run
+        with:
+          name: review-report-policy  # by exact name, never a pattern: no other upload can stand in
+          path: ${{ runner.temp }}/review-report/policy
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # missing outside pull requests, or when the job did not run
+        with:
+          name: review-report-coverage  # by exact name, never a pattern: no other upload can stand in
+          path: ${{ runner.temp }}/review-report/coverage
       - name: Report
+        continue-on-error: true  # explains only; never fails the gate
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |

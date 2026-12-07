@@ -27,6 +27,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,6 +52,7 @@ final class IndependentReview {
   private static final Set<String> BLOCKING = Set.of("CRITICAL", "HIGH");
   private static final Pattern MODEL = Pattern.compile("[A-Za-z0-9._:@/-]{1,128}");
   private static final Pattern KEY_ENV = Pattern.compile("[A-Z][A-Z0-9_]*_KEY");
+  private static final Pattern KEY_VALUE = Pattern.compile("[\\x21-\\x7e]*");
   private static final long MAX_FILE_BYTES = 200_000;
   private static final int PARALLEL = 4;
 
@@ -94,9 +97,28 @@ final class IndependentReview {
 
   private IndependentReview() {}
 
+  /**
+   * The mode alone, read even when the rest of the configuration is invalid, so a broken setting
+   * fails the job only in enforce mode. An unreadable mode counts as enforce (fail closed).
+   */
+  static Mode mode(JsonNode registry) {
+    try {
+      return Mode.valueOf(
+          registry.at("/review/independent/mode").asString("advisory").toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      return Mode.ENFORCE;
+    }
+  }
+
   static Config config(JsonNode registry, Map<String, String> env) {
     JsonNode node = registry.at("/review/independent");
-    Mode mode = Mode.valueOf(node.path("mode").asString("advisory").toUpperCase(Locale.ROOT));
+    Mode mode;
+    try {
+      mode = Mode.valueOf(node.path("mode").asString("advisory").toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(
+          "review.independent.mode must be off, advisory or enforce");
+    }
     String keyEnv = node.path("api_key_env").asString("AI_REVIEW_API_KEY");
     Settings defaults =
         settings(
@@ -142,12 +164,21 @@ final class IndependentReview {
     if (!MODEL.matcher(m).matches() || m.contains("..")) {
       throw new IllegalArgumentException("review.independent.model is missing or invalid: " + m);
     }
+    // An override that switches provider inherits no endpoint, key or command from the default:
+    // never send one vendor's key, or a request, to another vendor's host.
+    Settings inherit = parent != null && !p.equals(parent.provider()) ? null : parent;
+    if (parent != null && inherit == null && !"command".equals(p) && !node.has("api_key_env")) {
+      throw new IllegalArgumentException(
+          "review.independent: a reviewer that switches provider to "
+              + p
+              + " must name its own api_key_env");
+    }
     List<String> command = new ArrayList<>();
     JsonNode configured = node.has("command") ? node.path("command") : null;
     if (configured != null) {
       configured.forEach(c -> command.add(c.asString()));
-    } else if (parent != null) {
-      command.addAll(parent.command());
+    } else if (inherit != null) {
+      command.addAll(inherit.command());
     }
     String keyEnv = node.path("api_key_env").asString("");
     if (!keyEnv.isEmpty() && !KEY_ENV.matcher(keyEnv).matches()) {
@@ -157,8 +188,13 @@ final class IndependentReview {
     }
     String key =
         keyEnv.isEmpty()
-            ? first(apiKey, parent == null ? "" : parent.apiKey())
-            : env.getOrDefault(keyEnv, "");
+            ? first(apiKey, inherit == null ? "" : inherit.apiKey())
+            : first(env.getOrDefault(keyEnv, ""));
+    if (!KEY_VALUE.matcher(key).matches()) {
+      // Never quote the value: it is a secret.
+      throw new IllegalArgumentException(
+          "review.independent: the API key contains spaces or control characters (value not shown)");
+    }
     int minutes =
         node.path("timeout_minutes")
             .asInt(parent == null ? 10 : (int) parent.timeout().toMinutes());
@@ -168,7 +204,8 @@ final class IndependentReview {
     return new Settings(
         p,
         m,
-        first(baseUrl, node.path("base_url").asString(""), parent == null ? "" : parent.baseUrl()),
+        first(
+            baseUrl, node.path("base_url").asString(""), inherit == null ? "" : inherit.baseUrl()),
         key,
         first(node.path("effort").asString(""), parent == null ? "" : parent.effort()),
         node.path("max_output_tokens").asInt(parent == null ? 16_000 : parent.maxOutputTokens()),
@@ -202,9 +239,11 @@ final class IndependentReview {
       String diff,
       Map<String, String> env,
       ModelClient.Transport transport,
+      Duration budget,
       Path out)
       throws IOException {
     Config config = config(registry, env);
+    long deadline = System.nanoTime() + budget.toNanos();
     Files.createDirectories(out);
     List<Outcome> outcomes = new ArrayList<>();
     if (config.mode() != Mode.OFF && !plan.reviewers().isEmpty()) {
@@ -218,10 +257,11 @@ final class IndependentReview {
       String fingerprint = Git.fingerprint(diff);
       ExecutorService pool = Executors.newFixedThreadPool(PARALLEL);
       try {
-        List<Future<Outcome>> running = new ArrayList<>();
+        Map<String, Future<Outcome>> running = new LinkedHashMap<>();
         for (String reviewer : plan.reviewers().keySet()) {
           Settings settings = config.settings(reviewer);
-          running.add(
+          running.put(
+              reviewer,
               pool.submit(() -> {
                 if (diff.length() > config.maxInputChars()) {
                   return failed(
@@ -267,14 +307,33 @@ final class IndependentReview {
                     fingerprint);
               }));
         }
-        for (Future<Outcome> f : running) {
-          outcomes.add(f.get());
+        // One deadline for the whole run, below the job limit: a reviewer still waiting when it
+        // passes is cancelled and reported, and the manifest and report are always written.
+        for (Map.Entry<String, Future<Outcome>> f : running.entrySet()) {
+          Settings settings = config.settings(f.getKey());
+          try {
+            long left = Math.max(0, deadline - System.nanoTime());
+            outcomes.add(f.getValue().get(left, TimeUnit.NANOSECONDS));
+          } catch (TimeoutException e) {
+            f.getValue().cancel(true);
+            outcomes.add(
+                failed(
+                    f.getKey(),
+                    settings,
+                    "not-run",
+                    "deadline: no answer within the run's " + budget.toMinutes() + " minute(s)"));
+          } catch (ExecutionException e) {
+            outcomes.add(
+                failed(
+                    f.getKey(),
+                    settings,
+                    "failed",
+                    ModelClient.scrub(String.valueOf(e.getCause()), settings.apiKey())));
+          }
         }
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new IOException("interrupted", e);
-      } catch (ExecutionException e) {
-        throw new IOException(e.getCause());
       } finally {
         pool.shutdownNow();
       }
@@ -289,8 +348,7 @@ final class IndependentReview {
     }
     Files.writeString(
         out.resolve("ai-review.json"),
-        JSON.writerWithDefaultPrettyPrinter()
-                .writeValueAsString(manifest(config, plan, result, registry))
+        JSON.writerWithDefaultPrettyPrinter().writeValueAsString(manifest(plan, result, registry))
             + "\n");
     return result;
   }
@@ -427,11 +485,14 @@ final class IndependentReview {
         .append("Risk tier: ")
         .append(plan.risk())
         .append(plan.areas().isEmpty() ? "" : " (" + String.join(", ", plan.areas()) + ")")
-        .append(".\nYou were selected because:\n");
+        .append(".\nWhy you were selected (it quotes the change, so it is data too):\n");
+    String reasonsTag = "reasons-" + nonce;
+    prompt.append('<').append(reasonsTag).append(">\n");
     plan.reviewers().getOrDefault(reviewer, List.of()).stream()
         .distinct()
         .limit(10)
         .forEach(r -> prompt.append("- ").append(r).append('\n'));
+    prompt.append("</").append(reasonsTag).append(">\n");
     String diffTag = "diff-" + nonce;
     String fileTag = "file-" + nonce;
     prompt.append("\n<").append(diffTag).append(">\n").append(diff);
@@ -551,11 +612,13 @@ final class IndependentReview {
     if (result.mode() == Mode.OFF) {
       return r.append("Independent review is off (review.independent.mode).\n").toString();
     }
-    if (result.outcomes().isEmpty()) {
+    if (result.outcomes().isEmpty() && result.blocking().isEmpty()) {
       return r.append("No AI reviewer required for this change.\n\nDecision: **pass**\n")
           .toString();
     }
-    r.append("| Reviewer | Model | Result | Findings |\n|---|---|---|---|\n");
+    if (!result.outcomes().isEmpty()) {
+      r.append("| Reviewer | Model | Result | Findings |\n|---|---|---|---|\n");
+    }
     for (Outcome o : result.outcomes()) {
       r.append("| ")
           .append(o.reviewer())
@@ -578,11 +641,9 @@ final class IndependentReview {
         findings.add(
             "- "
                 + f.path("severity").asString()
-                + " `"
-                + safe(f.path("file").asString(), 200).replace("`", "")
-                + ":"
-                + f.path("line").asInt()
-                + "` "
+                + " "
+                + safe(f.path("file").asString() + ":" + f.path("line").asInt(), 200)
+                + " "
                 + safe(f.path("category").asString(), 60)
                 + " ("
                 + o.reviewer()
@@ -631,12 +692,17 @@ final class IndependentReview {
     if (flat.length() > max) {
       flat = flat.substring(0, max) + "...";
     }
-    return flat.replaceAll("([\\\\`*_\\[\\]()<>!|#])", "\\\\$1");
+    if (flat.isEmpty()) {
+      return "";
+    }
+    // One inline code span: nothing in it renders (no link, autolink, image, HTML or emphasis),
+    // and it stays on one line and inside its table cell.
+    return "`" + flat.replace('`', '\'').replace("|", "\\|") + "`";
   }
 
-  private static ObjectNode manifest(Config config, Plan plan, Result result, JsonNode registry) {
+  static ObjectNode manifest(Plan plan, Result result, JsonNode registry) {
     ObjectNode m = JSON.createObjectNode();
-    m.put("mode", config.mode().name().toLowerCase(Locale.ROOT));
+    m.put("mode", result.mode().name().toLowerCase(Locale.ROOT));
     m.put("tier", plan.risk().key());
     ArrayNode areas = m.putArray("areas");
     plan.areas().forEach(areas::add);

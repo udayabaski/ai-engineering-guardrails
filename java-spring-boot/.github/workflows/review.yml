@@ -233,6 +233,8 @@ jobs:
           AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
           REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/ai-review.md
           BASE_REF: ${{ github.base_ref }}
+          # Shared by all reviewers, below the job's 30 minutes, so the report is always written.
+          AI_REVIEW_MINUTES: '20'
         run: |
           mkdir -p "$RUNNER_TEMP/review-report"
           # A base commit from before independent review has no ai-review command to run.
@@ -241,8 +243,19 @@ jobs:
             echo "Not run: the base commit predates independent review." | tee -a "$REVIEW_REPORT_OUT"
             exit 0
           fi
-          tools/review/review.sh ai-review --base "origin/$BASE_REF" \
-            --project "$GITHUB_WORKSPACE/pr" --out "$RUNNER_TEMP/review-report/ai"
+          # Advisory mode never blocks: the harness exits 0 there, so any failure here is the build
+          # or the runner (a Maven Central outage), reported and passed unless the base enforces.
+          mode=$(awk '/^  independent:/{f=1; next} f && /^    mode:/{print $2; exit} f && /^  [^ ]/{exit}' guardrails.yaml)
+          if tools/review/review.sh ai-review --base "origin/$BASE_REF" \
+              --project "$GITHUB_WORKSPACE/pr" --out "$RUNNER_TEMP/review-report/ai"; then
+            exit 0
+          fi
+          # As the harness reads it: absent is advisory; anything but advisory or off enforces.
+          if [[ -n "$mode" && "${mode,,}" != advisory && "${mode,,}" != off ]]; then
+            exit 1
+          fi
+          echo "Not run: the review harness failed (see the log); advisory mode, so not blocking." \
+            | tee -a "$REVIEW_REPORT_OUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -6,6 +6,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +68,8 @@ interface ModelClient {
 
   Set<String> PROVIDERS = Set.of("anthropic", "openai", "gemini", "command");
 
+  long MAX_ANSWER_BYTES = 2_000_000;
+
   String complete(String system, List<Message> messages) throws ModelException;
 
   static ModelClient of(Settings settings, Transport transport) {
@@ -80,7 +84,10 @@ interface ModelClient {
     };
   }
 
-  /** The real network, with a connect timeout; each request carries its own overall timeout. */
+  /**
+   * The real network. The timeout bounds the whole exchange, body included, and the call is
+   * interruptible, so the run's deadline can stop it.
+   */
   static Transport http() {
     HttpClient client =
         HttpClient.newBuilder()
@@ -93,9 +100,21 @@ interface ModelClient {
               .timeout(timeout)
               .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
       headers.forEach(request::header);
-      HttpResponse<String> response =
-          client.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-      return new Response(response.statusCode(), response.body());
+      var future =
+          client.sendAsync(
+              request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+      try {
+        HttpResponse<String> response = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        return new Response(response.statusCode(), response.body());
+      } catch (java.util.concurrent.TimeoutException e) {
+        future.cancel(true);
+        throw new java.net.http.HttpTimeoutException("no complete answer within " + timeout);
+      } catch (java.util.concurrent.ExecutionException e) {
+        throw e.getCause() instanceof IOException io ? io : new IOException(e.getCause());
+      } catch (InterruptedException e) {
+        future.cancel(true);
+        throw e;
+      }
     };
   }
 
@@ -193,6 +212,12 @@ interface ModelClient {
             Map.of("x-goog-api-key", s.apiKey(), "content-type", "application/json"),
             body);
     JsonNode candidate = reply.path("candidates").path(0);
+    if (candidate.isMissingNode()) {
+      throw new ModelException(
+          "gemini: no candidate (prompt blocked: "
+              + reply.at("/promptFeedback/blockReason").asString("no reason given")
+              + ")");
+    }
     String finish = candidate.path("finishReason").asString("");
     if (!"STOP".equals(finish)) {
       throw new ModelException(
@@ -219,28 +244,49 @@ interface ModelClient {
     request.put("system", system);
     ArrayNode turns = request.putArray("messages");
     messages.forEach(m -> turns.addObject().put("role", m.role()).put("content", m.text()));
+    Path input = null;
+    Path output = null;
+    Process process = null;
     try {
+      // Files, not pipes: a program that never reads its input or never closes its output cannot
+      // block the harness, and waitFor bounds the whole exchange.
+      input = Files.createTempFile("ai-review-request", ".json");
+      output = Files.createTempFile("ai-review-answer", ".txt");
+      Files.writeString(input, request.toString());
       ProcessBuilder builder = new ProcessBuilder(s.command());
       builder.environment().put("AI_REVIEW_API_KEY", s.apiKey());
+      builder.redirectInput(input.toFile());
+      builder.redirectOutput(output.toFile());
       builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-      Process process = builder.start();
-      try (var in = process.getOutputStream()) {
-        in.write(request.toString().getBytes(StandardCharsets.UTF_8));
-      }
-      byte[] out = process.getInputStream().readAllBytes();
-      if (!process.waitFor(s.timeout().toSeconds(), TimeUnit.SECONDS)) {
-        process.destroyForcibly();
+      process = builder.start();
+      if (!process.waitFor(s.timeout().toMillis(), TimeUnit.MILLISECONDS)) {
         throw new ModelException("command: no answer within " + s.timeout());
       }
       if (process.exitValue() != 0) {
         throw new ModelException("command: exited with " + process.exitValue());
       }
-      return new String(out, StandardCharsets.UTF_8);
+      if (Files.size(output) > MAX_ANSWER_BYTES) {
+        throw new ModelException("command: answer larger than " + MAX_ANSWER_BYTES + " bytes");
+      }
+      return Files.readString(output);
     } catch (IOException e) {
-      throw new ModelException("command: " + e.getMessage());
+      throw new ModelException("command: " + scrub(e.getMessage(), s.apiKey()));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new ModelException("command: interrupted");
+    } finally {
+      if (process != null && process.isAlive()) {
+        process.destroyForcibly();
+      }
+      for (Path file : new Path[] {input, output}) {
+        if (file != null) {
+          try {
+            Files.deleteIfExists(file);
+          } catch (IOException e) {
+            // a temporary file left behind is harmless
+          }
+        }
+      }
     }
   }
 
@@ -279,7 +325,10 @@ interface ModelClient {
         failures.add(e.getClass().getSimpleName() + ": " + abbreviate(e.getMessage()));
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
-        throw new ModelException(s.provider() + ": interrupted");
+        throw new ModelException(s.provider() + ": interrupted (deadline)");
+      } catch (IllegalArgumentException e) {
+        // The JDK quotes a rejected header value, which may be the key: never repeat its message.
+        throw new ModelException(s.provider() + ": the request could not be built (check the key)");
       } catch (RuntimeException e) { // a 200 whose body is not JSON
         failures.add("unreadable response: " + abbreviate(e.getMessage()));
         break;
@@ -289,7 +338,8 @@ interface ModelClient {
       }
       sleep(backoff[attempt]);
     }
-    throw new ModelException(s.provider() + " " + s.model() + ": " + String.join("; ", failures));
+    throw new ModelException(
+        s.provider() + " " + s.model() + ": " + scrub(String.join("; ", failures), s.apiKey()));
   }
 
   private static void sleep(long seconds) {
@@ -301,6 +351,12 @@ interface ModelClient {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     }
+  }
+
+  /** The text with every occurrence of the key removed (a server may echo it back). */
+  static String scrub(String text, String key) {
+    String safe = text == null ? "" : text;
+    return key == null || key.length() < 4 ? safe : safe.replace(key, "[key]");
   }
 
   private static String abbreviate(String text) {

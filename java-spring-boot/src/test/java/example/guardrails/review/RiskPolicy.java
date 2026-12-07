@@ -263,7 +263,9 @@ final class RiskPolicy {
     StringBuilder out = new StringBuilder("## Risk policy\n\n");
     out.append("Tier: **").append(route.tier().toUpperCase(Locale.ROOT)).append("**");
     out.append(plan.areas().isEmpty() ? "\n" : " (" + String.join(", ", plan.areas()) + ")\n");
-    plan.reasons().forEach(r -> out.append("- because ").append(r).append('\n'));
+    // A reason quotes the change (an added line), so it renders as code, never as Markdown.
+    plan.reasons()
+        .forEach(r -> out.append("- because ").append(IndependentReview.safe(r, 300)).append('\n'));
     out.append("\nRoute: ")
         .append(
             route.approvals() == 0 ? "no human approval" : route.approvals() + " human approval(s)")

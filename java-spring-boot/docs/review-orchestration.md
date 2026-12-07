@@ -208,10 +208,17 @@ the same reviewers in CI, where the coding agent cannot reach them:
    truncated answer or an API error is reported as a failed reviewer, never as an approval. The
    pipeline adds the binding (commit, base, diff fingerprint); a binding in the answer is discarded.
 5. Each review and `ai-review.json` (tier, route, outcome per reviewer, what would block) go to the
-   `review-report-ai` artifact; the summary escapes model output so it cannot render links or images.
+   `review-report-ai` artifact. In every report, text from the change or the model (plan reasons,
+   findings, error details) renders as inline code, so it cannot pose as a link, an image or a
+   verdict. A failure message never contains the key: it is removed, and a key the HTTP client
+   rejects is reported without its value.
 
 In enforce mode the job fails when a reviewer did not run, a review is incomplete, a reviewer did
-not approve, or a HIGH or CRITICAL finding is not verified. An independent reviewer can block a
+not approve, or a HIGH or CRITICAL finding is not verified. In advisory mode it never fails: a
+broken setting, an API outage or a build failure (a Maven Central outage) is reported as "did not
+run" and the job passes. All reviewers share one deadline (`AI_REVIEW_MINUTES`, 20) below the job's
+30 minutes; a reviewer still waiting when it passes is reported as not run, and the report is always
+written. An independent reviewer can block a
 change, **never approve one**: its approval waives no other check, and humans still approve per the
 tier's route.
 
@@ -237,11 +244,19 @@ independent:
   built-in providers do not cover.
 - Repository variables `AI_REVIEW_PROVIDER`, `AI_REVIEW_MODEL` and `AI_REVIEW_BASE_URL` override
   the project's settings without a code change. Change the model along with the provider.
-- `api_key_env` must name a variable ending in `_KEY` (never `GITHUB_TOKEN`).
+- `api_key_env` must name a variable ending in `_KEY` (never `GITHUB_TOKEN`). A reviewer that switches
+  provider inherits no `base_url`, key or command from the default and must name its own
+  `api_key_env`, so one vendor's key never goes to another vendor.
+- In CI, only `AI_REVIEW_API_KEY` reaches the job. A reviewer with its own `api_key_env` needs that
+  secret added to `review.yml` (`workflow_call.secrets` and the Review step's `env`) and to the
+  `secrets:` block in `ci.yml`; validator rule 11 allows it nowhere else.
 
 Set it up: add the `AI_REVIEW_API_KEY` repository secret (Settings, Secrets and variables, Actions);
 for another provider, set the variables or edit `guardrails.yaml`. Without a key, the reviewers are
-reported as not run, which blocks only in enforce mode. Pull requests from forks get no secrets.
+reported as not run, which blocks only in enforce mode. Pull requests from forks get no secrets, and
+Dependabot pull requests get only Dependabot secrets (add `AI_REVIEW_API_KEY` there too). Before
+switching to enforce, decide how those pull requests merge: a maintainer pushes the branch, or the
+repository stays advisory for them.
 
 ```sh
 AI_REVIEW_API_KEY=... tools/review/review.sh ai-review --out target/ai-review   # locally
@@ -266,7 +281,8 @@ It ends with the next step, as in the architecture: fix failing checks first, th
 - domain and architecture review (high, critical: a maintainer, and a design proposal when critical).
 
 It explains and never decides: the Engineering Guardrails Gate decides. Its script comes from the
-base commit.
+base commit, it downloads each review job's report by its exact name (never a pattern another
+upload could match), and an error in it is shown on the page rather than failing the build.
 
 ## Limits (version 1)
 

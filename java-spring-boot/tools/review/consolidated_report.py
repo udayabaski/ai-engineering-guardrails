@@ -5,9 +5,11 @@ and review coverage, and says what happens next.
 
   RESULTS='<toJSON(needs)>' python3 -I tools/review/consolidated_report.py REPORT_DIR
 
-REPORT_DIR holds what the review jobs left (ai-review.md, ai/ai-review.json, policy.md,
-coverage.md); any of them may be missing. Prints Markdown for the job summary. Never fails the
-build: the gate decides, this only explains. Standard library only.
+REPORT_DIR holds one directory per review job's artifact, each downloaded by its exact name:
+ai/ (ai-review.md, ai/ai-review.json), policy/ (policy.md) and coverage/ (coverage.md); any may be
+missing. Prints Markdown for the job summary. It explains and never fails the build: the gate
+decides. Text that comes from the change (reasons, areas, reviewer output) is rendered as code, so it
+cannot pose as a link or a verdict. Standard library only.
 """
 import json
 import os
@@ -15,6 +17,16 @@ import re
 import sys
 from pathlib import Path
 
+ORDER = ["very_low", "low", "medium", "high", "critical"]
+
+
+
+def code(text, limit=300) -> str:
+    """Untrusted text as one inline code span (no link, autolink, image, HTML or emphasis)."""
+    flat = " ".join(str(text).split())
+    if len(flat) > limit:
+        flat = flat[:limit] + "..."
+    return "`" + flat.replace("`", "'").replace("|", "\\|") + "`" if flat else ""
 
 
 def demote(markdown: str) -> str:
@@ -22,7 +34,8 @@ def demote(markdown: str) -> str:
     return re.sub(r"(?m)^(#{1,5}) ", lambda m: "#" + m.group(1) + " ", markdown.strip()) + "\n"
 
 
-def route_text(route: dict) -> str:
+def route_text(route) -> str:
+    route = route if isinstance(route, dict) else {}
     parts = [f"{route.get('approvals', 0)} human approval(s)"]
     if route.get("maintainer"):
         parts.append("one by a maintainer")
@@ -38,7 +51,7 @@ def next_step(checks_ok: bool, manifest: "dict | None") -> str:
         return "Fix the failing checks first; human review is not requested until they pass."
     if manifest is None:
         return "No risk classification was produced; treat the change as needing a code owner's review."
-    tier = manifest.get("tier", "low")
+    tier = manifest.get("tier") if manifest.get("tier") in ORDER else "low"
     if manifest.get("decision") in ("would-block", "blocked"):
         ai = " Address the independent AI review's blocking items first."
     else:
@@ -51,47 +64,63 @@ def next_step(checks_ok: bool, manifest: "dict | None") -> str:
     return (f"Domain and architecture review: {route_text(manifest.get('route', {}))}.{extra}" + ai)
 
 
-def main() -> int:
-    directory = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
+def render(directory: Path) -> str:
     try:
         results = json.loads(os.environ.get("RESULTS", "{}") or "{}")
     except json.JSONDecodeError:
         results = {}
+    if not isinstance(results, dict):
+        results = {}
+    results = {str(k): (v if isinstance(v, dict) else {}) for k, v in results.items()}
     manifest = None
-    manifest_file = directory / "ai" / "ai-review.json"
+    manifest_file = directory / "ai" / "ai" / "ai-review.json"
     if manifest_file.is_file():
         try:
             manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             manifest = None
+    if not isinstance(manifest, dict):
+        manifest = None
     failed = [name for name, need in results.items()
               if need.get("result") not in ("success", "skipped")]
     checks_ok = bool(results) and not failed
 
-    out = ["## Consolidated review report", ""]
+    out = ["## Consolidated review report", "",
+           "_Explains the result; the Engineering Guardrails Gate decides._", ""]
     out.append(f"**Required checks:** {'passed' if checks_ok else 'not passed'}"
                + (f" ({', '.join(failed)})" if failed else ""))
     if manifest:
-        tier = manifest.get("tier", "?")
-        areas = manifest.get("areas") or []
-        out.append(f"**Risk tier:** {tier.upper()}" + (f" ({', '.join(areas)})" if areas else ""))
-        for reason in (manifest.get("reasons") or [])[:5]:
-            out.append(f"- {reason}")
-        out.append(f"**Route:** {route_text(manifest.get('route', {}))}")
-        reviewers = manifest.get("reviewers") or []
+        tier = manifest.get("tier") if manifest.get("tier") in ORDER else "unknown"
+        areas = [a for a in manifest.get("areas") or [] if isinstance(a, str)] \
+            if isinstance(manifest.get("areas"), list) else []
+        out.append(f"**Risk tier:** {tier.upper()}" + (f" ({code(', '.join(areas))})" if areas else ""))
+        reasons = manifest.get("reasons") if isinstance(manifest.get("reasons"), list) else []
+        for reason in reasons[:5]:
+            out.append(f"- {code(reason)}")
+        out.append(f"**Route:** {route_text(manifest.get('route'))}")
+        reviewers = [r for r in manifest.get("reviewers") or [] if isinstance(r, dict)] \
+            if isinstance(manifest.get("reviewers"), list) else []
         if reviewers:
-            summary = ", ".join(f"{r.get('reviewer')}: {r.get('decision') or r.get('status')}"
+            summary = ", ".join(f"{code(r.get('reviewer'), 60)}: {code(r.get('decision') or r.get('status'), 40)}"
                                 for r in reviewers)
-            out.append(f"**Independent AI review ({manifest.get('mode')}):** {summary}")
+            out.append(f"**Independent AI review ({code(manifest.get('mode'), 20)}):** {summary}")
     out.append(f"**Next step:** {next_step(checks_ok, manifest)}")
     out += ["", "| Check | Result |", "|---|---|"]
-    out += [f"| {name} | {need.get('result')} |" for name, need in results.items()]
+    out += [f"| {code(name, 60)} | {code(need.get('result'), 30)} |" for name, need in results.items()]
     out.append("")
-    for name in ("ai-review.md", "policy.md", "coverage.md"):
+    for name in ("ai/ai-review.md", "policy/policy.md", "coverage/coverage.md"):
         section = directory / name
         if section.is_file():
             out.append(demote(section.read_text(encoding="utf-8", errors="replace")))
-    print("\n".join(out))
+    return "\n".join(out)
+
+
+def main() -> int:
+    directory = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(".")
+    try:
+        print(render(directory))
+    except Exception as error:  # an explanation must never fail the build
+        print(f"## Consolidated review report\n\nNot rendered: {code(repr(error))}")
     return 0
 
 

@@ -30,7 +30,8 @@
   11. The independent AI review job (review.sh ai-review) holds the model key, so it runs no pull
      request code: it checks out the base commit, runs that harness (working-directory trusted...)
      against the pull request's project (--project), restores no cache and has no write permission.
-     No other job reads the AI_REVIEW_API_KEY secret.
+     No other job reads the AI_REVIEW_API_KEY secret (ci.yml may only pass it to review.yml in a
+     secrets: block), no job exposes every secret, and comments never satisfy these checks.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
@@ -183,6 +184,61 @@ def codeowners_entries(text: str) -> "list[tuple[str, list[str]]]":
 VERDICT_MARKERS = ("review.sh gate", "review.sh policy", "review.sh ai-review", "trivy", "github/codeql-action")
 
 
+def without_comments(text: str) -> str:
+    """Workflow text without comment lines or trailing comments, so a comment cannot satisfy a rule."""
+    lines = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        lines.append(re.sub(r"\s+#.*$", "", line))
+    return "\n".join(lines)
+
+
+def steps(job: str) -> "list[str]":
+    """Each step of a job, starting at its '- ' line."""
+    return re.split(r"(?m)^      - ", without_comments(job))[1:]
+
+
+def ai_review_problems(job: str) -> "list[str]":
+    """Rule 11: the job that holds the model key runs the base commit's harness on the pull request
+    as data, with no cache and no write permission."""
+    problems = []
+    all_steps = steps(job)
+    if not any("ref: ${{ github.event.pull_request.base.sha }}" in st and re.search(r"(?m)^\s+path: trusted\s*$", st)
+               for st in all_steps):
+        problems.append("no longer checks out the base commit into trusted/")
+    review = [st for st in all_steps if "review.sh ai-review" in st]
+    if not review or not all(re.search(r"(?m)^\s+working-directory: trusted(/|\s*$)", st) for st in review):
+        problems.append("no longer runs the base commit's harness (working-directory: trusted)")
+    if not review or not all("--project" in st for st in review):
+        problems.append("no longer reviews the pull request's project as data (--project)")
+    if any(re.search(r"(?m)^\s+working-directory: pr(/|\s*$)", st) for st in all_steps):
+        problems.append("runs a step in the pull request's checkout")
+    if re.search(r"(?m)^\s+[\w-]+:\s*write\b", without_comments(job)):
+        problems.append("has a write permission; it needs contents: read only")
+    return problems
+
+
+PASS_THROUGH = re.compile(r"^      AI_REVIEW_API_KEY: \$\{\{ secrets\.AI_REVIEW_API_KEY \}\}$")
+
+
+def secret_problems(job: str, workflow: str) -> "list[str]":
+    """Rule 11: only the independent AI review job reads the model key. ci.yml may pass it on, in the
+    secrets: block of the job that calls review.yml, and nothing may expose every secret."""
+    text = without_comments(job)
+    problems = []
+    if re.search(r"secrets:\s*inherit|toJSON\(\s*secrets\s*\)|secrets\[", text):
+        problems.append("exposes every secret (secrets: inherit, toJSON(secrets) or secrets[...])")
+    lines = [line for line in text.splitlines() if "secrets.AI_REVIEW_API_KEY" in line]
+    if not lines or "review.sh ai-review" in text:
+        return problems
+    passes_on = workflow == "ci.yml" and "uses: ./.github/workflows/review.yml" in text \
+        and re.search(r"(?m)^    secrets:\s*$", text) and all(PASS_THROUGH.match(line) for line in lines)
+    if not passes_on:
+        problems.append("reads AI_REVIEW_API_KEY; only the independent AI review job may")
+    return problems
+
+
 def workflow_jobs(text: str) -> "list[str]":
     """Each job's text under jobs:, starting with its id."""
     return re.split(r"(?m)^  (?=[\w-]+:\s*$)", text.split("\njobs:\n", 1)[-1])[1:]
@@ -246,20 +302,9 @@ def main() -> int:
                                     "is not repository access; check the approver's permission instead")
             for job in workflow_jobs(text):
                 job_id = (re.match(r"[\w-]+", job) or [None])[0]
-                if "review.sh ai-review" in job:
-                    required = {"github.event.pull_request.base.sha": "checks out the base commit",
-                                "working-directory: trusted": "runs the base commit's harness",
-                                "--project": "reviews the pull request's project as data"}
-                    for needle, what in required.items():
-                        if needle not in job:
-                            problems.append(f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) no "
-                                            f"longer {what} (expected {needle!r})")
-                    if re.search(r"(?m)^\s+[\w-]+:\s*write\b", job):
-                        problems.append(f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) has a write "
-                                        "permission; it needs contents: read only")
-                elif "secrets.AI_REVIEW_API_KEY" in job and wf.name != "ci.yml":
-                    problems.append(f"{wf.relative_to(ROOT)}: job {job_id} reads AI_REVIEW_API_KEY; only the "
-                                    "independent AI review job may")
+                problems += [f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) {p}"
+                             for p in ai_review_problems(job)] if "review.sh ai-review" in job else []
+                problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in secret_problems(job, wf.name)]
                 if any(marker in job for marker in VERDICT_MARKERS) and re.search(r"(?m)^\s*cache:|actions/cache", job):
                     name = re.match(r"[\w-]+", job)
                     problems.append(f"{wf.relative_to(ROOT)}: job {name.group(0) if name else '?'} restores a cache, "
