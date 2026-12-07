@@ -37,12 +37,12 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
     "line" : 267,
     "category" : "REASONS_RENDER_AS_CODE_VERIFIED",
-    "description" : "Plan reasons that quote the change render as inline code in the Risk policy report. If the safe() call is removed, 'https://' and '](' appear outside code spans and the test fails.",
+    "description" : "Plan reasons that quote the change render as inline code in the Risk policy report. If the safe() call is removed, 'https://' and '](' appear outside code spans and reasonsQuotingTheChangeRenderAsCode, a nested test in RiskPolicyTest, fails.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
       "status" : "passed",
-      "evidence" : "RiskPolicyTest#reasonsQuotingTheChangeRenderAsCode"
+      "evidence" : "RiskPolicyTest"
     }
   }, {
     "policy_id" : "SEC-005",
@@ -61,9 +61,9 @@
   "unverified_areas" : [ "The review.yml Review step's shell logic (BUILD_OUTCOME, the exit-code case mapping 3 to blocked, awk mode parsing) is not run by any test.", "No test enforces that GitHub's CODEOWNERS and ruleset require code-owner review; the validator checks only that each path has an entry.", "The process-tree test was run only on macOS; Linux ProcessHandle behaviour was reasoned about.", "The full ./mvnw verify (spotless, static analysis) was not run.", "The Java tests were last run at 1614dab; at 98cccec only .reviews/*.json changed in the Java project, so they were not re-run." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "98cccec34760ab7d4ce5fd8c2f19b3aa9defc1f4",
+    "commit" : "231621b4bf11d7024aeaf642a3d30b484f5ecbc1",
     "base" : "cde938a9afb9dfea2122ffdf03137b7ee0e991da",
     "diff_fingerprint" : "sha256:4e95a2954263f3d1bc3f8437ba37a82e7e983a844327afb866bc32f0c8551849",
-    "recorded_at" : "2026-12-07T14:56:48.891600Z"
+    "recorded_at" : "2026-12-07T14:57:38.066643Z"
   }
 }
