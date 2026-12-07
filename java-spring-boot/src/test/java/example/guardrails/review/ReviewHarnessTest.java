@@ -109,6 +109,16 @@ class ReviewHarnessTest {
               "    var in = new ObjectInputStream(stream);",
               "    return (Order) in.readObject();",
               "    var factory = DocumentBuilderFactory.newInstance();",
+              "    var sax = SAXParserFactory.newInstance();",
+              "    var stax = XMLInputFactory.newFactory();",
+              "    var xslt = TransformerFactory.newInstance();",
+              "    Runtime.getRuntime().exec(cmd);",
+              "    var rest = new RestTemplateBuilder().build();",
+              "    var target = URI.create(location);",
+              "    var connection = url.openConnection();",
+              "    var upload = new File(dir, name);",
+              "    var statement = connection.createStatement();",
+              "    var rows = statement.executeQuery(sql);",
               "    new ProcessBuilder(\"convert\", name).start();",
               "    var client = RestClient.create();",
               "    var http = HttpClient.newHttpClient();",
@@ -160,7 +170,15 @@ class ReviewHarnessTest {
     @Test
     void springProxiesNeedTheSpringReviewer() {
       for (String line :
-          List.of("  @Async", "  @Cacheable(\"orders\")", "  @EventListener", "  @Retryable")) {
+          List.of(
+              "  @Async",
+              "  @Cacheable(\"orders\")",
+              "  @CacheEvict(\"orders\")",
+              "  @CachePut(\"orders\")",
+              "  @Transactional",
+              "  @TransactionalEventListener",
+              "  @EventListener",
+              "  @Retryable")) {
         Plan plan = plan(file(SERVICE, line));
         assertThat(plan.areas()).as(line).contains("spring_proxies");
         assertThat(plan.reviewers()).as(line).containsKey("spring-reviewer");

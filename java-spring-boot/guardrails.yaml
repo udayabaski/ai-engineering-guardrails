@@ -151,7 +151,7 @@ review:
       content: ["(?i)retr(y|ies)", "(?i)timeout", "Thread\\.sleep", "catch \\(", "new (FileInputStream|FileReader|BufferedReader|InputStreamReader)", "Files\\.(lines|newBufferedReader|newInputStream)", "getConnection\\("]
     - area: spring_proxies
       level: medium
-      content: ["@Async", "@Cacheable", "@CacheEvict", "@CachePut", "@Transactional", "@TransactionalEventListener", "@EventListener", "@Retryable"]
+      content: ["@Async", "@Cacheable", "@CacheEvict", "@CachePut", "@Transactional", "@EventListener", "@Retryable"]
   required_for:
     authentication: [security-reviewer]
     authorization: [security-reviewer]

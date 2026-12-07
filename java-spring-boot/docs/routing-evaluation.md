@@ -84,7 +84,8 @@ some defects will only be caught by reviewing every change, or by a model sugges
 swallowed exception that no gate catches. A medium tier needs the same single human approval as low,
 so its cost is AI review calls, not people. Two broader patterns (`Duration.of`, a metric
 `.tag(`) changed no result here and were dropped: a rule earns its cost on the cases or goes.
-`ReviewHarnessTest` pins every rule with an example that must match and lines that must not.
+`ReviewHarnessTest` pins every new pattern with an example line only that pattern matches, and
+lines that must not match.
 
 ## Limits
 
