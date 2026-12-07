@@ -1,97 +1,14 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Round 4 re-review of origin/main...HEAD. There are two new commits since round 3. 6a8297c records the round-3 reviews under .reviews/. 854f019 changes only RiskPolicyTest#testsAndRecordedReviewsNeedACodeOwnerButAreNotCriticalOnTheirOwn: it now finds ArchitectureTest.java by walking src/test/java instead of hardcoding the example/guardrails path, and it still asserts that src/test changes are LOW and that ArchitectureTest is CRITICAL. Nothing in the operations area changed: no workflow, script, registry, TestEvidence or RiskPolicy production logic. The round-3 findings, statuses and evidence below are unchanged. Round-3 assessment, still valid: the Risk policy job is safe in advisory mode. Its token is least-privilege, untrusted input goes through env vars and files rather than inline expressions, API read failures fail the job closed (now documented), and reviews are ordered by submitted_at and id. The evidence job's two-run split shares one time budget below the job limit and fails closed. Two MEDIUM gaps (self-grading, stale green result) are documented and deferred until policy_mode is set to enforce.",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : ".github/workflows/review.yml",
-    "line" : 135,
-    "category" : "CI_SELF_GRADING",
-    "description" : "Unchanged and deferred. The policy job builds the harness and reads review.tiers/policy_mode from the PR head. In enforce mode, a PR that edits src/test/java/example/guardrails/review/RiskPolicy.java or sets policy_mode: advisory would pass its own check. The first case is classified low because src/test/ is not a gate, which RiskPolicyTest's test-only case still asserts after 854f019. It is documented in java-spring-boot/docs/review-orchestration.md ('Before switching to enforce'), with the code-owner ruleset (.github/rulesets/main-code-owner-review.json, require_code_owner_review: true) as the interim backstop. It has no effect while policy_mode is advisory (guardrails.yaml:88).",
-    "recommendation" : "Before setting policy_mode: enforce, build the harness and read the registry from the base commit, or make the review harness a gate.",
-    "verification" : {
-      "type" : "integration-test",
-      "status" : "not-applicable",
-      "evidence" : "Deferred: policy_mode is advisory, so the job cannot block on the verdict; the gap and precondition are documented in docs/review-orchestration.md 'Before switching to enforce'."
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : ".github/workflows/review.yml",
-    "line" : 121,
-    "category" : "STALE_CHECK_RESULT",
-    "description" : "Unchanged and deferred. The job runs on pull_request events only, so a CHANGES_REQUESTED or a dismissed approval submitted after a passing run does not re-evaluate the policy, and the required gate stays green. It is documented in docs/review-orchestration.md ('Before switching to enforce') with the remedies (a pull_request_review trigger, or the ruleset's approval count and dismiss_stale_reviews_on_push). It has no effect in advisory mode.",
-    "recommendation" : "Add a pull_request_review (submitted, dismissed) re-evaluation before enabling enforce.",
-    "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable",
-      "evidence" : "Deferred: advisory mode never blocks on the verdict; documented in docs/review-orchestration.md 'Before switching to enforce'."
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : ".github/workflows/review.yml",
-    "line" : 160,
-    "category" : "SWALLOWED_API_ERROR",
-    "description" : "Addressed in 015ca01. Lines 160-170 (java-spring-boot/.github/workflows/review.yml:151-161) treat only 'HTTP 404' as role=none and exit 1 on any other gh api error. A custom role is mapped by its base .permission, and each login's resolved role is logged. A custom role based on maintain counts as write, which is conservative. No automated test covers this workflow shell. It was verified by reading the code only.",
-    "recommendation" : "Optionally, check the '<login>: <role>' lines in one CI run's log, or move the mapping into a tested script.",
-    "verification" : {
-      "type" : "manual",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 239,
-    "category" : "ORDERING_ASSUMPTION",
-    "description" : "Fixed in 015ca01. The workflow passes submitted_at and id, and latestDecisive keeps, for each author, the review with the greatest submitted_at plus zero-padded id key, never relying on line order. An older APPROVED listed after a newer CHANGES_REQUESTED no longer wins.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Approvals#theLatestDecisionWinsByTimeNotByLineOrder; cited by outer class because TestEvidence resolves @Nested tests only through their outer class)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "java-spring-boot/docs/review-orchestration.md",
-    "line" : 167,
-    "category" : "ADVISORY_MODE_HARD_FAILURE",
-    "description" : "Resolved by d959a86. Failing the Risk policy job in either mode on any failed API read (anything but a 404 from the permission lookup) is documented, with re-running the job as the fix. This is the intended fail-closed contract.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable",
-      "evidence" : "Documented behavior (docs/review-orchestration.md, Risk-based routing); no code change requested."
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
-    "line" : 160,
-    "category" : "EVIDENCE_RUN_OVERHEAD",
-    "description" : "From 499f4ee, unchanged. When a project has both Class#method and whole-class citations, collect starts two Maven test runs. Each pays Maven, Spring context and Testcontainers startup costs from the same 20-minute budget (REVIEW_EVIDENCE_MINUTES). If the second, whole-class run times out after the method run passed, failure.txt marks every citation in the project, including the method citations that passed, as not holding. This fails closed and cannot pass a PR incorrectly. It is extra cost and a less precise error message, not a correctness bug.",
-    "recommendation" : "Optionally, record failure per selection so a timeout in one run does not invalidate citations the other run proved. Watch evidence job durations once citations mix methods and whole classes.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "TestEvidenceTest#wholeClassesAndMethodsRunSeparately (separate runs, both hold); TestEvidenceTest#aRunThatFailsOrRunsOutOfTimeDoesNotHoldButIsReported (timeout fails closed)"
-    }
-  } ],
-  "unverified_areas" : [ "Whether .github/rulesets/main-code-owner-review.json is applied to main on GitHub (the deferred self-grading mitigation depends on it)", "Whether GITHUB_TOKEN on fork pull requests can call the collaborator permission endpoint (a 403 fails the job, as documented); no network", "Real Surefire behavior for an all-@Nested class cited whole next to a Class#method (the bug 499f4ee works around); the unit test uses a stub runner, and no Maven run was observed", "Whether Surefire's second run into the same reportsDirectory always overwrites the partial TEST-<Class>.xml from the method run", "Evidence job duration with two Maven runs per project against the 20-minute budget and 30-minute job limit; no CI run observed", "The contents of the recorded reviews in .reviews/ from 6a8297c (a recorder artifact, outside the operations area)", "The tests were not run in this review (read-only), including the enterprise-profile compatibility jobs that 854f019 is said to fix" ],
+  "summary" : "Round 5 (1614dab), final. STALE_OPERATIONAL_DOC (round 4): FIXED. ReviewCli.budget now clamps AI_REVIEW_MINUTES to 1-20 (ReviewCli.java:459). Its Javadoc and review-orchestration.md:225-226 now state the real bound: below the Review step's 22-minute limit, so the report is written before the runner stops the step. An operator can no longer set a deadline above the step timeout. New validator checks: model-key reads and secrets.* / inherit / toJSON(secrets) / secrets[...] at the workflow level (env, defaults, on) are rejected, and the optional workflow_call declaration is still allowed. The validator and every pinned workflow must be code-owned; they are (/scripts/, /.github/, /java-spring-boot/.github/ in .github/CODEOWNERS). The docs now say that, for same-repository branch PRs, the key is only as safe as write access, because GitHub runs the head's workflow files, and suggest an environment with required reviewers. This accurately records a residual risk that the pin and the code owners catch only before merge, not before the run. Status of all earlier findings: advisory-blocks-gate FIXED; retry budget vs job limit FIXED; HTTP body timeout FIXED; report job in the gate path FIXED; enforce bypass on mode parse FIXED (exit 3); build time outside the deadline FIXED (separate 8-minute step); step limits filling the job FIXED (38 minutes); wrapper drift FIXED (digest pin); weak rule 11 FIXED. DEFERRED AND DOCUMENTED: per-reviewer keys in CI, fork and Dependabot PRs under enforce, and key exposure to anyone with write access. validate-configurations.py passes and the scripts unittests pass (32 tests, OK). No new operational issues found.",
+  "findings" : [ ],
+  "unverified_areas" : [ "No live GitHub Actions run: timeouts, outcome versus conclusion under continue-on-error, always() uploads after a timeout, and download-artifact by exact name across reusable-workflow jobs are taken from GitHub documentation, not observed.", "Did not re-run the Maven IndependentReviewTest suite for 1614dab (only an 8-line test change plus the clamp). It passed offline at fd2fd9b; the scripts tests and the validator were run at 1614dab.", "Repository settings on GitHub: whether branch protection requires code-owner review, who has write access, and whether AI_REVIEW_API_KEY is held in an environment with required reviewers. The documented key-exposure residual depends on these.", "Uncached Maven build time and real provider latency and cost on GitHub runners." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "854f019b3295c7073e532afb03d1e2c572800e8a",
-    "base" : "af5bfc20f9a861522ac49d35e821ee8fcc098abf",
-    "diff_fingerprint" : "sha256:c47ac6bf2ed5b663b9b1e444830019e8a6d06a4e0d6a1b28b11768f3ae2f10ff",
-    "recorded_at" : "2026-12-07T04:41:37.742635Z"
+    "commit" : "1614dabf3ffb5b5c7b2fb35018b6011f948f26e0",
+    "base" : "cde938a9afb9dfea2122ffdf03137b7ee0e991da",
+    "diff_fingerprint" : "sha256:4e95a2954263f3d1bc3f8437ba37a82e7e983a844327afb866bc32f0c8551849",
+    "recorded_at" : "2026-12-07T14:55:14.573309Z"
   }
 }

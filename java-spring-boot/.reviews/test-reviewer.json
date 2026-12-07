@@ -1,235 +1,55 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 4 re-reviews origin/main...HEAD, which adds 854f019 to round 3. The test no longer hardcodes example/guardrails. It walks src/test/java for ArchitectureTest.java, asserts the path has more than five name elements (a package at least two deep), and expects CRITICAL. The test still fails if the '*'→'**' conversion is removed. The registry glob src/test/java/*/ArchitectureTest.java matches only paths with exactly five name elements, because java.nio '*' does not cross '/'. I confirmed earlier in jshell that it does not match the six-element src/test/java/example/guardrails/ArchitectureTest.java, so it cannot match any path the depth assertion accepts, including com/acme/orders. The only ArchitectureTest under src/test/java is the real one, and RiskPolicyTest passes offline (36 tests, 0 skipped). I did not run the enterprise generation myself; the coordinator reports it passes. All round-3 findings still apply with the same evidence. Nothing HIGH or CRITICAL remains unverified.",
+  "summary" : "Round 5 (1614dab), final. All tests pass with nothing skipped: IndependentReviewTest (43, 0 skipped), ReviewHarnessTest, RiskPolicyTest and the 32 Python tests. Mutations in scratchpad copies are caught by failing tests: removing the descendants() kill fails aTimedOutCommandLeavesNoChildRunning(Path), raising the budget clamp back to 25 fails theSharedBudgetIsClampedBelowTheJobLimit, removing the secrets.* pattern, disabling the workflow-level (header) check, and requiring toJSON( with no space each fail a validator test. In the process-tree test, the assumeTrue for a missing pid file comes after the timeout assertion, so a runner too slow to start sh skips the test instead of passing it falsely. One gap remains and it is low: the new CODEOWNERS-coverage check has a negative test for the root review.yml only. Removing scripts/validate-configurations.py or the java-spring-boot copy from the checked list still passes every test. All three paths are owned in the current CODEOWNERS (/scripts/, /java-spring-boot/.github/, /.github/), and the validator reports the configuration as consistent.",
   "findings" : [ {
     "policy_id" : "OTHER",
-    "severity" : "HIGH",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
-    "line" : 160,
-    "category" : "UNREALISTIC_FIXTURE",
-    "description" : "Round 1: the real ArchitectureTest was classified LOW because java.nio '*' does not cross '/'. Fixed by turning a lone '*' into '**' (ReviewPlan.java:75). Since 854f019 the test finds ArchitectureTest.java under src/test/java instead of hardcoding its package, so generated projects such as com.acme.orders pass. It asserts getNameCount() > 5 and expects CRITICAL. Without the conversion, the glob matches only five-element paths, so the test fails for any path the depth assertion accepts. Minor: Files.walk(...).findFirst() takes the first match, but a project has a single ArchitectureTest under src/test/java.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Tiers#testsAndRecordedReviewsNeedACodeOwnerButAreNotCriticalOnTheirOwn; nested tests are cited through the outer class)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
-    "line" : 86,
-    "category" : "EMPTY_CHANGE_TIER",
-    "description" : "Round 1: an empty diff was VERY_LOW and eligible for auto-merge. Fixed: an empty diff is LOW and not eligible for auto-merge. The test would fail without the empty-list branch.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Tiers#anEmptyDiffIsLowNotVeryLow)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 183,
-    "category" : "TEST_PASSES_FOR_WRONG_REASON",
-    "description" : "Round 1: the containment test never reached the containment check. Fixed: containment compares real paths. The tests assert the specific message both for a missing file and for a symbolic link that points outside the proposal directory.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested DesignProposal#aSymbolicLinkOutOfTheProposalDirectoryDoesNotCount, DesignProposal#aLinkToAMissingFileDoesNotCount)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 156,
-    "category" : "MISSING_BOUNDARY_TEST",
-    "description" : "Round 1: repo-root paths and GitHub URLs were rejected, and only the first link was considered. Fixed: the test covers a Markdown link, a repo-root prefix, a GitHub URL and an absent link followed by a valid one, and checks that mydocs/proposals is rejected.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested DesignProposal#theUsualLinkFormsCount)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
-    "line" : 363,
-    "category" : "MISSING_BOUNDARY_TEST",
-    "description" : "Round 1: no test showed that critical needs two distinct approvers, and per-tier routes were not checked exactly. Fixed: critical with one approver fails, the same approver listed twice counts once, and every tier's route is asserted against the registry.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Approvals#criticalNeedsTwoDistinctApprovers, Tiers#routesMatchTheRegistry)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 241,
-    "category" : "MISSING_NEGATIVE_TEST",
-    "description" : "Round 1: latest-decision semantics were tested in one direction only, and DISMISSED, read-role blockers and unparsable lines were untested. Fixed: the latest decision is chosen by submitted_at and then id, and tests cover each of these cases.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Approvals#theLatestDecisionWinsByTimeNotByLineOrder, #aLaterApprovalOfTheHeadClearsAnEarlierRequestForChanges, #aDismissedApprovalDoesNotCount, #aRequestForChangesWithoutWriteAccessDoesNotBlock, #unreadableLinesAreSkipped)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
-    "line" : 321,
-    "category" : "UNTESTED_CLI_PATH",
-    "description" : "Round 1: the policy command and --suggest had no tests. Fixed: the test checks the exit codes in enforce and advisory mode, the head-commit fallback, --suggest raising the tier, a lower --suggest being ignored, and exit 2 for an invalid tier. Env.fromSystem reading the RISK_* files and the step-summary append are still untested.",
-    "recommendation" : "Optional follow-up: a test for Env.fromSystem reading the RISK_* files. Not blocking.",
-    "verification" : {
-      "type" : "integration-test",
-      "status" : "passed",
-      "evidence" : "ReviewHarnessTest#thePolicyCommandChecksTheRouteAndHonoursTheMode"
-    }
-  }, {
-    "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
-    "line" : 204,
-    "category" : "ALLOWLIST_NEGATIVE_CASE",
-    "description" : "Round 1: Markdown under src/main was VERY_LOW, and the rename case was untested. Fixed: src/main/ paths are excluded from the very-low allowlist, and a rename from code to Markdown is judged by both names.",
+    "file" : "scripts/test_validate_configurations.py",
+    "line" : 287,
+    "category" : "PARTIAL_NEGATIVE_TEST",
+    "description" : "The new ownership test removes every owner (CODEOWNERS '/docs/ @o') but asserts only the message for .github/workflows/review.yml. I changed the checked list in validate-configurations.py (line 395) to omit scripts/validate-configurations.py, and separately to only the root review.yml. All Python tests still passed both times. If a later edit drops the validator, the file that holds the digests, from the ownership check, no test fails and the digest pin is no longer protected.",
+    "recommendation" : "In the same test, also assert 'scripts/validate-configurations.py pins or holds the model key but is not owned' and the same message for java-spring-boot/.github/workflows/review.yml. Or loop over ['scripts/validate-configurations.py', *AI_REVIEW_JOB_SHA256] and assert each one.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "REL-003",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/IndependentReviewTest.java",
+    "line" : 364,
+    "category" : "ROUND4_FLAKINESS_FIXED",
+    "description" : "The process-tree test now uses a 5 s timeout and skips if the pid file never appears, so a slow runner skips it rather than failing it. The test still detects a missing descendants() kill. The budget clamp (20, below the Review step's 22 minutes) is pinned by a test that fails at 25.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
       "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Tiers#markdownUnderSrcMainIsNotVeryLow)"
+      "evidence" : "IndependentReviewTest$Providers#aTimedOutCommandLeavesNoChildRunning, IndependentReviewTest$EndToEnd#theSharedBudgetIsClampedBelowTheJobLimit"
     }
   }, {
-    "policy_id" : "OTHER",
+    "policy_id" : "SEC-005",
     "severity" : "LOW",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 192,
-    "category" : "MISSING_NEGATIVE_TEST",
-    "description" : "Round 1: headings inside fenced code counted as sections, and case and near-miss headings were untested. Fixed: headings inside fenced code are ignored, and tests cover case-insensitive and near-miss headings.",
+    "file" : "scripts/validate-configurations.py",
+    "line" : 338,
+    "category" : "ROUND4_VALIDATOR_FIXED",
+    "description" : "The new rule-11 checks for a key read at workflow level (env or defaults above jobs:), for secrets.*, and for toJSON (secrets) with a space each fail a test when disabled. The shipped workflows pass, so declaring the optional secret under workflow_call is not flagged.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
       "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested DesignProposal#sectionsAreHeadingsOutsideCodeBlocks)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 284,
-    "category" : "UNTESTED_BRANCH",
-    "description" : "Round 1: report() was asserted only in advisory mode. Fixed: the 'route satisfied' and 'blocked' decisions are asserted in enforce mode.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Approvals#theReportStatesTheDecisionInEnforceMode)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
-    "line" : 342,
-    "category" : "MISSING_BOUNDARY_TEST",
-    "description" : "Round 1: case-insensitive logins were untested. Fixed: tests cover the author under a different case and one reviewer's decisions under two cases.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Approvals#loginsCompareWithoutCase)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/docs/review-orchestration.md",
-    "line" : 34,
-    "category" : "DOC_BEHAVIOR_MISMATCH",
-    "description" : "Round 1: the docs and a test name disagreed with the large-change rule and with what 'exists in the change' means. Fixed: the docs and the test name now match the behavior.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest (nested Tiers#oneLineKafkaOffsetChangeIsHighAndALargeDocChangeStillGetsAReviewer)"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 183,
-    "category" : "PATH_CONTAINMENT",
-    "description" : "Containment is measured against the real path of the proposal's parent directory. If docs/proposals itself is a symbolic link outside the project, every file under it counts as contained. The proposal must still contain every section, and a committed symlink is visible in the diff and needs a code owner.",
-    "recommendation" : "Deferred to follow-up, not blocking: also require that the resolved proposal directory lies under project.toRealPath(), with a @TempDir test.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "HIGH",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
-    "line" : 161,
-    "category" : "EVIDENCE_NOT_RUN",
-    "description" : "Fixed in 499f4ee. A whole class whose tests are all @Nested, cited in the same -Dtest list as a Class#method, selected nothing; I reproduced this offline. Valid evidence was therefore reported as not run. collect now runs method citations and whole-class citations as separate Maven runs. The new test fails on the old code, which makes a single combined run.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "TestEvidenceTest#wholeClassesAndMethodsRunSeparately"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
-    "line" : 161,
-    "category" : "STALE_PARTIAL_REPORT",
-    "description" : "Hypothesis. Both runs share one reports directory. If class A is cited both as A#m and as A, and the whole-class run produces no report for A without throwing (a non-zero exit after a build failure, or Surefire selecting nothing), the partial TEST-A.xml from the methods run makes the whole-class citation pass with only m having run. A budget overrun or timeout writes failure.txt, so those cases are safe.",
-    "recommendation" : "Deferred, not blocking: delete the TEST-<class>*.xml files for whole-class targets before the class run, or use separate report directories per run. Add a test where the class run writes nothing and the whole-class citation must not hold.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidenceTest.java",
-    "line" : 201,
-    "category" : "UNTESTED_BRANCH",
-    "description" : "Several split-run branches are untested: skipping the class run after the methods run fails, the budget running out between the two runs, a class cited both ways ending with the complete report, and the maven-classes.log naming. Removing the 'failure != null' skip or the per-run budget check would fail no test.",
-    "recommendation" : "Deferred, not blocking: add fake-runner tests for these three cases.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "not-applicable"
+      "evidence" : "scripts/test_validate_configurations.py WorkflowsOutsideTheGate (top_env, exposed and unowned cases)"
     }
   } ],
-  "unverified_areas" : [ "I did not run the enterprise-profile generation or its compatibility jobs. The coordinator reports a generated com.acme.orders project passes ./mvnw verify locally.", "I did not execute the 'Risk policy' job in either workflow copy: the gh/jq review collection, role mapping, 404 handling, the body fetch, and the claim that any API read failure fails the job in both modes.", "Self-grading (harness and registry read from the PR head) and staleness after later reviews are documented as gaps to close before enforce mode. Neither has a test. They are acceptable in advisory mode.", "I checked mutation sensitivity by reasoning and jshell glob checks, not by running mutants (no edits allowed).", "I did not run the full ./mvnw -B clean verify. I ran only RiskPolicyTest (this round), plus ReviewHarnessTest, TestEvidenceTest and GuardrailsRegistryTest (round 3), offline.", "I did not review the schema changes, scripts/validate-configurations.py, CHANGELOG.md or README.md for test impact." ],
+  "unverified_areas" : [ "The review.yml Review step's shell logic (BUILD_OUTCOME, the exit-code case, awk mode parsing) is still not run by any test.", "No test enforces that GitHub's CODEOWNERS and ruleset actually require code-owner review; the validator checks only that each path has an entry.", "The process-tree test was run only on macOS.", "The full ./mvnw verify (spotless, static analysis) was not run." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "854f019b3295c7073e532afb03d1e2c572800e8a",
-    "base" : "af5bfc20f9a861522ac49d35e821ee8fcc098abf",
-    "diff_fingerprint" : "sha256:c47ac6bf2ed5b663b9b1e444830019e8a6d06a4e0d6a1b28b11768f3ae2f10ff",
-    "recorded_at" : "2026-12-07T04:42:16.185669Z"
+    "commit" : "1614dabf3ffb5b5c7b2fb35018b6011f948f26e0",
+    "base" : "cde938a9afb9dfea2122ffdf03137b7ee0e991da",
+    "diff_fingerprint" : "sha256:4e95a2954263f3d1bc3f8437ba37a82e7e983a844327afb866bc32f0c8551849",
+    "recorded_at" : "2026-12-07T14:55:15.209616Z"
   }
 }
