@@ -285,7 +285,10 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             exposed = shipped.replace("          RISK_HEAD_SHA:", f"          ALL: {every}\n          RISK_HEAD_SHA:", 1)
             self.assertIn("exposes every secret", self.run_main({".github/workflows/review.yml": exposed}), every)
         unowned = self.run_main({".github/workflows/review.yml": shipped, ".github/CODEOWNERS": "/docs/ @o\n"})
-        self.assertIn(".github/workflows/review.yml pins or holds the model key but is not owned", unowned)
+        for path in ["scripts/validate-configurations.py", *vc.AI_REVIEW_JOB_SHA256]:
+            unowned_all = self.run_main({path: (Path(__file__).resolve().parents[1] / path).read_text(encoding="utf-8"),
+                                         ".github/CODEOWNERS": "/docs/ @o\n"})
+            self.assertIn(f"{path} pins or holds the model key but is not owned", unowned_all)
         for leak in ("${{ secrets.ai_review_api_key }}", "${{ SECRETS.AI_REVIEW_API_KEY }}",
                      "\"echo 'a #' ${{ secrets.AI_REVIEW_API_KEY }}\"", "${{ secrets.OPENAI_API_KEY }}"):
             leaked = shipped.replace("          RISK_HEAD_SHA:", f"          LEAK: {leak}\n          RISK_HEAD_SHA:", 1)
