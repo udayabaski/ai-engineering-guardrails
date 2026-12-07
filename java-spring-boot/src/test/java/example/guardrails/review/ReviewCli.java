@@ -449,13 +449,14 @@ public final class ReviewCli {
   }
 
   /**
-   * AI_REVIEW_MINUTES: the time all reviewers share (default 20), below the job's 30-minute limit
-   * so the report is always written.
+   * AI_REVIEW_MINUTES: the time all reviewers share (default 20, at most 20). It must stay below
+   * the Review step's own limit in review.yml (22 minutes) so the harness writes its report before
+   * the runner stops the step.
    */
   static Duration budget(Map<String, String> variables) {
     try {
       long minutes = Long.parseLong(variables.getOrDefault("AI_REVIEW_MINUTES", "20").strip());
-      return Duration.ofMinutes(Math.clamp(minutes, 1, 25));
+      return Duration.ofMinutes(Math.clamp(minutes, 1, 20));
     } catch (NumberFormatException e) {
       return Duration.ofMinutes(20);
     }

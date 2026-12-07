@@ -222,8 +222,8 @@ says `advisory` or `off` in the form it reads, and otherwise blocks. The harness
 of its own (8 minutes), so a slow build cannot use up the review's time. The job holds the key, so the
 repository validator pins its exact text by digest (`AI_REVIEW_JOB_SHA256` in
 `scripts/validate-configurations.py`): any edit fails until a maintainer reviews it and records the
-new digest. All reviewers share one deadline (`AI_REVIEW_MINUTES`, 20) below the job's
-30 minutes; a reviewer still waiting when it passes is reported as not run, and the report is always
+new digest. All reviewers share one deadline (`AI_REVIEW_MINUTES`, 20 at most), below the
+Review step's own 22-minute limit so the report is written before the runner stops the step; a reviewer still waiting when it passes is reported as not run, and the report is always
 written. An independent reviewer can block a
 change, **never approve one**: its approval waives no other check, and humans still approve per the
 tier's route.
@@ -259,7 +259,11 @@ independent:
 
 Set it up: add the `AI_REVIEW_API_KEY` repository secret (Settings, Secrets and variables, Actions);
 for another provider, set the variables or edit `guardrails.yaml`. Without a key, the reviewers are
-reported as not run, which blocks only in enforce mode. Pull requests from forks get no secrets, and
+reported as not run, which blocks only in enforce mode. The key is only as safe as write access to the repository: for a pull request from a branch in
+this repository, GitHub runs the workflow files from that branch, so someone who can push could edit
+`review.yml` in a pull request and read the key in its run (the validator and code owners catch the
+edit before merge, not before the run). Give write access accordingly, or keep the secret in a GitHub
+environment that requires a reviewer's approval. Pull requests from forks get no secrets, and
 Dependabot pull requests get only Dependabot secrets (add `AI_REVIEW_API_KEY` there too). Before
 switching to enforce, decide how those pull requests merge: a maintainer pushes the branch, or the
 repository stays advisory for them.

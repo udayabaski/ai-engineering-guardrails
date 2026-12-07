@@ -243,7 +243,7 @@ def ai_review_problems(job: str) -> "list[str]":
 PASS_THROUGH = re.compile(r"^      ([A-Z][A-Z0-9_]*_KEY): \$\{\{ secrets\.\1 \}\}(\s+#[^'\"]*)?$")
 # GitHub resolves context properties case-insensitively: secrets.x_key, SECRETS.X_KEY, secrets['X_KEY'].
 MODEL_KEY = re.compile(r"secrets\s*(?:\.\s*|\[\s*['\"])[a-z0-9_]*_key\b", re.I)
-EVERY_SECRET = re.compile(r"secrets\s*:\s*inherit|tojson\(\s*secrets\s*\)", re.I)
+EVERY_SECRET = re.compile(r"secrets\s*:\s*inherit|tojson\s*\(\s*secrets\s*\)|secrets\s*\.\s*\*", re.I)
 
 
 def secret_problems(job: str, workflow: str) -> "list[str]":
@@ -335,6 +335,13 @@ def main() -> int:
                 if "author_association" in text:
                     problems.append(f"{wf.relative_to(ROOT)}: filters approvals by author_association, which "
                                     "is not repository access; check the approver's permission instead")
+            # Above jobs: (on:, env:, defaults:) applies to every job: a model key read there would
+            # reach the jobs that run pull request code. Declaring the optional secret is not reading it.
+            header = text.split("\njobs:\n", 1)[0]
+            declared = re.sub(r"(?m)^      [A-Z][A-Z0-9_]*_KEY:\s*\n        required: false\s*$", "", header)
+            if MODEL_KEY.search(declared) or EVERY_SECRET.search(declared) or re.search(r"secrets\s*\[", declared, re.I):
+                problems.append(f"{wf.relative_to(ROOT)}: reads a model key or every secret outside a job "
+                                "(workflow-level env or defaults), which reaches every job")
             for job in workflow_jobs(text):
                 job_id = (re.match(r"[\w-]+", job) or [None])[0]
                 if "review.sh ai-review" in job:
@@ -383,6 +390,11 @@ def main() -> int:
                                 f"but the workflow's jobs are {sorted(jobs)}")
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in gate_problems(body, listed)]
     root_owners = codeowners_entries((ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8"))
+    # The digest pin is only as strong as the review of its update: the validator and every pinned
+    # workflow must be code-owned.
+    for path in ["scripts/validate-configurations.py", *AI_REVIEW_JOB_SHA256]:
+        if (ROOT / path).is_file() and not owned(root_owners, path):
+            problems.append(f"{path} pins or holds the model key but is not owned in .github/CODEOWNERS")
     registry = ROOT / "java-spring-boot/guardrails.yaml"
     if registry.is_file():
         for path in re.findall(r"\{path: ([^,]+), hook: (?:true|false), codeowners: true\}", registry.read_text(encoding="utf-8")):

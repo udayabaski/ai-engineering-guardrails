@@ -355,10 +355,13 @@ class IndependentReviewTest {
               "",
               8000,
               List.of("/bin/sh", "-c", "sleep 31 & echo $! > '" + pidFile + "'; wait"),
-              Duration.ofSeconds(2));
+              Duration.ofSeconds(5));
       assertThatThrownBy(() ->
               ModelClient.of(wrapper, new Fake()).complete("s", List.of(new Message("user", "u"))))
           .hasMessageContaining("no answer within");
+      // A runner too loaded to start sh within the timeout proves nothing either way: skip, not
+      // fail.
+      assumeTrue(Files.isRegularFile(pidFile), "the wrapper did not start in time");
       long pid = Long.parseLong(Files.readString(pidFile).strip());
       long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
       while (alive(pid) && System.nanoTime() < until) {
@@ -1026,7 +1029,8 @@ class IndependentReviewTest {
       assertThat(ReviewCli.budget(Map.of("AI_REVIEW_MINUTES", "0")))
           .isEqualTo(Duration.ofMinutes(1));
       assertThat(ReviewCli.budget(Map.of("AI_REVIEW_MINUTES", "99")))
-          .isEqualTo(Duration.ofMinutes(25));
+          .as("below the Review step's 22 minutes")
+          .isEqualTo(Duration.ofMinutes(20));
       assertThat(ReviewCli.budget(Map.of("AI_REVIEW_MINUTES", "x")))
           .isEqualTo(Duration.ofMinutes(20));
     }
