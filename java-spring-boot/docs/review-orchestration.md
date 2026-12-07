@@ -164,7 +164,9 @@ against the pull request, reading its reviews and description **when the job run
 `review.policy_mode` is `advisory` or `enforce`. In advisory mode the job reports what is missing and
 passes: that is how a team starts (measure, then enforce), and how this repository runs, since a sole
 maintainer cannot approve their own pull requests. In enforce mode it fails until the route is
-satisfied; after approving, re-run the job.
+satisfied; after approving, re-run the job. In either mode, a failed API read (the reviews, the description, or a
+reviewer's permission, other than "not a collaborator") fails the job rather than guessing; re-run
+it.
 
 ```sh
 RISK_REVIEWS=reviews.jsonl RISK_PR_BODY=body.md REVIEW_PR_AUTHOR=someone tools/review/review.sh policy
