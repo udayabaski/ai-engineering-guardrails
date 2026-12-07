@@ -198,6 +198,40 @@ class TestEvidenceTest {
   }
 
   @Test
+  void wholeClassesAndMethodsRunSeparately() throws Exception {
+    // Surefire selects nothing from an all-@Nested class cited whole when the same -Dtest list
+    // also names a Class#method, so the two kinds never share a run.
+    project("");
+    Path nested = root.resolve("src/test/java/example/orders/api/RoutesTest.java");
+    Files.writeString(nested, "class RoutesTest { @Nested class Tiers {} }");
+    var result =
+        evidence(
+                (project, tests, reports, log, timeout) -> {
+                  runs.add(tests);
+                  // Like Surefire: a whole class in the same list as a Class#method selects
+                  // nothing.
+                  boolean mixed =
+                      tests.contains("#")
+                          && !List.of(tests.split(",")).stream().allMatch(t -> t.contains("#"));
+                  if (tests.contains("OrderApiTest#")) {
+                    passingClass(reports, "example.orders.api.OrderApiTest");
+                    Files.writeString(
+                        reports.resolve("TEST-example.orders.api.OrderApiTest.xml"),
+                        "<testsuite><testcase name=\"rejectsReplay\"/></testsuite>");
+                  }
+                  if (tests.contains("RoutesTest") && !mixed) {
+                    passingClass(reports, "example.orders.api.RoutesTest");
+                  }
+                })
+            .verify(List.of("OrderApiTest#rejectsReplay", "RoutesTest"), out());
+
+    assertThat(runs)
+        .containsExactly(
+            "example.orders.api.OrderApiTest#rejectsReplay", "example.orders.api.RoutesTest");
+    assertThat(result.values()).allMatch(Optional::isEmpty);
+  }
+
+  @Test
   void aRunThatFailsOrRunsOutOfTimeDoesNotHoldButIsReported() throws Exception {
     project("reference/order-service");
 
