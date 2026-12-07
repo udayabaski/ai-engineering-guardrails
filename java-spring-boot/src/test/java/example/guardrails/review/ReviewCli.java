@@ -36,6 +36,8 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  *                                          clean; reads the reports in DIR, or runs the tests itself
  *   policy [--base REF] [--suggest TIER]   the tier's route (approvals, maintainer, design proposal)
  *                                          checked against the pull request's reviews
+ *   capacity --input FILE --out DIR [--state FILE] [--prefix DIR/] [--now ISO-8601]
+ *                                          agent capacity controller: signals, state, admission
  *   ai-review --out DIR [--project DIR] [--base REF]
  *                                          independent AI review: the required reviewers run against
  *                                          the configured model; with --project, the pull request's
@@ -132,6 +134,10 @@ public final class ReviewCli {
 
   static int run(Path project, String[] args, java.io.InputStream stdin, Env env) throws Exception {
     String command = args.length > 0 ? args[0] : "plan";
+    if ("capacity".equals(command)) {
+      // No diff of its own: it classifies the pull requests named in its input.
+      return capacity(project, args, env);
+    }
     String base = option(args, "--base", "origin/main");
     Path target =
         Path.of(option(args, "--project", project.toString())).toAbsolutePath().normalize();
@@ -460,6 +466,131 @@ public final class ReviewCli {
     } catch (NumberFormatException e) {
       return Duration.ofMinutes(20);
     }
+  }
+
+  /**
+   * The capacity controller (docs/capacity-controller.md). The input (JSON, gathered by the Agent
+   * capacity workflow) lists pull requests with their diffs, CI runner waits and main-branch run
+   * results; the state file is the previous run's capacity.json (absent: normal). Writes
+   * capacity.json and capacity.md to the output directory.
+   */
+  private static int capacity(Path project, String[] args, Env env) throws IOException {
+    String input = option(args, "--input", "");
+    String out = option(args, "--out", "");
+    if (input.isBlank() || out.isBlank()) {
+      System.err.println(
+          "usage: review.sh capacity --input FILE --out DIR [--state FILE] [--prefix DIR/]"
+              + " [--now ISO-8601]");
+      return 2;
+    }
+    JsonNode registry =
+        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    Capacity.Config config = Capacity.Config.from(registry);
+    ReviewPlan classifier = new ReviewPlan(registry);
+    Path inputFile = Path.of(input);
+    JsonNode data = JSON.readTree(Files.readString(inputFile));
+    String nowText = option(args, "--now", data.path("now").asString(""));
+    Instant now = nowText.isBlank() ? Instant.now() : Instant.parse(nowText);
+    String prefix = option(args, "--prefix", "");
+    List<Capacity.PullRequest> pullRequests = new ArrayList<>();
+    for (JsonNode pr : data.path("pull_requests")) {
+      if (pr.path("draft").asBoolean(false)) {
+        continue; // not ready for review: no demand yet
+      }
+      String diffFile = pr.path("diff").asString("");
+      ReviewPlan.Risk tier = ReviewPlan.Risk.LOW; // an unreadable diff still needs a human
+      if (!diffFile.isBlank()) {
+        Path diff = inputFile.toAbsolutePath().getParent().resolve(diffFile).normalize();
+        if (diff.startsWith(inputFile.toAbsolutePath().getParent()) && Files.isRegularFile(diff)) {
+          tier =
+              classifier
+                  .classify(Capacity.within(Git.parse(Files.readString(diff)), prefix))
+                  .risk();
+        }
+      }
+      pullRequests.add(
+          new Capacity.PullRequest(
+              pr.path("number").asInt(),
+              Instant.parse(pr.path("created_at").asString()),
+              tier,
+              "OPEN".equalsIgnoreCase(pr.path("state").asString(""))));
+    }
+    List<Duration> waits = new ArrayList<>();
+    data.path("ci_waits_seconds").forEach(w -> waits.add(Duration.ofSeconds(w.asLong())));
+    List<Boolean> failed = new ArrayList<>();
+    data.path("main_runs")
+        .forEach(r -> failed.add("failure".equals(r.path("conclusion").asString(""))));
+    Capacity.Signals signals = Capacity.signals(config, pullRequests, waits, failed, now);
+
+    Capacity.Memory before = Capacity.Memory.START;
+    List<JsonNode> history = new ArrayList<>();
+    String stateFile = option(args, "--state", "");
+    if (!stateFile.isBlank() && Files.isRegularFile(Path.of(stateFile))) {
+      JsonNode previous = JSON.readTree(Files.readString(Path.of(stateFile)));
+      try {
+        String since = previous.path("recovery_since").asString("");
+        before =
+            new Capacity.Memory(
+                Capacity.State.valueOf(
+                    previous.path("state").asString("normal").toUpperCase(java.util.Locale.ROOT)),
+                since.isBlank() ? null : Instant.parse(since));
+        previous.path("history").forEach(history::add);
+      } catch (RuntimeException e) {
+        System.err.println("capacity: previous state unreadable, starting from normal");
+      }
+    }
+    Capacity.Decision decision = Capacity.decide(config, before, signals.pressure(), now);
+
+    ObjectNode state = JSON.createObjectNode();
+    state.put("generated_at", now.toString());
+    state.put("state", decision.state().key());
+    state.put("admission", decision.state().admission);
+    state.put("action", decision.state().action);
+    state.put("pressure", Math.round(decision.pressure() * 10) / 10.0);
+    state.put("driver", signals.driver());
+    state.put("why", decision.why());
+    if (decision.recoverySince() != null) {
+      state.put("recovery_since", decision.recoverySince().toString());
+    }
+    ObjectNode signalNode = state.putObject("signals");
+    for (Capacity.Signal s :
+        List.of(signals.review(), signals.ciQueue(), signals.changeFailure())) {
+      ObjectNode n = signalNode.putObject(s.name().replace(' ', '_'));
+      n.put("measured", s.measured());
+      n.put("target", s.target());
+      n.put("known", s.known());
+      n.put("load", Math.round(s.percent() * 10) / 10.0);
+    }
+    state.put("open_pull_requests", signals.backlog());
+    ObjectNode reading = JSON.createObjectNode();
+    reading.put("at", now.toString());
+    reading.put("pressure", Math.round(decision.pressure() * 10) / 10.0);
+    reading.put("state", decision.state().key());
+    history.add(reading);
+    var kept = history.subList(Math.max(0, history.size() - 48), history.size());
+    state.putArray("history").addAll(kept);
+
+    List<String> rows = new ArrayList<>();
+    for (JsonNode h : kept.subList(Math.max(0, kept.size() - 12), kept.size())) {
+      rows.add(
+          "| "
+              + IndependentReview.safe(h.path("at").asString(), 40)
+              + " | "
+              + Capacity.percent(h.path("pressure").asDouble())
+              + " | "
+              + IndependentReview.safe(h.path("state").asString(), 20)
+              + " |");
+    }
+    String report = Capacity.report(config, signals, decision, rows);
+    Path dir = Path.of(out);
+    Files.createDirectories(dir);
+    Files.writeString(
+        dir.resolve("capacity.json"),
+        JSON.writerWithDefaultPrettyPrinter().writeValueAsString(state) + "\n");
+    Files.writeString(dir.resolve("capacity.md"), report);
+    System.out.print(report);
+    appendSummary(report, env.variables());
+    return 0;
   }
 
   private static String readEnvFile(String name) throws IOException {
