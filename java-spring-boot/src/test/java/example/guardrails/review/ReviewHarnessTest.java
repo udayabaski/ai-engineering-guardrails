@@ -607,6 +607,82 @@ class ReviewHarnessTest {
   }
 
   @Test
+  void thePolicyCommandChecksTheRouteAndHonoursTheMode(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Files.createDirectories(repo.resolve("docs"));
+    Files.writeString(
+        repo.resolve("guardrails.yaml"),
+        Files.readString(Path.of("guardrails.yaml"))
+            .replace("policy_mode: advisory", "policy_mode: enforce"));
+    Path service = repo.resolve("src/main/java/a/service/Orders.java");
+    Files.createDirectories(service.getParent());
+    Files.writeString(service, "class Orders {}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    commit(git, service, "class Orders {\n  @Transactional void place() {}\n}\n"); // medium
+    String head = git.head();
+    String approval =
+        "{\"author\":\"lead\",\"state\":\"APPROVED\",\"commit_id\":\""
+            + head
+            + "\",\"role\":\"admin\"}\n";
+    String[] policy = {"policy", "--base", "main"};
+
+    assertThat(ReviewCli.run(repo, policy, empty(), policyEnv(repo, "", "")))
+        .as("enforce, no approval")
+        .isEqualTo(1);
+    assertThat(ReviewCli.run(repo, policy, empty(), policyEnv(repo, approval, "")))
+        .as("enforce, an approval of HEAD (head taken from git)")
+        .isZero();
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"policy", "--base", "main", "--suggest", "critical"},
+                empty(),
+                policyEnv(repo, approval, "")))
+        .as("a suggestion raises medium to critical: two approvals and a proposal")
+        .isEqualTo(1);
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"policy", "--base", "main", "--suggest", "very_low"},
+                empty(),
+                policyEnv(repo, "", "")))
+        .as("a lower suggestion cannot waive the approval")
+        .isEqualTo(1);
+    assertThat(
+            ReviewCli.run(
+                repo,
+                new String[] {"plan", "--base", "main", "--suggest", "bogus"},
+                empty(),
+                policyEnv(repo, "", "")))
+        .as("an unknown tier is a usage error")
+        .isEqualTo(2);
+
+    // Advisory mode reports and passes.
+    Files.writeString(
+        repo.resolve("guardrails.yaml"),
+        Files.readString(repo.resolve("guardrails.yaml"))
+            .replace("policy_mode: enforce", "policy_mode: advisory"));
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "mode");
+    assertThat(ReviewCli.run(repo, policy, empty(), policyEnv(repo, "", ""))).isZero();
+  }
+
+  private static ReviewCli.Env policyEnv(Path repo, String reviews, String description) {
+    return new ReviewCli.Env(
+        (p, t, r, l, d) -> {},
+        "",
+        "author",
+        Duration.ofMinutes(20),
+        repo.resolve("target/logs"),
+        reviews,
+        description,
+        "");
+  }
+
+  @Test
   void theGateRunsCitedEvidenceAndReadsApprovalsForThisDiff(@TempDir Path repo) throws Exception {
     Git git = new Git(repo);
     assumeTrue(gitAvailable(git), "git is required");

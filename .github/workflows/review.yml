@@ -143,17 +143,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-        # Each human review in submission order, with the reviewer's permission on this repository
-        # (a member of the organization without access has none). The gate ignores the author.
+        # Each human review with its time and id (the check orders by them, not by line), and the
+        # reviewer's permission on this repository (an organization member without access has
+        # none). The check ignores the author.
         run: |
           raw="$RUNNER_TEMP/reviews-raw.jsonl"
           gh api --paginate "repos/$REPO/pulls/$PR/reviews?per_page=100" \
             --jq '.[] | select(.user.type == "User")
-                  | {author: .user.login, state: .state, commit_id: .commit_id} | @json' > "$raw"
+                  | {author: .user.login, state: .state, commit_id: .commit_id,
+                     submitted_at: .submitted_at, id: .id} | @json' > "$raw"
           : > "$RUNNER_TEMP/risk-reviews.jsonl"
           for login in $(jq -r '.author' "$raw" | sort -u); do
             [[ "$login" =~ ^[A-Za-z0-9-]+$ ]] || continue
-            role=$(gh api "repos/$REPO/collaborators/$login/permission" --jq '.role_name') || role=none
+            # 404: not a collaborator (no permission). Any other error fails the job rather than
+            # silently dropping an approval. A custom role counts by its base permission.
+            if perm=$(gh api "repos/$REPO/collaborators/$login/permission" 2>"$RUNNER_TEMP/perm.err"); then
+              role=$(jq -r 'if (.role_name | IN("admin", "maintain", "write")) then .role_name
+                            elif .permission == "admin" or .permission == "write" then .permission
+                            else "none" end' <<< "$perm")
+            elif grep -q 'HTTP 404' "$RUNNER_TEMP/perm.err"; then
+              role=none
+            else
+              cat "$RUNNER_TEMP/perm.err" >&2; exit 1
+            fi
+            echo "$login: $role"
             jq -c --arg login "$login" --arg role "$role" 'select(.author == $login) | .role = $role' "$raw" \
               >> "$RUNNER_TEMP/risk-reviews.jsonl"
           done

@@ -69,7 +69,11 @@ final class ReviewPlan {
       for (JsonNode entry : registry.at(key)) {
         String path = entry.get("path").asString();
         if (entry.path("hook").asBoolean() && !excluded.contains(path)) {
-          protectedGlobs.add(path.endsWith("/") ? path + "**" : path);
+          // The registry's globs follow the edit hook (a bash case pattern), where "*" crosses "/":
+          // src/test/java/*/ArchitectureTest.java must match
+          // .../example/guardrails/ArchitectureTest.java.
+          String glob = path.replaceAll("(?<!\\*)\\*(?!\\*)", "**");
+          protectedGlobs.add(glob.endsWith("/") ? glob + "**" : glob);
         }
       }
     }
@@ -79,10 +83,14 @@ final class ReviewPlan {
     Map<String, List<String>> areaReasons = new TreeMap<>();
     List<String> tierReasons = new ArrayList<>();
     Risk risk;
-    if (files.stream().allMatch(this::isVeryLow)) {
+    if (files.isEmpty()) {
+      // Nothing in this project changed, as far as the diff shows: a change outside it (in a
+      // monorepo), or only review records. Fail safe: a human looks.
+      risk = Risk.LOW;
+      tierReasons.add("no change in this project's diff (default: low)");
+    } else if (files.stream().allMatch(this::isVeryLow)) {
       risk = Risk.VERY_LOW;
-      tierReasons.add(
-          files.isEmpty() ? "empty change" : "every changed file is on the very-low allowlist");
+      tierReasons.add("every changed file is on the very-low allowlist");
     } else {
       risk = Risk.LOW;
       files.stream()
@@ -189,9 +197,13 @@ final class ReviewPlan {
     return new Plan(plan.risk(), plan.areas(), plan.reviewers(), reasons);
   }
 
+  /** Allowlisted, and not under src/main (Markdown there can be a runtime resource or template). */
   private boolean isVeryLow(ChangedFile file) {
     return file.paths().stream()
         .allMatch(path -> {
+          if (path.contains("src/main/")) {
+            return false;
+          }
           for (JsonNode glob : review.path("very_low_paths")) {
             if (matches(glob.asString(), path)) {
               return true;

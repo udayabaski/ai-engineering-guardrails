@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -48,19 +49,34 @@ public final class ReviewCli {
   /**
    * What the gate takes from its surroundings, so a test can supply it: how cited tests run, the
    * pull request's approval comments (JSON lines) and author, the time all evidence runs share, and
-   * where a local gate run (no --evidence-dir) keeps their reports and logs.
+   * where a local gate run (no --evidence-dir) keeps their reports and logs; and for the risk
+   * policy, the pull request's reviews (JSON lines), its description and its head commit (blank:
+   * HEAD).
    */
   record Env(
       TestEvidence.Runner runner,
       String approvalComments,
       String pullRequestAuthor,
       Duration evidenceBudget,
-      Path localEvidence) {
+      Path localEvidence,
+      String riskReviews,
+      String riskDescription,
+      String riskHead) {
+
+    Env(
+        TestEvidence.Runner runner,
+        String approvalComments,
+        String pullRequestAuthor,
+        Duration evidenceBudget,
+        Path localEvidence) {
+      this(runner, approvalComments, pullRequestAuthor, evidenceBudget, localEvidence, "", "", "");
+    }
 
     /**
      * The workflow's environment: REVIEW_APPROVALS names the comments file, REVIEW_PR_AUTHOR the
      * pull request author, REVIEW_EVIDENCE_MINUTES the evidence budget (default 20, below the job's
-     * 30-minute limit so the gate always reports).
+     * 30-minute limit so the gate always reports); RISK_REVIEWS and RISK_PR_BODY name the reviews
+     * and description files, RISK_HEAD_SHA the head commit.
      */
     static Env fromSystem(Path project) throws IOException {
       String file = System.getenv("REVIEW_APPROVALS");
@@ -71,7 +87,10 @@ public final class ReviewCli {
           file == null || file.isBlank() ? "" : Files.readString(Path.of(file)),
           author == null ? "" : author,
           Duration.ofMinutes(minutes == null || minutes.isBlank() ? 20 : Long.parseLong(minutes)),
-          project.resolve("target/review-evidence"));
+          project.resolve("target/review-evidence"),
+          readEnvFile("RISK_REVIEWS"),
+          readEnvFile("RISK_PR_BODY"),
+          Objects.requireNonNullElse(System.getenv("RISK_HEAD_SHA"), ""));
     }
   }
 
@@ -91,7 +110,15 @@ public final class ReviewCli {
     Plan plan = new ReviewPlan(registry).classify(Git.parse(diff));
     String suggested = option(args, "--suggest", "");
     if (!suggested.isBlank()) {
-      plan = ReviewPlan.raise(plan, ReviewPlan.Risk.parse(suggested));
+      ReviewPlan.Risk tier;
+      try {
+        tier = ReviewPlan.Risk.parse(suggested);
+      } catch (IllegalArgumentException e) {
+        System.err.println(
+            "--suggest must be one of very_low, low, medium, high, critical; got " + suggested);
+        return 2;
+      }
+      plan = ReviewPlan.raise(plan, tier);
     }
     return switch (command) {
       case "plan" -> printPlan(plan, new RiskPolicy(registry).route(plan));
@@ -293,17 +320,14 @@ public final class ReviewCli {
    */
   private static int policy(Path project, Git git, JsonNode registry, Plan plan, Env env)
       throws Exception {
-    String reviews = readEnvFile("RISK_REVIEWS");
-    String body = readEnvFile("RISK_PR_BODY");
-    String head = System.getenv("RISK_HEAD_SHA");
     RiskPolicy.Result result =
         new RiskPolicy(registry)
             .check(
                 plan,
-                reviews,
+                env.riskReviews(),
                 env.pullRequestAuthor(),
-                head == null || head.isBlank() ? git.head() : head,
-                body,
+                env.riskHead().isBlank() ? git.head() : env.riskHead(),
+                env.riskDescription(),
                 project);
     String report = RiskPolicy.report(plan, result);
     System.out.print(report);

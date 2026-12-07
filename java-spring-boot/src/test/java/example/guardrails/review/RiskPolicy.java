@@ -60,6 +60,7 @@ final class RiskPolicy {
 
   private static final Set<String> WRITE = Set.of("write", "maintain", "admin");
   private static final Set<String> MAINTAIN = Set.of("maintain", "admin");
+  private static final Pattern FENCE = Pattern.compile("(?ms)^\\s*(```|~~~).*?^\\s*\\1[^\\n]*$");
   private static final Pattern HEADING = Pattern.compile("(?m)^#{1,6}\\s+(.+?)\\s*#*\\s*$");
 
   private final JsonNode review;
@@ -142,30 +143,55 @@ final class RiskPolicy {
     return new Result(route, approvers, satisfied, missing, ok || !route.enforce());
   }
 
-  /** The problem with the linked design proposal, if any. */
+  /**
+   * The problem with the linked design proposal, if any. Any link ending in {@code
+   * <directory><name>.md} counts (a relative path, a repository-root path, a Markdown link or a
+   * GitHub URL); the file is looked up in the change's tree (the pull request's head, so a proposal
+   * merged earlier also counts). The first link that holds satisfies the check; otherwise the first
+   * link's problem is reported.
+   */
   Optional<String> checkProposal(String description, Path project) {
     String dir = review.at("/design_proposal/directory").asString("docs/proposals/");
     Matcher link =
-        Pattern.compile("(?<![\\w/.-])" + Pattern.quote(dir) + "[\\w.-]+\\.md")
+        Pattern.compile("(?<![\\w.-])" + Pattern.quote(dir) + "([\\w.-]+\\.md)")
             .matcher(description);
-    if (!link.find()) {
-      return Optional.of(
-          "a design proposal is required: link "
-              + dir
-              + "<name>.md in the pull request description");
+    Optional<String> first = Optional.empty();
+    boolean any = false;
+    while (link.find()) {
+      any = true;
+      Optional<String> problem = checkProposalFile(dir + link.group(1), project);
+      if (problem.isEmpty()) {
+        return problem;
+      }
+      if (first.isEmpty()) {
+        first = problem;
+      }
     }
-    Path file = project.resolve(link.group()).normalize();
-    if (!file.startsWith(project.resolve(dir).normalize()) || !Files.isRegularFile(file)) {
-      return Optional.of("design proposal " + link.group() + " does not exist in this change");
-    }
+    return any
+        ? first
+        : Optional.of(
+            "a design proposal is required: link "
+                + dir
+                + "<name>.md in the pull request description");
+  }
+
+  private Optional<String> checkProposalFile(String name, Path project) {
+    Path file = project.resolve(name).normalize();
     String text;
     try {
+      // Real paths: a symbolic link in the proposal directory must not point outside it.
+      Path root = project.resolve(name).getParent().toRealPath();
+      if (!Files.isRegularFile(file) || !file.toRealPath().startsWith(root)) {
+        return Optional.of("design proposal " + name + " does not exist in this change");
+      }
       text = Files.readString(file);
     } catch (IOException e) {
-      return Optional.of("design proposal " + link.group() + " cannot be read");
+      return Optional.of("design proposal " + name + " does not exist in this change");
     }
+    // Headings inside fenced code blocks are examples, not sections.
+    String prose = FENCE.matcher(text).replaceAll("");
     Set<String> headings = new TreeSet<>();
-    Matcher m = HEADING.matcher(text);
+    Matcher m = HEADING.matcher(prose);
     while (m.find()) {
       headings.add(m.group(1).strip().toLowerCase(Locale.ROOT));
     }
@@ -178,16 +204,20 @@ final class RiskPolicy {
     return absent.isEmpty()
         ? Optional.empty()
         : Optional.of(
-            "design proposal " + link.group() + " lacks section(s): " + String.join(", ", absent));
+            "design proposal " + name + " lacks section(s): " + String.join(", ", absent));
   }
 
   /**
    * Each reviewer's latest decisive review (approved, changes requested or dismissed; a comment
    * does not change a decision). Ignores the pull request author, bots and unreadable lines.
+   * "Latest" is by submitted_at, then review id, never by line order: an older approval must not
+   * replace a newer request for changes however the API pages arrive. Lines without either field
+   * fall back to their order.
    */
   static Map<String, Review> latestDecisive(String reviewLines, String pullRequestAuthor) {
     JsonMapper json = JsonMapper.builder().build();
     Map<String, Review> latest = new LinkedHashMap<>();
+    Map<String, String> latestAt = new LinkedHashMap<>();
     for (String line : reviewLines.split("\n")) {
       if (line.isBlank()) {
         continue;
@@ -206,9 +236,18 @@ final class RiskPolicy {
           || !Set.of("APPROVED", "CHANGES_REQUESTED", "DISMISSED").contains(state)) {
         continue;
       }
-      // Reviews arrive in submission order, so a later decision replaces an earlier one.
+      String key = author.toLowerCase(Locale.ROOT);
+      // ISO-8601 UTC timestamps sort as text; the id (zero-padded) breaks ties.
+      String at =
+          node.path("submitted_at").asString("")
+              + String.format(Locale.ROOT, "%020d", node.path("id").asLong(0));
+      String previous = latestAt.get(key);
+      if (previous != null && at.compareTo(previous) < 0) {
+        continue;
+      }
+      latestAt.put(key, at);
       latest.put(
-          author.toLowerCase(Locale.ROOT),
+          key,
           new Review(
               author,
               state,

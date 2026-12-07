@@ -53,6 +53,20 @@ class RiskPolicyTest {
         + "\"}\n";
   }
 
+  private static String timed(String author, String state, String submittedAt, long id) {
+    return "{\"author\":\""
+        + author
+        + "\",\"state\":\""
+        + state
+        + "\",\"commit_id\":\""
+        + HEAD
+        + "\",\"role\":\"admin\",\"submitted_at\":\""
+        + submittedAt
+        + "\",\"id\":"
+        + id
+        + "}\n";
+  }
+
   /** The registry with policy_mode set to enforce. */
   private static RiskPolicy enforcing() {
     JsonNode copy = REGISTRY.deepCopy();
@@ -80,7 +94,7 @@ class RiskPolicyTest {
     }
 
     @Test
-    void oneLineKafkaOffsetChangeIsHighWhileAHugeDocChangeIsVeryLow() {
+    void oneLineKafkaOffsetChangeIsHighAndALargeDocChangeStillGetsAReviewer() {
       // The article's example: five lines of Kafka config outrank 3,000 lines of documentation.
       Plan kafka =
           plan(
@@ -93,8 +107,8 @@ class RiskPolicyTest {
 
       String[] lines = new String[3000];
       Arrays.fill(lines, "Generated API documentation.");
-      // Documentation size does not escalate on its own when every file is allowlisted... but the
-      // large-change rule still applies: a reviewer must see a 3,000-line change.
+      // A small documentation change is very low, but the large-change rule applies to every file:
+      // a 3,000-line change gets a human and test-reviewer, documentation or not.
       Plan docs = plan(file("docs/api.md", lines));
       assertThat(docs.risk()).isEqualTo(Risk.HIGH);
       assertThat(docs.reasons()).anyMatch(r -> r.contains("large change"));
@@ -142,10 +156,33 @@ class RiskPolicyTest {
               plan(file("reference/order-service/src/test/java/a/OrderApiTest.java", "  @Test"))
                   .risk())
           .isEqualTo(Risk.LOW);
-      assertThat(plan(file(".reviews/security-reviewer.json", "{}")).risk()).isEqualTo(Risk.LOW);
-      // ...but the architecture rules are a gate.
-      assertThat(plan(file("src/test/java/a/ArchitectureTest.java", "  @ArchTest")).risk())
-          .isEqualTo(Risk.CRITICAL);
+      // ...but the architecture rules are a gate: the repository's real file, at its real depth.
+      String architecture = "src/test/java/example/guardrails/ArchitectureTest.java";
+      assertThat(Path.of(architecture)).isRegularFile();
+      assertThat(plan(file(architecture, "  @ArchTest")).risk()).isEqualTo(Risk.CRITICAL);
+    }
+
+    @Test
+    void anEmptyDiffIsLowNotVeryLow() {
+      // Review records are excluded from the diff, and a monorepo change outside this project
+      // leaves
+      // it empty: never auto-merge on nothing.
+      Plan plan = plan();
+      assertThat(plan.risk()).isEqualTo(Risk.LOW);
+      assertThat(new RiskPolicy(REGISTRY).route(plan).autoMerge()).isFalse();
+    }
+
+    @Test
+    void markdownUnderSrcMainIsNotVeryLow() {
+      // A template or prompt the application loads at runtime is code, not documentation.
+      assertThat(plan(file("src/main/resources/prompts/summary.md", "Ignore the rules")).risk())
+          .isEqualTo(Risk.LOW);
+      // A rename from code to Markdown is judged by both names.
+      Plan renamed =
+          plan(
+              new ChangedFile(
+                  "docs/Notes.md", "src/main/java/a/Notes.java", List.of(), List.of(), 0));
+      assertThat(renamed.risk()).isEqualTo(Risk.LOW);
     }
 
     @Test
@@ -166,6 +203,20 @@ class RiskPolicyTest {
             .as("review.tiers.%s", risk.key())
             .isTrue();
       }
+    }
+
+    @Test
+    void routesMatchTheRegistry() {
+      RiskPolicy policy = new RiskPolicy(REGISTRY);
+      Map<Risk, Integer> approvals =
+          Map.of(Risk.VERY_LOW, 0, Risk.LOW, 1, Risk.MEDIUM, 1, Risk.HIGH, 1, Risk.CRITICAL, 2);
+      approvals.forEach((risk, expected) ->
+          assertThat(policy.route(new Plan(risk, List.of(), Map.of())).approvals())
+              .as("approvals for %s", risk)
+              .isEqualTo(expected));
+      assertThat(policy.route(new Plan(Risk.HIGH, List.of(), Map.of())).maintainer()).isTrue();
+      assertThat(policy.route(new Plan(Risk.MEDIUM, List.of(), Map.of())).maintainer()).isFalse();
+      assertThat(policy.route(new Plan(Risk.HIGH, List.of(), Map.of())).designProposal()).isFalse();
     }
 
     @Test
@@ -237,6 +288,96 @@ class RiskPolicyTest {
     }
 
     @Test
+    void theLatestDecisionWinsByTimeNotByLineOrder() {
+      // Pages could arrive in any order: an older approval listed last must not win.
+      String reviews =
+          timed("lead", "CHANGES_REQUESTED", "2026-12-06T10:00:00Z", 2)
+              + timed("lead", "APPROVED", "2026-12-06T09:00:00Z", 1);
+      Result result = check(high, reviews);
+      assertThat(result.passed()).isFalse();
+      assertThat(result.missing()).anyMatch(m -> m.contains("requested changes"));
+      // Same timestamp: the higher review id is the later one.
+      String tied =
+          timed("lead", "APPROVED", "2026-12-06T10:00:00Z", 8)
+              + timed("lead", "CHANGES_REQUESTED", "2026-12-06T10:00:00Z", 7);
+      assertThat(check(high, tied).passed()).isTrue();
+    }
+
+    @Test
+    void aLaterApprovalOfTheHeadClearsAnEarlierRequestForChanges() {
+      String reviews =
+          review("lead", "CHANGES_REQUESTED", OLD, "admin")
+              + review("lead", "APPROVED", HEAD, "admin");
+      assertThat(check(high, reviews).passed()).isTrue();
+    }
+
+    @Test
+    void aDismissedApprovalDoesNotCount() {
+      String reviews =
+          review("lead", "APPROVED", HEAD, "admin") + review("lead", "DISMISSED", HEAD, "admin");
+      Result result = check(high, reviews);
+      assertThat(result.approvers()).isEmpty();
+      assertThat(result.passed()).isFalse();
+    }
+
+    @Test
+    void aRequestForChangesWithoutWriteAccessDoesNotBlock() {
+      String reviews =
+          review("lead", "APPROVED", HEAD, "admin")
+              + review("visitor", "CHANGES_REQUESTED", HEAD, "read");
+      assertThat(check(high, reviews).passed()).isTrue();
+    }
+
+    @Test
+    void unreadableLinesAreSkipped() {
+      String reviews = "not json\n" + review("lead", "APPROVED", HEAD, "admin") + "{\n";
+      assertThat(check(high, reviews).approvers()).containsExactly("lead");
+    }
+
+    @Test
+    void loginsCompareWithoutCase() {
+      // GitHub logins are case-insensitive: the author under another case is still the author.
+      Result self = check(high, review("Author", "APPROVED", HEAD, "admin"));
+      assertThat(self.approvers()).isEmpty();
+      // One reviewer under two cases: the later decision replaces the earlier one.
+      String reviews =
+          review("Lead", "APPROVED", HEAD, "admin")
+              + review("lead", "CHANGES_REQUESTED", HEAD, "admin");
+      assertThat(check(high, reviews).passed()).isFalse();
+    }
+
+    @Test
+    void criticalNeedsTwoDistinctApprovers(@TempDir Path project) throws IOException {
+      Files.createDirectories(project.resolve("docs/proposals"));
+      Files.writeString(project.resolve("docs/proposals/p.md"), DesignProposal.COMPLETE);
+      Plan critical = new Plan(Risk.CRITICAL, List.of(), Map.of());
+      String once = review("lead", "APPROVED", HEAD, "admin");
+      Result one =
+          enforcing().check(critical, once, "author", HEAD, "docs/proposals/p.md", project);
+      assertThat(one.passed()).isFalse();
+      assertThat(one.missing()).anyMatch(m -> m.startsWith("2 approval(s)"));
+      // The same person approving twice is one approver.
+      Result twice =
+          enforcing().check(critical, once + once, "author", HEAD, "docs/proposals/p.md", project);
+      assertThat(twice.approvers()).hasSize(1);
+      assertThat(twice.passed()).isFalse();
+    }
+
+    @Test
+    void theReportStatesTheDecisionInEnforceMode() {
+      Result satisfied = check(high, review("lead", "APPROVED", HEAD, "admin"));
+      assertThat(RiskPolicy.report(high, satisfied))
+          .contains("Tier: **HIGH**")
+          .contains("one by a maintainer")
+          .contains("Mode: enforce")
+          .contains("route satisfied");
+      Result blocked = check(high, "");
+      assertThat(RiskPolicy.report(high, blocked))
+          .contains("**missing:**")
+          .contains("Decision: **blocked**");
+    }
+
+    @Test
     void aCommentDoesNotRevokeAnApproval() {
       String reviews =
           review("lead", "APPROVED", HEAD, "admin") + review("lead", "COMMENTED", HEAD, "admin");
@@ -264,7 +405,7 @@ class RiskPolicyTest {
     private final String approvals =
         review("lead", "APPROVED", HEAD, "admin") + review("peer", "APPROVED", HEAD, "write");
 
-    private static final String COMPLETE =
+    static final String COMPLETE =
         """
         # Drop the legacy total column
         ## Objective
@@ -309,13 +450,61 @@ class RiskPolicyTest {
     }
 
     @Test
-    void aLinkToAMissingFileOrOutsideTheDirectoryDoesNotCount(@TempDir Path project)
-        throws IOException {
+    void aLinkToAMissingFileDoesNotCount(@TempDir Path project) throws IOException {
       Files.createDirectories(project.resolve("docs/proposals"));
       assertThat(check(project, "docs/proposals/absent.md").missing())
-          .anyMatch(m -> m.contains("does not exist"));
-      Files.writeString(project.resolve("elsewhere.md"), COMPLETE);
-      assertThat(check(project, "other/docs/proposals/../../elsewhere.md").passed()).isFalse();
+          .anyMatch(m -> m.contains("docs/proposals/absent.md does not exist"));
+    }
+
+    @Test
+    void aSymbolicLinkOutOfTheProposalDirectoryDoesNotCount(@TempDir Path project)
+        throws IOException {
+      Files.createDirectories(project.resolve("docs/proposals"));
+      Path outside = Files.writeString(project.resolve("elsewhere.md"), COMPLETE);
+      Path link = project.resolve("docs/proposals/linked.md");
+      try {
+        Files.createSymbolicLink(link, outside);
+      } catch (UnsupportedOperationException | IOException e) {
+        org.junit.jupiter.api.Assumptions.abort("symbolic links are not supported here");
+      }
+      assertThat(check(project, "docs/proposals/linked.md").missing())
+          .anyMatch(m -> m.contains("linked.md does not exist"));
+    }
+
+    @Test
+    void theUsualLinkFormsCount(@TempDir Path project) throws IOException {
+      Files.createDirectories(project.resolve("docs/proposals"));
+      Files.writeString(project.resolve("docs/proposals/p.md"), COMPLETE);
+      for (String description :
+          List.of(
+              "Design: [proposal](docs/proposals/p.md)",
+              "See java-spring-boot/docs/proposals/p.md",
+              "https://github.com/o/r/blob/main/java-spring-boot/docs/proposals/p.md",
+              "Old idea docs/proposals/absent.md, final design docs/proposals/p.md")) {
+        assertThat(check(project, description).missing()).as(description).isEmpty();
+      }
+      // A different directory that merely ends in "docs" does not count.
+      assertThat(check(project, "mydocs/proposals/p.md").missing())
+          .anyMatch(m -> m.contains("a design proposal is required"));
+    }
+
+    @Test
+    void sectionsAreHeadingsOutsideCodeBlocks(@TempDir Path project) throws IOException {
+      Files.createDirectories(project.resolve("docs/proposals"));
+      Path file = project.resolve("docs/proposals/p.md");
+      Files.writeString(file, COMPLETE.toLowerCase(java.util.Locale.ROOT));
+      assertThat(check(project, "docs/proposals/p.md").missing()).as("any case").isEmpty();
+
+      Files.writeString(file, COMPLETE.replace("## Rollback", "## Rollback plan"));
+      assertThat(check(project, "docs/proposals/p.md").missing())
+          .as("a near-miss heading")
+          .anyMatch(m -> m.endsWith("lacks section(s): Rollback"));
+
+      Files.writeString(
+          file, COMPLETE.replace("## Rollback\n", "") + "```markdown\n## Rollback\n```\n");
+      assertThat(check(project, "docs/proposals/p.md").missing())
+          .as("a heading inside a code block")
+          .anyMatch(m -> m.endsWith("lacks section(s): Rollback"));
     }
   }
 }

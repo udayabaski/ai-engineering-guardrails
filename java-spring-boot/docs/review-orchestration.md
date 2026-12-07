@@ -31,8 +31,8 @@ offset setting outranks 3,000 lines of documentation.
 
 | Tier | When | Route (`review.tiers`) |
 |---|---|---|
-| `very_low` | Every changed file is on `very_low_paths` (Markdown, images, `LICENSE`) | Checks only; eligible for auto-merge |
-| `low` | Anything else no trigger matches, including test-only changes. **An unknown change gets a human** | 1 approval |
+| `very_low` | Every changed file is on `very_low_paths` (Markdown, images, `LICENSE`) and none is under `src/main/` (a Markdown template there is code). The large-change rule still applies | Checks only; eligible for auto-merge |
+| `low` | Anything else no trigger matches, including test-only changes and an empty diff (a change outside this project, in a monorepo). **An unknown change gets a human** | 1 approval |
 | `medium` | A medium trigger: persistence, concurrency, public API, dependencies, operations | 1 approval (plus the area's AI reviewers) |
 | `high` | A high trigger (authentication, authorization, messaging such as `enable-auto-commit`), more than `large_change_lines`, or a `high_risk_paths` entry | 1 approval by a maintainer; test-reviewer |
 | `critical` | A critical trigger (irreversible data operations such as `DROP COLUMN`, financial calculations such as `RoundingMode`), or a change to a gate | 2 approvals, one by a maintainer; a design proposal; test-reviewer |
@@ -41,7 +41,9 @@ A **gate** is a protected path with `hook: true` (the build, the registry, CI, C
 reviewers, the skills, the instructions, `ArchitectureTest`): changing one changes the definition of
 success. Paths that only need a code owner (all of `src/test/`, `.reviews/`) are reviewed but are not
 critical on their own, and `critical_excludes` lists hooked paths that are ordinary work (the
-reference service's tests). `pom.xml` is a gate, so a dependency bump is critical too; splitting
+reference service's tests). The registry's globs follow the edit hook's bash patterns, where `*`
+crosses `/`: `src/test/java/*/ArchitectureTest.java` matches the real
+`src/test/java/example/guardrails/ArchitectureTest.java`. `pom.xml` is a gate, so a dependency bump is critical too; splitting
 plugin changes from version bumps by content is a planned refinement.
 
 Each matched trigger raises the tier to its level; the tier never goes down. A model may **suggest**
@@ -149,8 +151,10 @@ against the pull request, reading its reviews and description **when the job run
    approval); a request for changes from such a person blocks.
 2. **Maintainer** (high, critical): one approver has maintain or admin permission. This stands in for
    domain and architecture review until approvers can be teams, which needs an organization.
-3. **Design proposal** (critical): the description links `docs/proposals/<name>.md`, the file exists
-   in the change, and it has a heading for every section in `review.design_proposal.sections`
+3. **Design proposal** (critical): the description links `docs/proposals/<name>.md` (a relative or
+   repository-root path, a Markdown link or a GitHub URL; the first link that holds counts), the
+   file exists in the pull request's tree (a proposal merged earlier counts; a symbolic link out of
+   the directory does not), and it has a heading, outside code blocks, for every section in `review.design_proposal.sections`
    (objective, scope, architecture, data, failure handling, compatibility, testing, rollback,
    rollout). The check proves a proposal exists at merge time; reviewing it before implementation
    starts is a process the check cannot see.
@@ -165,6 +169,21 @@ satisfied; after approving, re-run the job.
 ```sh
 RISK_REVIEWS=reviews.jsonl RISK_PR_BODY=body.md REVIEW_PR_AUTHOR=someone tools/review/review.sh policy
 ```
+
+### Before switching to enforce
+
+Advisory mode is safe as it stands. Two gaps must close before `policy_mode: enforce` is trusted:
+
+- **The pull request grades itself.** The job builds the harness and reads `review.tiers` and
+  `policy_mode` from the pull request's own tree, like the Review coverage job. Editing
+  `src/test/.../review/` is low risk to the classifier (tests need a code owner, but are not a
+  gate), so a change to `RiskPolicy` could pass its own check. Until the harness and the registry are
+  read from the base commit, enforcement depends on the branch rule "Require review from Code Owners"
+  (`.github/rulesets/main-code-owner-review.json`).
+- **A green result can go stale.** The job runs on `pull_request` events only. A request for changes
+  or a dismissed approval after it passed does not re-run it, so the gate stays green. Add a
+  `pull_request_review` trigger (submitted, dismissed) that re-evaluates the policy, or keep the
+  ruleset's own approval count and stale-approval dismissal as the blocking layer.
 
 ## Limits (version 1)
 
