@@ -443,6 +443,108 @@
         }
       }
     },
+    "capacity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Agent capacity controller (docs/capacity-controller.md): how much new agent work may start, from review demand, CI queue time and change failure rate, with hysteresis.",
+      "properties": {
+        "reviewers": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "c: people who review pull requests"
+        },
+        "review_minutes_per_day": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Review time each reviewer has per day (with reviewers: c x mu, in minutes)"
+        },
+        "review_minutes": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Human review minutes a pull request of each tier costs",
+          "properties": {
+            "very_low": {
+              "type": "number",
+              "minimum": 0
+            },
+            "low": {
+              "type": "number",
+              "minimum": 0
+            },
+            "medium": {
+              "type": "number",
+              "minimum": 0
+            },
+            "high": {
+              "type": "number",
+              "minimum": 0
+            },
+            "critical": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "window_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Calendar days over which arrivals (lambda) are counted, per working day"
+        },
+        "ci_queue_target_minutes": {
+          "type": "number",
+          "minimum": 0.1
+        },
+        "change_failure_target": {
+          "type": "number",
+          "minimum": 0.001
+        },
+        "bands": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "hold": {
+              "type": "number",
+              "minimum": 0
+            },
+            "finish": {
+              "type": "number",
+              "minimum": 0
+            },
+            "throttle": {
+              "type": "number",
+              "minimum": 0
+            },
+            "pause": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "recovery_below": {
+          "type": "number",
+          "minimum": 0
+        },
+        "recovery_window_minutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_recovery_readings": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Readings below recovery_below needed inside the window before resuming"
+        },
+        "max_reading_gap_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A longer gap between readings restarts the recovery window"
+        },
+        "min_main_runs": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Completed main-branch runs needed before the change failure rate counts"
+        }
+      }
+    },
     "protected_paths": {
       "type": "array",
       "items": {

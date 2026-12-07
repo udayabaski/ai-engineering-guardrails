@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ## Unreleased
 
 ### Added
+- Agent capacity controller ([capacity-controller.md](java-spring-boot/docs/capacity-controller.md);
+  `review.sh capacity`, the `Agent capacity` workflow): review demand rho weighted by risk tier, CI
+  queue time and change failure rate set a pressure; the bands (60/75/85/100%) and a recovery window
+  below 70% decide the admission for new agent work (`open`, `hold`, `finish-first`, `throttled`,
+  `paused`). Agents check it with `tools/review/capacity-status.sh` before starting new noncritical
+  work. The article's illustrative day is a test.
 - Risk tiers and risk-based routing ([review-orchestration.md](java-spring-boot/docs/review-orchestration.md#risk-tiers)):
   the classifier assigns `very_low`, `low`, `medium`, `high` or `critical`. Only allowlisted files
   (documentation) are very low, an unknown change defaults to low (a human), and a change to a gate is

@@ -1,69 +1,28 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Final review at HEAD 98cccec. Since 1614dab the Java project changed only in java-spring-boot/.reviews/*.json (recorded reviews). No source or test changed, so the Java results from 1614dab still apply. IndependentReviewTest (43 tests, 0 skipped), ReviewHarnessTest and RiskPolicyTest pass. I also checked that these mutations in a scratchpad copy are caught by failing tests: removing the descendants() kill, raising the budget clamp to 25, and all the earlier blocking, escaping, input, provider and config mutations. 98cccec is verified: the 32 Python tests pass. In a scratchpad copy, dropping scripts/validate-configurations.py from the ownership list fails test_validate_configurations.py, and so does dropping java-spring-boot/.github/workflows/review.yml. I found no open defects. Shell logic inside the workflow remains untested and is listed under unverified areas.",
+  "summary" : "Round 5, commit 3cd05ac. CapacityTest (37 tests) passes when run offline in a copy of the project outside the repository; the repository itself was not changed (git status is clean). I re-ran the full set of mutants in that copy, plus 3 new ones for persisting last_complete_reading: reading generated_at instead, writing now instead of decision.at(), and dropping the generated_at fallback for older state files. All 61 applicable mutants are killed; incompleteRunsDoNotBridgeTheGapAcrossRuns kills the first two and aWeekendSilenceRestartsTheWindowAcrossRuns kills the third. The round-4 defect, incomplete runs bridging the gap between processes, is fixed and proven. The only survivors are equivalent: pctRound gives the same rank as ceil on the tested sizes; unknownCi100 because the known filter is tested directly; lowWeight0 and yamlWeightIgnored because guardrails.yaml repeats the code defaults; twoArgMemoryZero, a constructor used only by tests; and rankRecoveringAsFinish, covered by restartsRecovery. The rules the brief asked about are each killed by at least one test: bands, >= vs >, the 70% threshold, the window and its restart, the PAUSE escape, max over known signals, tier weights, drafts, working days, the percentile, diff path confinement, state across runs, history of 48, config validation, min readings, the gap and its boundary, min_main_runs, incomplete data and --print-window.",
   "findings" : [ {
-    "policy_id" : "REL-003",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ModelClient.java",
-    "line" : 280,
-    "category" : "PROCESS_TREE_AND_DEADLINE_VERIFIED",
-    "description" : "Verified across rounds by mutation: these mutations make tests fail: removing the command provider's process-tree kill, the timeout and exit-code checks, the run-wide deadline, or the budget clamp (20 minutes, below the Review step's 22). The process-tree test checks the child by pid and skips, rather than passing falsely, when the wrapper cannot start in time.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "IndependentReviewTest"
-    }
-  }, {
     "policy_id" : "OTHER",
-    "severity" : "LOW",
+    "severity" : "MEDIUM",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/IndependentReview.java",
-    "line" : 524,
-    "category" : "BLOCKING_AND_ESCAPING_VERIFIED",
-    "description" : "Verified by mutation: these mutations make tests fail: removing blocking for an unverified HIGH or CRITICAL finding, for an incomplete review or for ESCALATE; removing the code-span escaping in safe(); removing changedFiles containment or the max_input_chars refusal; removing provider finish-reason checks, provider-switch key inheritance or key scrubbing.",
-    "recommendation" : "None.",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
+    "line" : 545,
+    "category" : "STATE_PERSISTENCE_GAP",
+    "description" : "Round-4 finding, now resolved. Previously the next run read generated_at back as lastReading, so hourly degraded runs bridged a weekend gap across processes and the controller resumed normal on Monday. The command now writes last_complete_reading = decision.at() and reads lastReading from it, falling back to generated_at for older state files. Mutants that read generated_at instead, write now instead, or drop the fallback all fail CapacityTest.",
+    "recommendation" : "None; keep incompleteRunsDoNotBridgeTheGapAcrossRuns and aWeekendSilenceRestartsTheWindowAcrossRuns.",
     "verification" : {
       "type" : "unit-test",
       "status" : "passed",
-      "evidence" : "IndependentReviewTest"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
-    "line" : 267,
-    "category" : "REASONS_RENDER_AS_CODE_VERIFIED",
-    "description" : "Plan reasons that quote the change render as inline code in the Risk policy report. If the safe() call is removed, 'https://' and '](' appear outside code spans and reasonsQuotingTheChangeRenderAsCode, a nested test in RiskPolicyTest, fails.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "RiskPolicyTest"
-    }
-  }, {
-    "policy_id" : "SEC-005",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 395,
-    "category" : "VALIDATOR_RULE_11_VERIFIED",
-    "description" : "Validator rule 11 is covered by Python tests that fail when each check is disabled: the digest pin, key reads outside the review step, workflow-level reads, secrets[...], secrets.*, toJSON (secrets), the PASS_THROUGH match, path: trusted, entering pr/, and CODEOWNERS coverage of all three pinned paths (verified in 98cccec). Evidence is Python only: scripts/test_validate_configurations.py WorkflowsOutsideTheGate (rule-11 cases) and test_only_the_review_call_in_ci_yml_may_pass_the_model_key. The review gate runs only Maven tests, so this is marked not-applicable.",
-    "recommendation" : "None.",
-    "verification" : {
-      "type" : "static-rule",
-      "status" : "not-applicable"
+      "evidence" : "CapacityTest"
     }
   } ],
-  "unverified_areas" : [ "The review.yml Review step's shell logic (BUILD_OUTCOME, the exit-code case mapping 3 to blocked, awk mode parsing) is not run by any test.", "No test enforces that GitHub's CODEOWNERS and ruleset require code-owner review; the validator checks only that each path has an entry.", "The process-tree test was run only on macOS; Linux ProcessHandle behaviour was reasoned about.", "The full ./mvnw verify (spotless, static analysis) was not run.", "The Java tests were last run at 1614dab; at 98cccec only .reviews/*.json changed in the Java project, so they were not re-run." ],
+  "unverified_areas" : [ "Equivalent survivors left as is: pctRound, unknownCi100, lowWeight0, yamlWeightIgnored, twoArgMemoryZero (test-only constructor), rankRecoveringAsFinish", "The workflows (.github/workflows/capacity.yml and java-spring-boot/.github/workflows/capacity.yml), how they set 'degraded', pass the state file and use --print-window, and tools/review/capacity-status.sh were not executed: they need gh and network access", "Full ./mvnw verify (spotless, static analysis) was not run; only CapacityTest, offline, in a copy of the project outside the repository" ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "231621b4bf11d7024aeaf642a3d30b484f5ecbc1",
-    "base" : "cde938a9afb9dfea2122ffdf03137b7ee0e991da",
-    "diff_fingerprint" : "sha256:4e95a2954263f3d1bc3f8437ba37a82e7e983a844327afb866bc32f0c8551849",
-    "recorded_at" : "2026-12-07T14:57:38.066643Z"
+    "commit" : "3cd05ac1dc85c7bf7d531effb89b35f8c123676f",
+    "base" : "65614efb2afdffcaea335806a19b4c8a800b79d0",
+    "diff_fingerprint" : "sha256:f950891a3f884e42802deeda167ed9777a83d3b34ba6443bb988c1e60bd671a9",
+    "recorded_at" : "2026-12-07T18:08:04.502548Z"
   }
 }

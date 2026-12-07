@@ -158,6 +158,31 @@ review:
 
 # Protected paths. A trailing "/" means a directory. hook: the edit hook (.claude/hooks/protect-gates.sh)
 # asks for approval. codeowners: .github/CODEOWNERS requires code-owner review.
+# guardrails:enterprise:begin
+# Agent capacity controller (docs/capacity-controller.md; review.sh capacity, the Agent capacity
+# workflow). Agents produce changes; reviewers, CI and deployment absorb them. Pressure is the highest
+# of: review demand (rho = PRs opened per working day, each weighted by its tier's human review
+# minutes, over reviewers x review_minutes_per_day), the CI queue time (p90 runner wait over its
+# target) and the change failure rate (failed main-branch runs over its target). Bands: below hold
+# normal, hold..finish hold concurrency, finish..throttle finish existing work first, throttle..pause
+# throttle new noncritical tasks, above pause pause them. Once throttling, normal concurrency resumes
+# only after the pressure stays below recovery_below for recovery_window_minutes. Illustrative
+# defaults: calibrate against your own delivery data.
+capacity:
+  reviewers: 1
+  review_minutes_per_day: 60
+  review_minutes: {very_low: 0, low: 10, medium: 20, high: 45, critical: 90}
+  window_days: 5
+  ci_queue_target_minutes: 10
+  change_failure_target: 0.15
+  min_main_runs: 5              # fewer completed main-branch runs: the failure rate is not counted
+  bands: {hold: 60, finish: 75, throttle: 85, pause: 100}
+  recovery_below: 70
+  recovery_window_minutes: 60
+  min_recovery_readings: 2      # readings below recovery_below inside the window
+  max_reading_gap_minutes: 180  # a longer silence restarts the window (pressure was not observed)
+# guardrails:enterprise:end
+
 protected_paths:
   - {path: pom.xml, hook: true, codeowners: true}
   - {path: .mvn/, hook: true, codeowners: true}

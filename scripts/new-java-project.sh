@@ -116,7 +116,8 @@ drop_check() {
 }
 if [[ $profile != enterprise ]]; then
   strip_level enterprise
-  rm -rf tools/review .github/workflows/review.yml docs/review-orchestration.md docs/review-result.schema.json
+  rm -rf tools/review .github/workflows/review.yml .github/workflows/capacity.yml docs/review-orchestration.md \
+    docs/review-result.schema.json docs/capacity-controller.md
   find src/test -type d -name review -prune -exec rm -rf {} +
   drop_check "Review coverage"
 fi
