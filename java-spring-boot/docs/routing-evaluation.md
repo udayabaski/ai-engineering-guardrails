@@ -58,11 +58,11 @@ New rules, each a general category rather than a case, designed by reading the t
 
 | Change | Reviewer |
 |---|---|
-| `untrusted_input` (medium): deserialization, XML parsers, outbound HTTP clients, file paths, process execution, SQL built from strings | security |
+| `untrusted_input` (medium): deserialization, XML parsers, outbound HTTP clients being built, file paths, process execution, SQL concatenated into a string (not a log message, an exception type or a bound query) | security |
 | `resilience` (medium): retries, timeouts, `catch (`, opened streams and readers, connections | reliability |
 | `spring_proxies` (medium): `@Async`, cache annotations, `@Transactional`, event listeners | spring |
 | Public API also requires the security reviewer: controllers are the trust boundary | security |
-| Concurrency adds executor queues, pool sizes and `BlockingQueue`; operations adds metric builders and tags, and database migrations (a deployment risk); performance adds page requests and page size | reliability, operations, performance |
+| Concurrency adds executor queues, pool sizes and `BlockingQueue`; operations adds metric builders and database migrations (a deployment risk); performance adds page requests and page size | reliability, operations, performance |
 
 | Owning reviewer required | Before | After |
 |---|---:|---:|
@@ -82,7 +82,9 @@ some defects will only be caught by reviewing every change, or by a model sugges
 
 `catch (` is the broadest rule: it adds 4 reviews over the 66 pull requests and routes a held-out
 swallowed exception that no gate catches. A medium tier needs the same single human approval as low,
-so its cost is AI review calls, not people.
+so its cost is AI review calls, not people. Two broader patterns (`Duration.of`, a metric
+`.tag(`) changed no result here and were dropped: a rule earns its cost on the cases or goes.
+`ReviewHarnessTest` pins every rule with an example that must match and lines that must not.
 
 ## Limits
 
@@ -97,4 +99,7 @@ so its cost is AI review calls, not people.
   architecture reviewer) counts as missed; whether a reviewer actually finds the defect is the AI
   reviewer recall measurement, which needs model calls.
 - **Seeded defects are small, single-purpose changes.** Real pull requests mix changes, which tends
-  to raise their tier.
+  to raise their tier. The cost measured here does not carry over: `catch (`, `timeout` and `retry`
+  match a lot of ordinary code, so on real pull requests expect more medium tiers and more AI
+  reviews than 76 in 66. Measure it on a sample of merged pull requests before switching
+  `review.independent.mode` to enforce.

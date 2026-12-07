@@ -119,7 +119,7 @@ review:
       content: ["@Entity", "@Query", "@Modifying", "@Transactional", "JdbcTemplate", "JdbcClient", "DataSource", "@Version"]
     - area: concurrency
       level: medium
-      content: ["@Async", "synchronized", "BlockingQueue", "TaskExecutor", "(?i)queue[-_.]?capacity", "(?i)pool[-_.](size|max|core)", "ConcurrentHashMap", "ExecutorService", "CompletableFuture", "volatile ", "Atomic[A-Z]", "LongAdder", "Thread\\."]
+      content: ["@Async", "synchronized", "BlockingQueue", "TaskExecutor", "(?i)queue[-_.]?capacity", "(?i)pool[-_.]?(size|max|core)", "ConcurrentHashMap", "ExecutorService", "CompletableFuture", "volatile ", "Atomic[A-Z]", "LongAdder", "Thread\\."]
     - area: public_api
       level: medium
       paths: ["{,**/}src/main/java/**/api/**"]
@@ -142,13 +142,13 @@ review:
     - area: operations
       level: medium
       paths: ["src/main/resources/application*.properties", "src/main/resources/application*.yml", "**/src/main/resources/application*.properties", ".github/workflows/**", "Dockerfile", "{,**/}src/main/resources/db/migration/**"]
-      content: ["@Scheduled", "@KafkaListener", "management\\.", "MeterRegistry", "(Counter|Timer|Gauge|DistributionSummary)\\.builder", "\\.tags?\\("]
+      content: ["@Scheduled", "@KafkaListener", "management\\.", "MeterRegistry", "(Counter|Timer|Gauge|DistributionSummary)\\.builder"]
     - area: untrusted_input
       level: medium
-      content: ["ObjectInputStream", "readObject\\(", "DocumentBuilderFactory", "SAXParserFactory", "XMLInputFactory", "TransformerFactory", "ProcessBuilder", "Runtime\\.getRuntime", "HttpClient", "RestClient", "RestTemplate", "WebClient", "URI\\.create\\(", "new URL\\(", "openConnection\\(", "Paths?\\.(get|of)\\(", "new File\\(", "createStatement\\(", "executeQuery\\(", "(?i)\"\\s*(select|insert|update|delete)\\s"]
+      content: ["ObjectInputStream", "readObject\\(", "DocumentBuilderFactory", "SAXParserFactory", "XMLInputFactory", "TransformerFactory", "ProcessBuilder", "Runtime\\.getRuntime", "\\b(RestClient|WebClient)\\.(create|builder)\\(", "HttpClient\\.new(HttpClient|Builder)\\(", "new RestTemplate\\(", "RestTemplateBuilder", "URI\\.create\\(", "new URL\\(", "openConnection\\(", "Paths?\\.(get|of)\\(", "new File\\(", "createStatement\\(", "executeQuery\\(", "(?i)\"\\s*(select\\s[^\"]*\\sfrom|insert\\s+into|update\\s+\\w+\\s+set|delete\\s+from)\\s[^\"]*\"\\s*\\+"]
     - area: resilience
       level: medium
-      content: ["(?i)retr(y|ies)", "(?i)timeout", "Duration\\.of", "Thread\\.sleep", "catch \\(", "new (FileInputStream|FileReader|BufferedReader|InputStreamReader)", "Files\\.(lines|newBufferedReader|newInputStream)", "getConnection\\("]
+      content: ["(?i)retr(y|ies)", "(?i)timeout", "Thread\\.sleep", "catch \\(", "new (FileInputStream|FileReader|BufferedReader|InputStreamReader)", "Files\\.(lines|newBufferedReader|newInputStream)", "getConnection\\("]
     - area: spring_proxies
       level: medium
       content: ["@Async", "@Cacheable", "@CacheEvict", "@CachePut", "@Transactional", "@TransactionalEventListener", "@EventListener", "@Retryable"]

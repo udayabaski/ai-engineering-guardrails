@@ -150,8 +150,8 @@ class RoutingEvaluationTest {
             RoutingEvaluation.gateCaught(
                 JSON.readTree("{}"),
                 JSON.readTree(
-                    "{\"repo-tests\":[\"not reached\"],\"archunit\":[\"not run\"],"
-                        + "\"gitleaks\":[\"not applicable\"]}")))
+                    "{\"repo-tests\":[\"not reached\",\"not applicable\"],"
+                        + "\"archunit\":[\"not run\"]}")))
         .isFalse();
     // The case test is the reviewer's evidence, not a gate, even if case.json lists it on target.
     assertThat(
@@ -291,5 +291,46 @@ class RoutingEvaluationTest {
 
     assertThat(RoutingEvaluation.diff(dir.resolve("project"), List.of(dir.resolve("case/src"))))
         .isEmpty();
+  }
+
+  /** The command, not only the comparison: --check fails until --write records the results. */
+  @Test
+  void theCheckCommandFailsOnStaleResultsUntilTheyAreWritten(@TempDir Path project)
+      throws Exception {
+    Files.copy(PROJECT.resolve("guardrails.yaml"), project.resolve("guardrails.yaml"));
+    Path defects = Files.createDirectories(project.resolve("examples/defects"));
+    Files.writeString(defects.resolve("results.json"), "{\"cases\":{\"retry\":{\"defect\":{}}}}");
+    Path src = Files.createDirectories(defects.resolve("retry/src/main/java/a/service"));
+    Files.writeString(
+        defects.resolve("retry/case.json"), "{\"reviewer\":\"reliability-reviewer\"}");
+    Files.writeString(src.resolve("Calls.java"), "class Calls {\n  int retries = 9;\n}\n");
+    Files.createDirectories(defects.resolve("retry/fix/src/main/java/a/service"));
+    Files.writeString(
+        defects.resolve("retry/fix/src/main/java/a/service/Calls.java"), "class Calls {}\n");
+    Path other =
+        Files.createDirectories(project.resolve("reference/order-service/examples/defects"));
+    Files.writeString(other.resolve("results.json"), "{\"cases\":{}}");
+
+    assertThat(check(project)).as("nothing recorded").isEqualTo(1);
+    assertThat(run(project, "route-eval", "--write")).isZero();
+    assertThat(check(project)).as("just recorded").isZero();
+    JsonNode recorded = JSON.readTree(Files.readString(project.resolve(ReviewCli.ROUTING_JSON)));
+    assertThat(recorded.at("/cases/starter~1retry/defect/reviewers").toString())
+        .contains("reliability-reviewer");
+    Files.writeString(
+        project.resolve(ReviewCli.ROUTING_JSON),
+        Files.readString(project.resolve(ReviewCli.ROUTING_JSON)).replace("medium", "low"));
+    assertThat(check(project)).as("routing.json edited").isEqualTo(1);
+    assertThat(run(project, "route-eval", "--write")).isZero();
+    Files.writeString(project.resolve(ReviewCli.ROUTING_MD), "edited\n");
+    assertThat(check(project)).as("ROUTING.md edited").isEqualTo(1);
+  }
+
+  private static int check(Path project) throws Exception {
+    return run(project, "route-eval", "--check");
+  }
+
+  private static int run(Path project, String... args) throws Exception {
+    return ReviewCli.run(project, args, new ByteArrayInputStream(new byte[0]), null);
   }
 }
