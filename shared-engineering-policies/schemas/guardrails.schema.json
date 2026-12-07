@@ -284,6 +284,118 @@
             "enforce"
           ]
         },
+        "independent": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Independent AI review in CI (review.sh ai-review): each required reviewer runs against a model with no tools, from the base commit's reviewers and policy. It can block a change, never approve one.",
+          "properties": {
+            "mode": {
+              "enum": [
+                "off",
+                "advisory",
+                "enforce"
+              ]
+            },
+            "provider": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "gemini",
+                "command"
+              ],
+              "description": "anthropic (Messages API), openai (Chat Completions, or any compatible server through base_url), gemini (Gemini API), command (a program that reads the request as JSON on stdin and prints the answer)"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:@/-]{1,128}$"
+            },
+            "base_url": {
+              "type": "string",
+              "description": "https (or localhost); default: the provider's public API"
+            },
+            "api_key_env": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*_KEY$",
+              "description": "Environment variable (a CI secret) that holds the key"
+            },
+            "effort": {
+              "type": "string",
+              "description": "Reasoning effort for providers that take one (anthropic output_config.effort, openai reasoning_effort)"
+            },
+            "max_output_tokens": {
+              "type": "integer",
+              "minimum": 1024
+            },
+            "timeout_minutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30
+            },
+            "command": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For provider command: the program and its arguments"
+            },
+            "max_input_chars": {
+              "type": "integer",
+              "minimum": 10000
+            },
+            "reviewers": {
+              "type": "object",
+              "description": "Overrides per reviewer name",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "provider": {
+                    "enum": [
+                      "anthropic",
+                      "openai",
+                      "gemini",
+                      "command"
+                    ],
+                    "description": "anthropic (Messages API), openai (Chat Completions, or any compatible server through base_url), gemini (Gemini API), command (a program that reads the request as JSON on stdin and prints the answer)"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:@/-]{1,128}$"
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "description": "https (or localhost); default: the provider's public API"
+                  },
+                  "api_key_env": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]*_KEY$",
+                    "description": "Environment variable (a CI secret) that holds the key"
+                  },
+                  "effort": {
+                    "type": "string",
+                    "description": "Reasoning effort for providers that take one (anthropic output_config.effort, openai reasoning_effort)"
+                  },
+                  "max_output_tokens": {
+                    "type": "integer",
+                    "minimum": 1024
+                  },
+                  "timeout_minutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  },
+                  "command": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "For provider command: the program and its arguments"
+                  }
+                }
+              }
+            }
+          }
+        },
         "triggers": {
           "type": "array",
           "items": {

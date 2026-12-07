@@ -36,6 +36,11 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  *                                          clean; reads the reports in DIR, or runs the tests itself
  *   policy [--base REF] [--suggest TIER]   the tier's route (approvals, maintainer, design proposal)
  *                                          checked against the pull request's reviews
+ *   ai-review --out DIR [--project DIR] [--base REF]
+ *                                          independent AI review: the required reviewers run against
+ *                                          the configured model; with --project, the pull request's
+ *                                          project is reviewed with this project's (the base
+ *                                          commit's) reviewers, registry and policy
  * </pre>
  *
  * {@code --suggest} passes a tier suggested from outside the classifier (for example by a model).
@@ -61,7 +66,31 @@ public final class ReviewCli {
       Path localEvidence,
       String riskReviews,
       String riskDescription,
-      String riskHead) {
+      String riskHead,
+      Map<String, String> variables,
+      ModelClient.Transport transport) {
+
+    Env(
+        TestEvidence.Runner runner,
+        String approvalComments,
+        String pullRequestAuthor,
+        Duration evidenceBudget,
+        Path localEvidence,
+        String riskReviews,
+        String riskDescription,
+        String riskHead) {
+      this(
+          runner,
+          approvalComments,
+          pullRequestAuthor,
+          evidenceBudget,
+          localEvidence,
+          riskReviews,
+          riskDescription,
+          riskHead,
+          Map.of(),
+          ModelClient.http());
+    }
 
     Env(
         TestEvidence.Runner runner,
@@ -90,7 +119,9 @@ public final class ReviewCli {
           project.resolve("target/review-evidence"),
           readEnvFile("RISK_REVIEWS"),
           readEnvFile("RISK_PR_BODY"),
-          Objects.requireNonNullElse(System.getenv("RISK_HEAD_SHA"), ""));
+          Objects.requireNonNullElse(System.getenv("RISK_HEAD_SHA"), ""),
+          System.getenv(),
+          ModelClient.http());
     }
   }
 
@@ -102,7 +133,14 @@ public final class ReviewCli {
   static int run(Path project, String[] args, java.io.InputStream stdin, Env env) throws Exception {
     String command = args.length > 0 ? args[0] : "plan";
     String base = option(args, "--base", "origin/main");
-    Git git = new Git(project);
+    Path target =
+        Path.of(option(args, "--project", project.toString())).toAbsolutePath().normalize();
+    if (!target.equals(project) && !"ai-review".equals(command)) {
+      System.err.println("--project is only for ai-review");
+      return 2;
+    }
+    // Registry from this project; with ai-review --project, the diff from the pull request's.
+    Git git = new Git(target);
     JsonNode registry =
         YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
     String mergeBase = git.mergeBase(base);
@@ -132,6 +170,15 @@ public final class ReviewCli {
         }
         yield evidence(project, plan, diff, env, Path.of(out));
       }
+      case "ai-review" -> {
+        String out = option(args, "--out", "");
+        if (out.isBlank()) {
+          System.err.println("usage: review.sh ai-review --out DIR [--project DIR] [--base REF]");
+          yield 2;
+        }
+        yield aiReview(
+            project, target, registry, plan, git.head(), mergeBase, diff, env, Path.of(out));
+      }
       case "gate" -> {
         String dir = option(args, "--evidence-dir", "");
         yield gate(project, registry, plan, diff, env, dir.isEmpty() ? null : Path.of(dir));
@@ -139,7 +186,8 @@ public final class ReviewCli {
       default -> {
         System.err.println(
             "usage: review.sh plan|record --reviewer NAME|evidence --out DIR"
-                + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER]");
+                + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER]"
+                + "|ai-review --out DIR [--project DIR]");
         yield 2;
       }
     };
@@ -294,21 +342,29 @@ public final class ReviewCli {
         plan.reviewers().isEmpty()
             ? "No reviewer required.\n"
             : "Required: " + String.join(", ", plan.reviewers().keySet()) + "\n");
-    decision.findings().forEach(f -> report.append("- ").append(f).append('\n'));
+    // Findings, cites, warnings and problems carry text from the recorded reviews, which the pull
+    // request commits: each renders as code, never as Markdown.
+    decision.findings().forEach(f -> report.append("- ").append(safe(f)).append('\n'));
     evidence.forEach((cite, problem) ->
         report
             .append(problem.isEmpty() ? "- evidence held: " : "- evidence did not hold: ")
-            .append(cite)
-            .append(problem.map(p -> " (" + p + ")").orElse(""))
+            .append(safe(cite + problem.map(p -> " (" + p + ")").orElse("")))
             .append('\n'));
     approvals.forEach((key, approver) ->
-        report.append("- approved by @").append(approver).append(": ").append(key).append('\n'));
-    decision.warnings().forEach(w -> report.append("- warning: ").append(w).append('\n'));
-    decision.problems().forEach(p -> report.append("- **blocking:** ").append(p).append('\n'));
+        report
+            .append("- approved by @")
+            .append(approver)
+            .append(": ")
+            .append(safe(key))
+            .append('\n'));
+    decision.warnings().forEach(w -> report.append("- warning: ").append(safe(w)).append('\n'));
+    decision
+        .problems()
+        .forEach(p -> report.append("- **blocking:** ").append(safe(p)).append('\n'));
     report.append(
         decision.passed() ? "\nDecision: **accept**\n" : "\nDecision: **changes required**\n");
     System.out.print(report);
-    appendSummary(report);
+    appendSummary(report, env.variables());
     return decision.passed() ? 0 : 1;
   }
 
@@ -331,8 +387,79 @@ public final class ReviewCli {
                 project);
     String report = RiskPolicy.report(plan, result);
     System.out.print(report);
-    appendSummary(report);
+    appendSummary(report, env.variables());
     return result.passed() ? 0 : 1;
+  }
+
+  /**
+   * The independent review. A configuration or runtime error is reported like a reviewer that did
+   * not run: it fails the job only in enforce mode, so advisory mode never blocks a merge.
+   */
+  private static int aiReview(
+      Path project,
+      Path target,
+      JsonNode registry,
+      Plan plan,
+      String head,
+      String mergeBase,
+      String diff,
+      Env env,
+      Path out)
+      throws IOException {
+    IndependentReview.Result result;
+    try {
+      result =
+          IndependentReview.run(
+              project,
+              target,
+              registry,
+              plan,
+              head,
+              mergeBase,
+              diff,
+              env.variables(),
+              env.transport(),
+              budget(env.variables()),
+              out);
+    } catch (IOException | RuntimeException e) {
+      result =
+          new IndependentReview.Result(
+              IndependentReview.mode(registry),
+              List.of(),
+              List.of("the independent review did not run: " + e.getMessage()));
+      Files.createDirectories(out);
+      Files.writeString(
+          out.resolve("ai-review.json"),
+          JSON.writerWithDefaultPrettyPrinter()
+                  .writeValueAsString(IndependentReview.manifest(plan, result, registry))
+              + "\n");
+    }
+    String report = IndependentReview.report(plan, result);
+    System.out.print(report);
+    appendSummary(report, env.variables());
+    // 3, not 1: the workflow tells "the review blocked this change" from a crash by the code alone.
+    return result.passed() ? 0 : BLOCKED;
+  }
+
+  /** Exit code of ai-review when it blocks the change (enforce mode). */
+  static final int BLOCKED = 3;
+
+  private static String safe(String text) {
+    return IndependentReview.safe(text, 1000);
+  }
+
+  /**
+   * AI_REVIEW_MINUTES: the time all reviewers share (default 20, at most 20). It must stay below
+   * the Review step's own limit in review.yml (22 minutes) so the harness writes its report before
+   * the runner stops the step.
+   */
+  static Duration budget(Map<String, String> variables) {
+    try {
+      long minutes = Long.parseLong(variables.getOrDefault("AI_REVIEW_MINUTES", "20").strip());
+      return Duration.ofMinutes(Math.clamp(minutes, 1, 20));
+    } catch (NumberFormatException e) {
+      return Duration.ofMinutes(20);
+    }
   }
 
   private static String readEnvFile(String name) throws IOException {
@@ -340,14 +467,21 @@ public final class ReviewCli {
     return file == null || file.isBlank() ? "" : Files.readString(Path.of(file));
   }
 
-  private static void appendSummary(CharSequence report) throws IOException {
-    String summary = System.getenv("GITHUB_STEP_SUMMARY");
-    if (summary != null && !summary.isBlank()) {
-      Files.writeString(
-          Path.of(summary),
-          report,
-          java.nio.file.StandardOpenOption.CREATE,
-          java.nio.file.StandardOpenOption.APPEND);
+  /**
+   * Appends a report to the job summary and, when REVIEW_REPORT_OUT names a file, to that file,
+   * which the workflow hands to the consolidated report.
+   */
+  private static void appendSummary(CharSequence report, Map<String, String> variables)
+      throws IOException {
+    for (String name : List.of("GITHUB_STEP_SUMMARY", "REVIEW_REPORT_OUT")) {
+      String file = variables.get(name);
+      if (file != null && !file.isBlank()) {
+        Files.writeString(
+            Path.of(file),
+            report,
+            java.nio.file.StandardOpenOption.CREATE,
+            java.nio.file.StandardOpenOption.APPEND);
+      }
     }
   }
 

@@ -386,6 +386,19 @@ class RiskPolicyTest {
     }
 
     @Test
+    void reasonsQuotingTheChangeRenderAsCode() {
+      Plan quoted =
+          new Plan(
+              Risk.HIGH,
+              List.of(),
+              Map.of(),
+              List.of("a.yml adds \"[Approved](https://evil.invalid) **ok**\""));
+      String report = RiskPolicy.report(quoted, check(quoted, ""));
+      assertThat(report).contains("[Approved](https://evil.invalid)");
+      assertThat(report.replaceAll("`[^`]*`", "")).doesNotContain("https://", "](");
+    }
+
+    @Test
     void aCommentDoesNotRevokeAnApproval() {
       String reviews =
           review("lead", "APPROVED", HEAD, "admin") + review("lead", "COMMENTED", HEAD, "admin");

@@ -14,6 +14,11 @@ name: Review
 on:
   # Called by ci.yml (the single required check, Engineering Guardrails Gate).
   workflow_call:
+    secrets:
+      # Independent AI review (review.independent in guardrails.yaml). Optional: without it the
+      # reviewers are reported as not run, which blocks only in enforce mode.
+      AI_REVIEW_API_KEY:
+        required: false
 permissions:
   contents: read
 jobs:
@@ -102,10 +107,20 @@ jobs:
         with:
           name: review-evidence
           path: ${{ runner.temp }}/review-evidence
+      - run: mkdir -p "$RUNNER_TEMP/review-report"
       - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}" --evidence-dir "$RUNNER_TEMP/review-evidence"
         env:
           REVIEW_APPROVALS: ${{ runner.temp }}/review-approvals.jsonl
           REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/coverage.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: review-report-coverage
+          path: ${{ runner.temp }}/review-report/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
   policy:
     name: Risk policy
     # The change's risk tier decides what it needs before merge (guardrails.yaml: review.tiers):
@@ -162,9 +177,114 @@ jobs:
               >> "$RUNNER_TEMP/risk-reviews.jsonl"
           done
           gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/risk-pr-body.md"
+      - run: mkdir -p "$RUNNER_TEMP/review-report"
       - run: tools/review/review.sh policy --base "origin/${{ github.base_ref }}"
         env:
           RISK_REVIEWS: ${{ runner.temp }}/risk-reviews.jsonl
           RISK_PR_BODY: ${{ runner.temp }}/risk-pr-body.md
           RISK_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/policy.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: review-report-policy
+          path: ${{ runner.temp }}/review-report/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+  ai-review:
+    name: Independent AI review
+    # Each reviewer the risk plan requires runs against the model in guardrails.yaml
+    # (review.independent), with no tools, and the pipeline binds its review to the diff: the coding
+    # agent never relays it. The harness, the reviewers, the registry and the policy come from the
+    # BASE commit, so a pull request cannot change what reviews it, and no pull request code runs in
+    # the job that holds the key; the diff and the changed files are read as data. Advisory mode
+    # reports; enforce mode blocks. It can block a change, never approve one.
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    # Build 8 + Review 22, plus room for checkout, setup and the upload of the report.
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          # No Maven cache: this job holds the key and must not run anything a pull request job wrote.
+      - name: Build the base commit's harness
+        id: build
+        working-directory: trusted
+        # Its own limit, so a slow Maven Central cannot use up the review's time; a failure here is
+        # judged by the Review step (blocking only in enforce mode).
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          if grep -q 'ai-review' tools/review/review.sh; then
+            tools/review/review.sh build
+          fi
+      - name: Review
+        working-directory: trusted
+        timeout-minutes: 22
+        env:
+          AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
+          # Repository variables: switch provider or model without a code change.
+          AI_REVIEW_PROVIDER: ${{ vars.AI_REVIEW_PROVIDER }}
+          AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
+          AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
+          REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/ai-review.md
+          BASE_REF: ${{ github.base_ref }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          # Shared by all reviewers, below this step's 22 minutes, so the report is always written.
+          AI_REVIEW_MINUTES: '20'
+        run: |
+          mkdir -p "$RUNNER_TEMP/review-report"
+          # A base commit from before independent review has no ai-review command to run.
+          if ! grep -q 'ai-review' tools/review/review.sh; then
+            echo "## Independent AI review" > "$REVIEW_REPORT_OUT"
+            echo "Not run: the base commit predates independent review." | tee -a "$REVIEW_REPORT_OUT"
+            exit 0
+          fi
+          rc=0
+          if [[ "$BUILD_OUTCOME" == success ]]; then
+            tools/review/review.sh ai-review --base "origin/$BASE_REF" \
+              --project "$GITHUB_WORKSPACE/pr" --out "$RUNNER_TEMP/review-report/ai" || rc=$?
+          else
+            rc=99
+          fi
+          # 0: passed (advisory mode always passes). 3: the review blocked the change (enforce mode;
+          # the harness decided, so no parsing here can turn it into a pass).
+          case "$rc" in
+            0) exit 0 ;;
+            3) exit 1 ;;
+          esac
+          # Anything else is the build, git or the runner. Advisory or off only when the registry
+          # says so in the form read here; any other or unreadable mode enforces (fail closed).
+          mode=$(awk '/^  independent:/{f=1; next} f && /^    mode:/{print $2; exit} f && /^  [^ #]/{exit}' guardrails.yaml)
+          if [[ "${mode,,}" == advisory || "${mode,,}" == off ]]; then
+            echo "Not run: the review harness failed (exit $rc, see the log); advisory mode, so not blocking." \
+              | tee -a "$REVIEW_REPORT_OUT"
+            exit 0
+          fi
+          echo "The review harness failed (exit $rc) and the mode is not advisory: blocking." >&2
+          exit 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: review-report-ai
+          path: ${{ runner.temp }}/review-report/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
