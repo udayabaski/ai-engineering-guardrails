@@ -6,6 +6,10 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ## Unreleased
 
 ### Added
+- AI reviewer recall ([reviewer-recall.md](java-spring-boot/docs/reviewer-recall.md);
+  `review.sh recall`): the reviewer that owns each seeded defect reviews the defect's and the fix's
+  pull request through the same independent review as CI, with any configured provider. Without
+  `--run` it only estimates the tokens; nothing is sent. Not yet run.
 - Routing evaluation ([routing-evaluation.md](java-spring-boot/docs/routing-evaluation.md);
   `review.sh route-eval`): every seeded defect opened as a pull request through the risk classifier.
   Baseline: the owning reviewer is required for 15 of 66 defects; of the 19 no gate catches, 3 reach

@@ -142,6 +142,10 @@ public final class ReviewCli {
       // No diff of its own: it classifies the seeded-defect cases as pull requests.
       return routeEval(project, args);
     }
+    if ("recall".equals(command)) {
+      // No diff of its own: the owning reviewer reviews each seeded defect and its fix.
+      return recall(project, args, env);
+    }
     String base = option(args, "--base", "origin/main");
     Path target =
         Path.of(option(args, "--project", project.toString())).toAbsolutePath().normalize();
@@ -526,6 +530,77 @@ public final class ReviewCli {
         || !JSON.readTree(Files.readString(recordedJson)).equals(JSON.readTree(json))
         || !Files.isRegularFile(recordedMd)
         || !Files.readString(recordedMd).equals(markdown);
+  }
+
+  /**
+   * AI reviewer recall (docs/reviewer-recall.md). Without --run it prints what the run would send
+   * and sends nothing; with --run each review goes to the configured model, and the results are
+   * written to --out (default target/recall).
+   */
+  private static int recall(Path project, String[] args, Env env)
+      throws IOException, InterruptedException {
+    List<String> flags = List.of(args);
+    if (!Files.isDirectory(project.resolve("examples/defects"))) {
+      System.err.println("recall needs examples/defects (only in the framework repository)");
+      return 2;
+    }
+    JsonNode registry =
+        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    IndependentReview.Config config;
+    try {
+      config = IndependentReview.config(registry, env.variables());
+    } catch (IllegalArgumentException e) {
+      System.err.println(e.getMessage());
+      return 2;
+    }
+    List<String> only = new ArrayList<>();
+    for (int i = 0; i < args.length - 1; i++) {
+      if (args[i].equals("--case")) {
+        only.add(args[i + 1]);
+      }
+    }
+    boolean noGateOnly = flags.contains("--no-gate-only");
+    Path out = Path.of(option(args, "--out", project.resolve("target/recall").toString()));
+    if (Files.exists(out.resolve("reviews"))) {
+      System.err.println(out + " already has reviews; choose another --out or remove it");
+      return 2;
+    }
+    Path work = Files.createDirectories(out.resolve("work"));
+    List<ReviewerRecall.Job> jobs =
+        ReviewerRecall.jobs(
+            project,
+            new ReviewPlan(registry),
+            c ->
+                (only.isEmpty()
+                        || only.contains(c.name())
+                        || only.contains(c.suite() + "/" + c.name()))
+                    && (!noGateOnly || !c.gateCaught()),
+            work);
+    if (jobs.isEmpty()) {
+      System.err.println("no case matches");
+      return 2;
+    }
+    if (!flags.contains("--run")) {
+      System.out.print(ReviewerRecall.estimate(project, jobs, config));
+      return 0;
+    }
+    int parallel = Integer.parseInt(option(args, "--jobs", "4"));
+    Duration perReview = Duration.ofMinutes(Long.parseLong(option(args, "--minutes", "15")));
+    Instant at = Instant.now();
+    List<ReviewerRecall.Verdict> verdicts =
+        ReviewerRecall.run(
+            project, registry, jobs, env.variables(), env.transport(), perReview, out, parallel);
+    String models = ReviewerRecall.models(jobs, config);
+    Files.writeString(
+        out.resolve("recall.json"),
+        JSON.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(ReviewerRecall.json(verdicts, models, at))
+            + "\n");
+    String markdown = ReviewerRecall.markdown(verdicts, models, at);
+    Files.writeString(out.resolve("RECALL.md"), markdown);
+    System.out.print(markdown);
+    System.out.println("\nWrote " + out.resolve("RECALL.md") + " and recall.json");
+    return 0;
   }
 
   /** The reviewers this project defines (.claude/agents/*-reviewer.md). */
