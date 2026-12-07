@@ -1,7 +1,7 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Round 3 re-review of origin/main...HEAD, focused on d959a86 and 499f4ee. d959a86 now documents that a failed API read (reviews, description, or a permission lookup other than 'not a collaborator') fails the Risk policy job in either mode and that the fix is to re-run it, which resolves ADVISORY_MODE_HARD_FAILURE. In 499f4ee, TestEvidence.collect now makes up to two Maven runs per project: cited methods first, writing maven.log, then whole classes, writing maven-classes.log when both kinds are cited. Both runs write to the same reports directory, so a whole-class report replaces a partial report for the same class. Both runs share one deadline: each gets only the time left on the REVIEW_EVIDENCE_MINUTES budget (20 min), which stays below the evidence job's 30-minute limit, so the upload-artifact step (if: always()) still runs and the gate still gets reports. A failing test does not stop the second run, because the runner treats a non-zero Maven exit as expected and lets the reports decide. Only a timeout or I/O error sets failure.txt, and that marks every citation in the project as not holding, which fails closed. Both logs sit under each project's _evidence directory inside the review-evidence artifact. The child environment is still stripped of GH_TOKEN, GITHUB_TOKEN and the job's output files. The two deferred MEDIUM items are unchanged and documented. One new LOW observation about overhead and misleading attribution is below; no blocking issue.",
+  "summary" : "Round 4 re-review of origin/main...HEAD. There are two new commits since round 3. 6a8297c records the round-3 reviews under .reviews/. 854f019 changes only RiskPolicyTest#testsAndRecordedReviewsNeedACodeOwnerButAreNotCriticalOnTheirOwn: it now finds ArchitectureTest.java by walking src/test/java instead of hardcoding the example/guardrails path, and it still asserts that src/test changes are LOW and that ArchitectureTest is CRITICAL. Nothing in the operations area changed: no workflow, script, registry, TestEvidence or RiskPolicy production logic. The round-3 findings, statuses and evidence below are unchanged. Round-3 assessment, still valid: the Risk policy job is safe in advisory mode. Its token is least-privilege, untrusted input goes through env vars and files rather than inline expressions, API read failures fail the job closed (now documented), and reviews are ordered by submitted_at and id. The evidence job's two-run split shares one time budget below the job limit and fails closed. Two MEDIUM gaps (self-grading, stale green result) are documented and deferred until policy_mode is set to enforce.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "MEDIUM",
@@ -9,7 +9,7 @@
     "file" : ".github/workflows/review.yml",
     "line" : 135,
     "category" : "CI_SELF_GRADING",
-    "description" : "Unchanged and deferred. The policy job builds the harness and reads review.tiers/policy_mode from the PR head. In enforce mode, a PR that edits src/test/java/example/guardrails/review/RiskPolicy.java (classified low, because src/test/ is not a gate) or that sets policy_mode: advisory would pass its own check. It is documented in java-spring-boot/docs/review-orchestration.md ('Before switching to enforce'), with the code-owner ruleset (.github/rulesets/main-code-owner-review.json, require_code_owner_review: true) as the interim backstop. It has no effect while policy_mode is advisory (guardrails.yaml:88).",
+    "description" : "Unchanged and deferred. The policy job builds the harness and reads review.tiers/policy_mode from the PR head. In enforce mode, a PR that edits src/test/java/example/guardrails/review/RiskPolicy.java or sets policy_mode: advisory would pass its own check. The first case is classified low because src/test/ is not a gate, which RiskPolicyTest's test-only case still asserts after 854f019. It is documented in java-spring-boot/docs/review-orchestration.md ('Before switching to enforce'), with the code-owner ruleset (.github/rulesets/main-code-owner-review.json, require_code_owner_review: true) as the interim backstop. It has no effect while policy_mode is advisory (guardrails.yaml:88).",
     "recommendation" : "Before setting policy_mode: enforce, build the harness and read the registry from the base commit, or make the review harness a gate.",
     "verification" : {
       "type" : "integration-test",
@@ -64,7 +64,7 @@
     "file" : "java-spring-boot/docs/review-orchestration.md",
     "line" : 167,
     "category" : "ADVISORY_MODE_HARD_FAILURE",
-    "description" : "Resolved by d959a86. Failing the Risk policy job in either mode on any failed API read (anything but a 404 from the permission lookup) is now documented, with re-running the job as the fix. The behavior is unchanged, but it is now the documented contract: the job fails closed instead of guessing.",
+    "description" : "Resolved by d959a86. Failing the Risk policy job in either mode on any failed API read (anything but a 404 from the permission lookup) is documented, with re-running the job as the fix. This is the intended fail-closed contract.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "manual",
@@ -78,20 +78,20 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
     "line" : 160,
     "category" : "EVIDENCE_RUN_OVERHEAD",
-    "description" : "New in 499f4ee. When a project has both Class#method and whole-class citations, collect starts two Maven test runs. Each pays Maven startup, plus Spring context and Testcontainers startup for any integration test it selects, from the same 20-minute budget (REVIEW_EVIDENCE_MINUTES), so heavy evidence sets reach the budget sooner. If the second, whole-class run times out after the method run passed, failure.txt marks every citation in the project, including the method citations that passed, as not holding. Its message names maven-classes.log, but the gate reports it against all targets. This fails closed and cannot pass a PR incorrectly. It is extra cost and a less precise error message, not a correctness bug.",
-    "recommendation" : "Optionally, record failure per selection (for example failure-classes.txt applied only to whole-class targets) so a timeout in one run does not invalidate citations the other run proved. Watch evidence job durations once citations mix methods and whole classes.",
+    "description" : "From 499f4ee, unchanged. When a project has both Class#method and whole-class citations, collect starts two Maven test runs. Each pays Maven, Spring context and Testcontainers startup costs from the same 20-minute budget (REVIEW_EVIDENCE_MINUTES). If the second, whole-class run times out after the method run passed, failure.txt marks every citation in the project, including the method citations that passed, as not holding. This fails closed and cannot pass a PR incorrectly. It is extra cost and a less precise error message, not a correctness bug.",
+    "recommendation" : "Optionally, record failure per selection so a timeout in one run does not invalidate citations the other run proved. Watch evidence job durations once citations mix methods and whole classes.",
     "verification" : {
       "type" : "unit-test",
       "status" : "passed",
       "evidence" : "TestEvidenceTest#wholeClassesAndMethodsRunSeparately (separate runs, both hold); TestEvidenceTest#aRunThatFailsOrRunsOutOfTimeDoesNotHoldButIsReported (timeout fails closed)"
     }
   } ],
-  "unverified_areas" : [ "Whether .github/rulesets/main-code-owner-review.json is applied to main on GitHub (the deferred self-grading mitigation depends on it)", "Whether GITHUB_TOKEN on fork pull requests can call the collaborator permission endpoint (a 403 now fails the job, as documented); no network", "Real Surefire behavior for an all-@Nested class cited whole next to a Class#method (the bug 499f4ee works around); the unit test uses a stub runner, and no Maven run was observed", "Whether Surefire's second run into the same reportsDirectory always overwrites (and never merges or skips) the partial TEST-<Class>.xml from the method run", "Evidence job duration with two Maven runs per project against the 20-minute budget and 30-minute job limit; no CI run observed", "The tests were not run in this review (read-only); their pass status was read, not observed" ],
+  "unverified_areas" : [ "Whether .github/rulesets/main-code-owner-review.json is applied to main on GitHub (the deferred self-grading mitigation depends on it)", "Whether GITHUB_TOKEN on fork pull requests can call the collaborator permission endpoint (a 403 fails the job, as documented); no network", "Real Surefire behavior for an all-@Nested class cited whole next to a Class#method (the bug 499f4ee works around); the unit test uses a stub runner, and no Maven run was observed", "Whether Surefire's second run into the same reportsDirectory always overwrites the partial TEST-<Class>.xml from the method run", "Evidence job duration with two Maven runs per project against the 20-minute budget and 30-minute job limit; no CI run observed", "The contents of the recorded reviews in .reviews/ from 6a8297c (a recorder artifact, outside the operations area)", "The tests were not run in this review (read-only), including the enterprise-profile compatibility jobs that 854f019 is said to fix" ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "499f4eef12545060440424172462faf7d732f6d1",
+    "commit" : "854f019b3295c7073e532afb03d1e2c572800e8a",
     "base" : "af5bfc20f9a861522ac49d35e821ee8fcc098abf",
-    "diff_fingerprint" : "sha256:0d79f4702ee9fe3d477deb38fbbda97f6b4098da21b81fc3b99e8c0b215ab239",
-    "recorded_at" : "2026-12-07T04:33:32.921671Z"
+    "diff_fingerprint" : "sha256:c47ac6bf2ed5b663b9b1e444830019e8a6d06a4e0d6a1b28b11768f3ae2f10ff",
+    "recorded_at" : "2026-12-07T04:41:37.742635Z"
   }
 }

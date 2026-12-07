@@ -1,15 +1,15 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 3 re-reviews origin/main...HEAD, which now includes d959a86 (one docs sentence) and 499f4ee (the TestEvidence fix). I reproduced the harness bug offline. With -Dtest='ReviewHarnessTest#thePolicyCommandChecksTheRouteAndHonoursTheMode,RiskPolicyTest', Surefire wrote a report only for ReviewHarnessTest; RiskPolicyTest, whose tests are all @Nested, was not selected. Run alone, RiskPolicyTest ran 36 tests, all passing. The fix runs method citations and whole-class citations as separate Maven runs into the same reports directory, with methods first. A non-zero Maven exit is not an exception, so the reports still decide the result. The new test TestEvidenceTest#wholeClassesAndMethodsRunSeparately would fail on the old code: there was one combined run, so the containsExactly on runs fails, and the fake runner, which mimics Surefire, writes no RoutesTest report. TestEvidenceTest (18 tests), ReviewHarnessTest (31) and GuardrailsRegistryTest (8) pass offline. All 13 round-2 findings still apply as recorded, with the same evidence; citing the whole class RiskPolicyTest next to a Class#method now works. I add two LOW findings on the new code, both deferred. Nothing HIGH or CRITICAL remains unverified.",
+  "summary" : "Round 4 re-reviews origin/main...HEAD, which adds 854f019 to round 3. The test no longer hardcodes example/guardrails. It walks src/test/java for ArchitectureTest.java, asserts the path has more than five name elements (a package at least two deep), and expects CRITICAL. The test still fails if the '*'→'**' conversion is removed. The registry glob src/test/java/*/ArchitectureTest.java matches only paths with exactly five name elements, because java.nio '*' does not cross '/'. I confirmed earlier in jshell that it does not match the six-element src/test/java/example/guardrails/ArchitectureTest.java, so it cannot match any path the depth assertion accepts, including com/acme/orders. The only ArchitectureTest under src/test/java is the real one, and RiskPolicyTest passes offline (36 tests, 0 skipped). I did not run the enterprise generation myself; the coordinator reports it passes. All round-3 findings still apply with the same evidence. Nothing HIGH or CRITICAL remains unverified.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "HIGH",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
-    "line" : 75,
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
+    "line" : 160,
     "category" : "UNREALISTIC_FIXTURE",
-    "description" : "Round 1: the real src/test/java/example/guardrails/ArchitectureTest.java was classified LOW because java.nio '*' does not cross '/'. Fixed: a lone '*' in a protected glob becomes '**'. The test now classifies the repository's real path, after asserting the file exists, and expects CRITICAL. It would fail without the conversion.",
+    "description" : "Round 1: the real ArchitectureTest was classified LOW because java.nio '*' does not cross '/'. Fixed by turning a lone '*' into '**' (ReviewPlan.java:75). Since 854f019 the test finds ArchitectureTest.java under src/test/java instead of hardcoding its package, so generated projects such as com.acme.orders pass. It asserts getNameCount() > 5 and expects CRITICAL. Without the conversion, the glob matches only five-element paths, so the test fails for any path the depth assertion accepts. Minor: Files.walk(...).findFirst() takes the first match, but a project has a single ArchitectureTest under src/test/java.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -23,7 +23,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
     "line" : 86,
     "category" : "EMPTY_CHANGE_TIER",
-    "description" : "Round 1: an empty diff (only .reviews/, or only files outside the project) was VERY_LOW and eligible for auto-merge. Fixed: an empty diff is now LOW and not eligible for auto-merge. The test asserts both and would fail without the empty-list branch.",
+    "description" : "Round 1: an empty diff was VERY_LOW and eligible for auto-merge. Fixed: an empty diff is LOW and not eligible for auto-merge. The test would fail without the empty-list branch.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -37,7 +37,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
     "line" : 183,
     "category" : "TEST_PASSES_FOR_WRONG_REASON",
-    "description" : "Round 1: the containment test never reached the containment check. Fixed: containment uses real paths. The tests now assert the specific 'does not exist' message, both for a missing file and for a symbolic link in docs/proposals/ that points outside it. The symlink test ran here; it was not aborted.",
+    "description" : "Round 1: the containment test never reached the containment check. Fixed: containment compares real paths. The tests assert the specific message both for a missing file and for a symbolic link that points outside the proposal directory.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -51,7 +51,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
     "line" : 156,
     "category" : "MISSING_BOUNDARY_TEST",
-    "description" : "Round 1: repo-root paths and GitHub URLs were rejected, and only the first link was considered. Fixed: these forms are accepted and the first link that holds wins. The test covers a Markdown link, a java-spring-boot/ prefix, a GitHub URL, and an absent link followed by a valid one, and checks that mydocs/proposals is rejected.",
+    "description" : "Round 1: repo-root paths and GitHub URLs were rejected, and only the first link was considered. Fixed: the test covers a Markdown link, a repo-root prefix, a GitHub URL and an absent link followed by a valid one, and checks that mydocs/proposals is rejected.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -63,9 +63,9 @@
     "severity" : "MEDIUM",
     "confidence" : "HIGH",
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
-    "line" : 355,
+    "line" : 363,
     "category" : "MISSING_BOUNDARY_TEST",
-    "description" : "Round 1: no test showed that critical needs two distinct approvers, and per-tier routes were not checked exactly. Fixed: critical with one approver fails, the same approver listed twice counts once, and every tier's approval count, maintainer flag and design-proposal flag is asserted against the registry.",
+    "description" : "Round 1: no test showed that critical needs two distinct approvers, and per-tier routes were not checked exactly. Fixed: critical with one approver fails, the same approver listed twice counts once, and every tier's route is asserted against the registry.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -79,7 +79,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
     "line" : 241,
     "category" : "MISSING_NEGATIVE_TEST",
-    "description" : "Round 1: latest-decision semantics were tested in one direction only, and DISMISSED, read-role blockers and unparsable lines were untested. Fixed: the latest decision is chosen by submitted_at and then id. New tests cover approve-after-changes-requested, a dismissed approval, changes requested without write access, and unreadable lines, and each would fail if its behavior were reverted.",
+    "description" : "Round 1: latest-decision semantics were tested in one direction only, and DISMISSED, read-role blockers and unparsable lines were untested. Fixed: the latest decision is chosen by submitted_at and then id, and tests cover each of these cases.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -93,7 +93,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
     "line" : 321,
     "category" : "UNTESTED_CLI_PATH",
-    "description" : "Round 1: the policy command and --suggest had no tests. Fixed: the test runs the policy command in a temporary git repo and checks the exit codes in enforce and advisory mode, the head-commit fallback, --suggest raising the tier, a lower --suggest being ignored, and exit 2 for an invalid tier. Env.fromSystem reading the RISK_* files and the step-summary append are still untested; both are thin wiring.",
+    "description" : "Round 1: the policy command and --suggest had no tests. Fixed: the test checks the exit codes in enforce and advisory mode, the head-commit fallback, --suggest raising the tier, a lower --suggest being ignored, and exit 2 for an invalid tier. Env.fromSystem reading the RISK_* files and the step-summary append are still untested.",
     "recommendation" : "Optional follow-up: a test for Env.fromSystem reading the RISK_* files. Not blocking.",
     "verification" : {
       "type" : "integration-test",
@@ -121,7 +121,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
     "line" : 192,
     "category" : "MISSING_NEGATIVE_TEST",
-    "description" : "Round 1: headings inside fenced code counted as sections, and case and near-miss headings were untested. Fixed: headings inside fenced code are ignored. Tests cover case-insensitive headings, a near-miss heading, and a heading inside a fenced block.",
+    "description" : "Round 1: headings inside fenced code counted as sections, and case and near-miss headings were untested. Fixed: headings inside fenced code are ignored, and tests cover case-insensitive and near-miss headings.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -135,7 +135,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
     "line" : 284,
     "category" : "UNTESTED_BRANCH",
-    "description" : "Round 1: report() was asserted only in advisory mode. Fixed: the 'route satisfied' and 'blocked' decisions are now asserted in enforce mode.",
+    "description" : "Round 1: report() was asserted only in advisory mode. Fixed: the 'route satisfied' and 'blocked' decisions are asserted in enforce mode.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -147,7 +147,7 @@
     "severity" : "LOW",
     "confidence" : "HIGH",
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicyTest.java",
-    "line" : 334,
+    "line" : 342,
     "category" : "MISSING_BOUNDARY_TEST",
     "description" : "Round 1: case-insensitive logins were untested. Fixed: tests cover the author under a different case and one reviewer's decisions under two cases.",
     "recommendation" : "None.",
@@ -163,7 +163,7 @@
     "file" : "java-spring-boot/docs/review-orchestration.md",
     "line" : 34,
     "category" : "DOC_BEHAVIOR_MISMATCH",
-    "description" : "Round 1: the docs and a test name disagreed with the large-change rule and with what 'exists in the change' means. Fixed: the very_low row mentions the large-change rule, the docs say 'exists in the pull request's tree', and the test is renamed.",
+    "description" : "Round 1: the docs and a test name disagreed with the large-change rule and with what 'exists in the change' means. Fixed: the docs and the test name now match the behavior.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -190,7 +190,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
     "line" : 161,
     "category" : "EVIDENCE_NOT_RUN",
-    "description" : "Fixed in 499f4ee. In one -Dtest list that mixes a Class#method with a whole class whose tests are all @Nested, Surefire selects nothing from the whole class. I reproduced this offline: the mixed run produced only the ReviewHarnessTest report, while RiskPolicyTest run alone ran 36 tests. As a result, valid whole-class evidence was reported as not run, so the gate failed closed. collect now runs the distinct method citations first and the distinct whole-class citations second, both into the same reports directory; the Maven runner passes no clean, so earlier reports stay. The new test's fake runner mimics Surefire's mixed-list behavior and asserts the exact runs in order and that every citation holds. On the old code there is one combined run, so both assertions fail.",
+    "description" : "Fixed in 499f4ee. A whole class whose tests are all @Nested, cited in the same -Dtest list as a Class#method, selected nothing; I reproduced this offline. Valid evidence was therefore reported as not run. collect now runs method citations and whole-class citations as separate Maven runs. The new test fails on the old code, which makes a single combined run.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
@@ -204,7 +204,7 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidence.java",
     "line" : 161,
     "category" : "STALE_PARTIAL_REPORT",
-    "description" : "Hypothesis. Both runs share one reports directory. If class A is cited both as A#m and as A, the methods run writes TEST-A.xml containing only m. If the later whole-class run then produces no report for A without throwing, the partial report stays, and the whole-class citation A passes with only m having run. That can happen with a non-zero Maven exit after a compile or plugin failure, or if Surefire selects nothing. A budget overrun or timeout writes failure.txt, so those cases are safe. Since the same code compiled for the methods run, this is unlikely.",
+    "description" : "Hypothesis. Both runs share one reports directory. If class A is cited both as A#m and as A, and the whole-class run produces no report for A without throwing (a non-zero exit after a build failure, or Surefire selecting nothing), the partial TEST-A.xml from the methods run makes the whole-class citation pass with only m having run. A budget overrun or timeout writes failure.txt, so those cases are safe.",
     "recommendation" : "Deferred, not blocking: delete the TEST-<class>*.xml files for whole-class targets before the class run, or use separate report directories per run. Add a test where the class run writes nothing and the whole-class citation must not hold.",
     "verification" : {
       "type" : "unit-test",
@@ -217,19 +217,19 @@
     "file" : "java-spring-boot/src/test/java/example/guardrails/review/TestEvidenceTest.java",
     "line" : 201,
     "category" : "UNTESTED_BRANCH",
-    "description" : "Several new branches in the split-run loop are untested. If the methods run throws, the class run is skipped and failure.txt fails every citation in the project. If the budget runs out between the two runs, a 'not run' failure is recorded. A class cited both ways should end with the complete report. The log is named maven-classes.log when both runs happen. Deleting the 'failure != null' skip, or the per-run budget check, would not fail any test.",
-    "recommendation" : "Deferred, not blocking: add fake-runner tests for 'the methods run throws, then no class run and every citation fails', 'the budget is used up after the first run', and 'A#m plus A ends with the full report for A'.",
+    "description" : "Several split-run branches are untested: skipping the class run after the methods run fails, the budget running out between the two runs, a class cited both ways ending with the complete report, and the maven-classes.log naming. Removing the 'failure != null' skip or the per-run budget check would fail no test.",
+    "recommendation" : "Deferred, not blocking: add fake-runner tests for these three cases.",
     "verification" : {
       "type" : "unit-test",
       "status" : "not-applicable"
     }
   } ],
-  "unverified_areas" : [ "I did not execute the 'Risk policy' job in either workflow copy: the gh/jq review collection, role mapping, the 404 handling, the body fetch, and the new docs claim that any API read failure fails the job in both modes.", "Self-grading (harness and registry read from the PR head) and staleness after later reviews are documented in docs/review-orchestration.md as gaps to close before enforce mode. Neither has a test. They are acceptable in advisory mode.", "I ran the real Maven runner through TestEvidence.collect end-to-end only indirectly, by reproducing the Surefire selection behavior with two direct ./mvnw runs. I did not run the local gate itself (tools/review/review.sh gate).", "I checked that tests detect broken behavior by reasoning against their assertions, not by running mutants (no edits allowed).", "I did not run the full ./mvnw -B clean verify (JaCoCo gate, PMD, SpotBugs, Spotless). I ran only RiskPolicyTest, ReviewHarnessTest, TestEvidenceTest and GuardrailsRegistryTest, offline.", "I did not review the schema changes, scripts/validate-configurations.py, CHANGELOG.md or README.md for test impact." ],
+  "unverified_areas" : [ "I did not run the enterprise-profile generation or its compatibility jobs. The coordinator reports a generated com.acme.orders project passes ./mvnw verify locally.", "I did not execute the 'Risk policy' job in either workflow copy: the gh/jq review collection, role mapping, 404 handling, the body fetch, and the claim that any API read failure fails the job in both modes.", "Self-grading (harness and registry read from the PR head) and staleness after later reviews are documented as gaps to close before enforce mode. Neither has a test. They are acceptable in advisory mode.", "I checked mutation sensitivity by reasoning and jshell glob checks, not by running mutants (no edits allowed).", "I did not run the full ./mvnw -B clean verify. I ran only RiskPolicyTest (this round), plus ReviewHarnessTest, TestEvidenceTest and GuardrailsRegistryTest (round 3), offline.", "I did not review the schema changes, scripts/validate-configurations.py, CHANGELOG.md or README.md for test impact." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "499f4eef12545060440424172462faf7d732f6d1",
+    "commit" : "854f019b3295c7073e532afb03d1e2c572800e8a",
     "base" : "af5bfc20f9a861522ac49d35e821ee8fcc098abf",
-    "diff_fingerprint" : "sha256:0d79f4702ee9fe3d477deb38fbbda97f6b4098da21b81fc3b99e8c0b215ab239",
-    "recorded_at" : "2026-12-07T04:34:25.741732Z"
+    "diff_fingerprint" : "sha256:c47ac6bf2ed5b663b9b1e444830019e8a6d06a4e0d6a1b28b11768f3ae2f10ff",
+    "recorded_at" : "2026-12-07T04:42:16.185669Z"
   }
 }
