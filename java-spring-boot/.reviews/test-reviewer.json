@@ -1,55 +1,69 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 5 (1614dab), final. All tests pass with nothing skipped: IndependentReviewTest (43, 0 skipped), ReviewHarnessTest, RiskPolicyTest and the 32 Python tests. Mutations in scratchpad copies are caught by failing tests: removing the descendants() kill fails aTimedOutCommandLeavesNoChildRunning(Path), raising the budget clamp back to 25 fails theSharedBudgetIsClampedBelowTheJobLimit, removing the secrets.* pattern, disabling the workflow-level (header) check, and requiring toJSON( with no space each fail a validator test. In the process-tree test, the assumeTrue for a missing pid file comes after the timeout assertion, so a runner too slow to start sh skips the test instead of passing it falsely. One gap remains and it is low: the new CODEOWNERS-coverage check has a negative test for the root review.yml only. Removing scripts/validate-configurations.py or the java-spring-boot copy from the checked list still passes every test. All three paths are owned in the current CODEOWNERS (/scripts/, /java-spring-boot/.github/, /.github/), and the validator reports the configuration as consistent.",
+  "summary" : "Final review at HEAD 98cccec. Since 1614dab the Java project changed only in java-spring-boot/.reviews/*.json (recorded reviews). No source or test changed, so the Java results from 1614dab still apply. IndependentReviewTest (43 tests, 0 skipped), ReviewHarnessTest and RiskPolicyTest pass. I also checked that these mutations in a scratchpad copy are caught by failing tests: removing the descendants() kill, raising the budget clamp to 25, and all the earlier blocking, escaping, input, provider and config mutations. 98cccec is verified: the 32 Python tests pass. In a scratchpad copy, dropping scripts/validate-configurations.py from the ownership list fails test_validate_configurations.py, and so does dropping java-spring-boot/.github/workflows/review.yml. I found no open defects. Shell logic inside the workflow remains untested and is listed under unverified areas.",
   "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "scripts/test_validate_configurations.py",
-    "line" : 287,
-    "category" : "PARTIAL_NEGATIVE_TEST",
-    "description" : "The new ownership test removes every owner (CODEOWNERS '/docs/ @o') but asserts only the message for .github/workflows/review.yml. I changed the checked list in validate-configurations.py (line 395) to omit scripts/validate-configurations.py, and separately to only the root review.yml. All Python tests still passed both times. If a later edit drops the validator, the file that holds the digests, from the ownership check, no test fails and the digest pin is no longer protected.",
-    "recommendation" : "In the same test, also assert 'scripts/validate-configurations.py pins or holds the model key but is not owned' and the same message for java-spring-boot/.github/workflows/review.yml. Or loop over ['scripts/validate-configurations.py', *AI_REVIEW_JOB_SHA256] and assert each one.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
     "policy_id" : "REL-003",
     "severity" : "LOW",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/IndependentReviewTest.java",
-    "line" : 364,
-    "category" : "ROUND4_FLAKINESS_FIXED",
-    "description" : "The process-tree test now uses a 5 s timeout and skips if the pid file never appears, so a slow runner skips it rather than failing it. The test still detects a missing descendants() kill. The budget clamp (20, below the Review step's 22 minutes) is pinned by a test that fails at 25.",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ModelClient.java",
+    "line" : 280,
+    "category" : "PROCESS_TREE_AND_DEADLINE_VERIFIED",
+    "description" : "Verified across rounds by mutation: these mutations make tests fail: removing the command provider's process-tree kill, the timeout and exit-code checks, the run-wide deadline, or the budget clamp (20 minutes, below the Review step's 22). The process-tree test checks the child by pid and skips, rather than passing falsely, when the wrapper cannot start in time.",
     "recommendation" : "None.",
     "verification" : {
       "type" : "unit-test",
       "status" : "passed",
-      "evidence" : "IndependentReviewTest$Providers#aTimedOutCommandLeavesNoChildRunning, IndependentReviewTest$EndToEnd#theSharedBudgetIsClampedBelowTheJobLimit"
+      "evidence" : "IndependentReviewTest"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/IndependentReview.java",
+    "line" : 524,
+    "category" : "BLOCKING_AND_ESCAPING_VERIFIED",
+    "description" : "Verified by mutation: these mutations make tests fail: removing blocking for an unverified HIGH or CRITICAL finding, for an incomplete review or for ESCALATE; removing the code-span escaping in safe(); removing changedFiles containment or the max_input_chars refusal; removing provider finish-reason checks, provider-switch key inheritance or key scrubbing.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "IndependentReviewTest"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/RiskPolicy.java",
+    "line" : 267,
+    "category" : "REASONS_RENDER_AS_CODE_VERIFIED",
+    "description" : "Plan reasons that quote the change render as inline code in the Risk policy report. If the safe() call is removed, 'https://' and '](' appear outside code spans and the test fails.",
+    "recommendation" : "None.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "RiskPolicyTest#reasonsQuotingTheChangeRenderAsCode"
     }
   }, {
     "policy_id" : "SEC-005",
     "severity" : "LOW",
     "confidence" : "HIGH",
     "file" : "scripts/validate-configurations.py",
-    "line" : 338,
-    "category" : "ROUND4_VALIDATOR_FIXED",
-    "description" : "The new rule-11 checks for a key read at workflow level (env or defaults above jobs:), for secrets.*, and for toJSON (secrets) with a space each fail a test when disabled. The shipped workflows pass, so declaring the optional secret under workflow_call is not flagged.",
+    "line" : 395,
+    "category" : "VALIDATOR_RULE_11_VERIFIED",
+    "description" : "Validator rule 11 is covered by Python tests that fail when each check is disabled: the digest pin, key reads outside the review step, workflow-level reads, secrets[...], secrets.*, toJSON (secrets), the PASS_THROUGH match, path: trusted, entering pr/, and CODEOWNERS coverage of all three pinned paths (verified in 98cccec). Evidence is Python only: scripts/test_validate_configurations.py WorkflowsOutsideTheGate (rule-11 cases) and test_only_the_review_call_in_ci_yml_may_pass_the_model_key. The review gate runs only Maven tests, so this is marked not-applicable.",
     "recommendation" : "None.",
     "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "scripts/test_validate_configurations.py WorkflowsOutsideTheGate (top_env, exposed and unowned cases)"
+      "type" : "static-rule",
+      "status" : "not-applicable"
     }
   } ],
-  "unverified_areas" : [ "The review.yml Review step's shell logic (BUILD_OUTCOME, the exit-code case, awk mode parsing) is still not run by any test.", "No test enforces that GitHub's CODEOWNERS and ruleset actually require code-owner review; the validator checks only that each path has an entry.", "The process-tree test was run only on macOS.", "The full ./mvnw verify (spotless, static analysis) was not run." ],
+  "unverified_areas" : [ "The review.yml Review step's shell logic (BUILD_OUTCOME, the exit-code case mapping 3 to blocked, awk mode parsing) is not run by any test.", "No test enforces that GitHub's CODEOWNERS and ruleset require code-owner review; the validator checks only that each path has an entry.", "The process-tree test was run only on macOS; Linux ProcessHandle behaviour was reasoned about.", "The full ./mvnw verify (spotless, static analysis) was not run.", "The Java tests were last run at 1614dab; at 98cccec only .reviews/*.json changed in the Java project, so they were not re-run." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "1614dabf3ffb5b5c7b2fb35018b6011f948f26e0",
+    "commit" : "98cccec34760ab7d4ce5fd8c2f19b3aa9defc1f4",
     "base" : "cde938a9afb9dfea2122ffdf03137b7ee0e991da",
     "diff_fingerprint" : "sha256:4e95a2954263f3d1bc3f8437ba37a82e7e983a844327afb866bc32f0c8551849",
-    "recorded_at" : "2026-12-07T14:55:15.209616Z"
+    "recorded_at" : "2026-12-07T14:56:48.891600Z"
   }
 }
