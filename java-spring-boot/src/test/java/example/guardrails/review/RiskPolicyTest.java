@@ -149,7 +149,7 @@ class RiskPolicyTest {
     }
 
     @Test
-    void testsAndRecordedReviewsNeedACodeOwnerButAreNotCriticalOnTheirOwn() {
+    void testsAndRecordedReviewsNeedACodeOwnerButAreNotCriticalOnTheirOwn() throws IOException {
       assertThat(plan(file("src/test/java/a/OrderServiceTest.java", "  @Test")).risk())
           .isEqualTo(Risk.LOW);
       assertThat(
@@ -157,8 +157,16 @@ class RiskPolicyTest {
                   .risk())
           .isEqualTo(Risk.LOW);
       // ...but the architecture rules are a gate: the repository's real file, at its real depth.
-      String architecture = "src/test/java/example/guardrails/ArchitectureTest.java";
-      assertThat(Path.of(architecture)).isRegularFile();
+      // Found, not hardcoded: generated projects use their own package.
+      String architecture;
+      try (var walk = Files.walk(Path.of("src/test/java"))) {
+        architecture =
+            walk.filter(p -> p.getFileName().toString().equals("ArchitectureTest.java"))
+                .map(Path::toString)
+                .findFirst()
+                .orElseThrow();
+      }
+      assertThat(Path.of(architecture).getNameCount()).isGreaterThan(5); // a package two deep
       assertThat(plan(file(architecture, "  @ArchTest")).risk()).isEqualTo(Risk.CRITICAL);
     }
 
