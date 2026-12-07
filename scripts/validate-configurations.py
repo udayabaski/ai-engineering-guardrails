@@ -212,30 +212,53 @@ def ai_review_problems(job: str) -> "list[str]":
         problems.append("no longer runs the base commit's harness (working-directory: trusted)")
     if not review or not all("--project" in st for st in review):
         problems.append("no longer reviews the pull request's project as data (--project)")
-    if any(re.search(r"(?m)^\s+working-directory: pr(/|\s*$)", st) for st in all_steps):
-        problems.append("runs a step in the pull request's checkout")
+    # The pull request's checkout is data: no step may enter it or run anything from it. The only
+    # reference allowed is the --project argument and the checkout's own path: pr.
+    for st in all_steps:
+        rest = re.sub(r'--project\s+"[^"]*"', "", st)
+        rest = re.sub(r"(?m)^\s+path: pr\s*$", "", rest)
+        if re.search(r"(?m)^\s+working-directory: pr(/|\s*$)|(?<![\w.-])pr/|\bcd\s+\S*\bpr\b|/pr\b", rest):
+            problems.append("runs a step in the pull request's checkout")
+            break
     if re.search(r"(?m)^\s+[\w-]+:\s*write\b", without_comments(job)):
         problems.append("has a write permission; it needs contents: read only")
     return problems
 
 
-PASS_THROUGH = re.compile(r"^      AI_REVIEW_API_KEY: \$\{\{ secrets\.AI_REVIEW_API_KEY \}\}$")
+PASS_THROUGH = re.compile(r"^      ([A-Z][A-Z0-9_]*_KEY): \$\{\{ secrets\.\1 \}\}(\s+#[^'\"]*)?$")
+# GitHub resolves context properties case-insensitively: secrets.x_key, SECRETS.X_KEY, secrets['X_KEY'].
+MODEL_KEY = re.compile(r"secrets\s*(?:\.\s*|\[\s*['\"])[a-z0-9_]*_key\b", re.I)
+EVERY_SECRET = re.compile(r"secrets\s*:\s*inherit|tojson\(\s*secrets\s*\)", re.I)
+
+
+def without_comment_lines(text: str) -> str:
+    """Only whole-line comments removed: a ' #' inside a quoted value must not hide what follows."""
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
 def secret_problems(job: str, workflow: str) -> "list[str]":
-    """Rule 11: only the independent AI review job reads the model key. ci.yml may pass it on, in the
-    secrets: block of the job that calls review.yml, and nothing may expose every secret."""
-    text = without_comments(job)
+    """Rule 11: only the independent AI review step reads a model key (a secret named *_KEY). ci.yml
+    may pass one on, in the secrets: block of the job that calls review.yml, and no job may expose
+    every secret."""
+    text = without_comment_lines(job)
     problems = []
-    if re.search(r"secrets:\s*inherit|toJSON\(\s*secrets\s*\)|secrets\[", text):
-        problems.append("exposes every secret (secrets: inherit, toJSON(secrets) or secrets[...])")
-    lines = [line for line in text.splitlines() if "secrets.AI_REVIEW_API_KEY" in line]
-    if not lines or "review.sh ai-review" in text:
+    if EVERY_SECRET.search(text):
+        problems.append("exposes every secret (secrets: inherit or toJSON(secrets))")
+    if re.search(r"secrets\s*\[", text, re.I) and not MODEL_KEY.search(text):
+        problems.append("reads a secret by computed name (secrets[...])")
+    if not MODEL_KEY.search(text):
         return problems
+    if "review.sh ai-review" in text:
+        outside = [st for st in re.split(r"(?m)^      - ", text)[1:]
+                   if MODEL_KEY.search(st) and "review.sh ai-review" not in st]
+        if outside or MODEL_KEY.search(re.split(r"(?m)^    steps:\s*$", text)[0]):
+            problems.append("reads a model key outside the step that runs review.sh ai-review")
+        return problems
+    lines = [line for line in text.splitlines() if MODEL_KEY.search(line)]
     passes_on = workflow == "ci.yml" and "uses: ./.github/workflows/review.yml" in text \
         and re.search(r"(?m)^    secrets:\s*$", text) and all(PASS_THROUGH.match(line) for line in lines)
     if not passes_on:
-        problems.append("reads AI_REVIEW_API_KEY; only the independent AI review job may")
+        problems.append("reads a model key (a *_KEY secret); only the independent AI review step may")
     return problems
 
 

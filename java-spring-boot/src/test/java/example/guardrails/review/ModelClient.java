@@ -275,8 +275,12 @@ interface ModelClient {
       Thread.currentThread().interrupt();
       throw new ModelException("command: interrupted");
     } finally {
-      if (process != null && process.isAlive()) {
-        process.destroyForcibly();
+      if (process != null) {
+        // The whole tree: a wrapper script's children hold the key in their environment too.
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        if (process.isAlive()) {
+          process.destroyForcibly();
+        }
       }
       for (Path file : new Path[] {input, output}) {
         if (file != null) {

@@ -342,17 +342,25 @@ public final class ReviewCli {
         plan.reviewers().isEmpty()
             ? "No reviewer required.\n"
             : "Required: " + String.join(", ", plan.reviewers().keySet()) + "\n");
-    decision.findings().forEach(f -> report.append("- ").append(f).append('\n'));
+    // Findings, cites, warnings and problems carry text from the recorded reviews, which the pull
+    // request commits: each renders as code, never as Markdown.
+    decision.findings().forEach(f -> report.append("- ").append(safe(f)).append('\n'));
     evidence.forEach((cite, problem) ->
         report
             .append(problem.isEmpty() ? "- evidence held: " : "- evidence did not hold: ")
-            .append(cite)
-            .append(problem.map(p -> " (" + p + ")").orElse(""))
+            .append(safe(cite + problem.map(p -> " (" + p + ")").orElse("")))
             .append('\n'));
     approvals.forEach((key, approver) ->
-        report.append("- approved by @").append(approver).append(": ").append(key).append('\n'));
-    decision.warnings().forEach(w -> report.append("- warning: ").append(w).append('\n'));
-    decision.problems().forEach(p -> report.append("- **blocking:** ").append(p).append('\n'));
+        report
+            .append("- approved by @")
+            .append(approver)
+            .append(": ")
+            .append(safe(key))
+            .append('\n'));
+    decision.warnings().forEach(w -> report.append("- warning: ").append(safe(w)).append('\n'));
+    decision
+        .problems()
+        .forEach(p -> report.append("- **blocking:** ").append(safe(p)).append('\n'));
     report.append(
         decision.passed() ? "\nDecision: **accept**\n" : "\nDecision: **changes required**\n");
     System.out.print(report);
@@ -429,14 +437,22 @@ public final class ReviewCli {
     String report = IndependentReview.report(plan, result);
     System.out.print(report);
     appendSummary(report, env.variables());
-    return result.passed() ? 0 : 1;
+    // 3, not 1: the workflow tells "the review blocked this change" from a crash by the code alone.
+    return result.passed() ? 0 : BLOCKED;
+  }
+
+  /** Exit code of ai-review when it blocks the change (enforce mode). */
+  static final int BLOCKED = 3;
+
+  private static String safe(String text) {
+    return IndependentReview.safe(text, 1000);
   }
 
   /**
    * AI_REVIEW_MINUTES: the time all reviewers share (default 20), below the job's 30-minute limit
    * so the report is always written.
    */
-  private static Duration budget(Map<String, String> variables) {
+  static Duration budget(Map<String, String> variables) {
     try {
       long minutes = Long.parseLong(variables.getOrDefault("AI_REVIEW_MINUTES", "20").strip());
       return Duration.ofMinutes(Math.clamp(minutes, 1, 25));

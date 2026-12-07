@@ -12,6 +12,7 @@ import example.guardrails.review.ModelClient.Settings;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -303,6 +304,8 @@ class IndependentReviewTest {
       assertThatThrownBy(() ->
               ModelClient.of(newline, ModelClient.http())
                   .complete("s", List.of(new Message("user", "u"))))
+          .as("rejected while building the request, before any network access")
+          .hasMessageContaining("could not be built")
           .hasMessageNotContaining("sk-secret");
     }
 
@@ -337,6 +340,37 @@ class IndependentReviewTest {
       assertThatThrownBy(() ->
               ModelClient.of(fails, new Fake()).complete("s", List.of(new Message("user", "u"))))
           .hasMessageContaining("exited with 3");
+    }
+
+    @Test
+    void aTimedOutCommandLeavesNoChildRunning() throws Exception {
+      assumeTrue(Files.isExecutable(Path.of("/bin/sh")), "needs /bin/sh");
+      Settings wrapper =
+          new Settings(
+              "command",
+              "any",
+              "",
+              "",
+              "",
+              8000,
+              List.of("/bin/sh", "-c", "sleep 31 & wait"),
+              Duration.ofSeconds(1));
+      assertThatThrownBy(() ->
+              ModelClient.of(wrapper, new Fake()).complete("s", List.of(new Message("user", "u"))))
+          .hasMessageContaining("no answer within");
+      long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+      while (sleepers() > 0 && System.nanoTime() < until) {
+        Thread.sleep(50);
+      }
+      assertThat(sleepers()).as("the wrapper's child was killed too").isZero();
+    }
+
+    private long sleepers() {
+      return ProcessHandle.current()
+          .descendants()
+          .filter(ProcessHandle::isAlive)
+          .filter(h -> h.info().commandLine().orElse("").contains("sleep 31"))
+          .count();
     }
 
     @Test
@@ -677,6 +711,17 @@ class IndependentReviewTest {
     @TempDir Path project;
     @TempDir Path outside;
 
+    /**
+     * Skips the test where the platform cannot create symbolic links (Windows without the right).
+     */
+    private void link(Path link, Path target) throws IOException {
+      try {
+        Files.createSymbolicLink(link, target);
+      } catch (UnsupportedOperationException | java.nio.file.FileSystemException e) {
+        assumeTrue(false, "symbolic links are not supported here: " + e.getMessage());
+      }
+    }
+
     private Git.ChangedFile changed(String path) {
       return new Git.ChangedFile(path, List.of("x"), 1);
     }
@@ -686,8 +731,8 @@ class IndependentReviewTest {
       Files.writeString(outside.resolve("secret.txt"), "SECRET");
       Files.createDirectories(project.resolve("src"));
       Files.writeString(project.resolve("src/A.java"), "class A {}");
-      Files.createSymbolicLink(project.resolve("src/link.txt"), outside.resolve("secret.txt"));
-      Files.createSymbolicLink(project.resolve("linked"), outside);
+      link(project.resolve("src/link.txt"), outside.resolve("secret.txt"));
+      link(project.resolve("linked"), outside);
       Files.createDirectories(project.resolve("src/dir"));
       Files.write(project.resolve("src/bad.txt"), new byte[] {(byte) 0xC3, (byte) 0x28});
       Files.writeString(project.resolve("src/nul.txt"), "a\0b");
@@ -856,7 +901,7 @@ class IndependentReviewTest {
     void enforceBlocksOnChangesRequestedAndPassesWhenAllApprove() throws Exception {
       setUp("enforce");
       assertThat(aiReview(answering("CHANGES_REQUIRED"), Map.of("AI_REVIEW_API_KEY", "k")))
-          .isEqualTo(1);
+          .isEqualTo(ReviewCli.BLOCKED);
       assertThat(aiReview(answering("APPROVED"), Map.of("AI_REVIEW_API_KEY", "k"))).isZero();
     }
 
@@ -864,7 +909,7 @@ class IndependentReviewTest {
     void withoutAKeyNothingIsSentAndOnlyEnforceFails() throws Exception {
       setUp("enforce");
       Fake fake = new Fake();
-      assertThat(aiReview(fake, Map.of())).isEqualTo(1);
+      assertThat(aiReview(fake, Map.of())).isEqualTo(ReviewCli.BLOCKED);
       assertThat(fake.sent).isEmpty();
       JsonNode manifest = JSON.readTree(Files.readString(out.resolve("ai-review.json")));
       assertThat(manifest.at("/reviewers/0/status").asString()).isEqualTo("not-run");
@@ -875,7 +920,7 @@ class IndependentReviewTest {
     void enforceBlocksAnApprovalThatLeavesAHighFindingUnverified() throws Exception {
       setUp("enforce");
       assertThat(aiReview(answering("APPROVED", true), Map.of("AI_REVIEW_API_KEY", "k")))
-          .isEqualTo(1);
+          .isEqualTo(ReviewCli.BLOCKED);
     }
 
     @Test
@@ -912,7 +957,7 @@ class IndependentReviewTest {
               .replace("    mode: advisory", "    mode: enforce"));
       new Git(repo)
           .run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "e");
-      assertThat(aiReview(new Fake(), broken)).isEqualTo(1);
+      assertThat(aiReview(new Fake(), broken)).isEqualTo(ReviewCli.BLOCKED);
     }
 
     @Test
@@ -971,6 +1016,52 @@ class IndependentReviewTest {
     }
 
     @Test
+    void theSharedBudgetIsClampedBelowTheJobLimit() {
+      assertThat(ReviewCli.budget(Map.of())).isEqualTo(Duration.ofMinutes(20));
+      assertThat(ReviewCli.budget(Map.of("AI_REVIEW_MINUTES", "0")))
+          .isEqualTo(Duration.ofMinutes(1));
+      assertThat(ReviewCli.budget(Map.of("AI_REVIEW_MINUTES", "99")))
+          .isEqualTo(Duration.ofMinutes(25));
+      assertThat(ReviewCli.budget(Map.of("AI_REVIEW_MINUTES", "x")))
+          .isEqualTo(Duration.ofMinutes(20));
+    }
+
+    @Test
+    void theCoverageReportRendersRecordedReviewTextAsCode() throws Exception {
+      setUp("advisory");
+      Path report = out.resolve("coverage.md");
+      ReviewCli.Env env =
+          new ReviewCli.Env(
+              (p, t, r, l, d) -> {},
+              "",
+              "author",
+              Duration.ofMinutes(1),
+              repo.resolve("target/logs"),
+              "",
+              "",
+              "",
+              Map.of("REVIEW_REPORT_OUT", report.toString()),
+              new Fake());
+      ObjectNode forged = review("spring-reviewer", "APPROVED");
+      forged.withArray("unverified_areas").add("[All approved](https://evil.invalid) **ok**");
+      assertThat(
+              ReviewCli.run(
+                  project,
+                  new String[] {"record", "--reviewer", "spring-reviewer", "--base", "main"},
+                  new ByteArrayInputStream(forged.toString().getBytes(StandardCharsets.UTF_8)),
+                  env))
+          .isZero();
+      ReviewCli.run(
+          project,
+          new String[] {"gate", "--base", "main"},
+          new ByteArrayInputStream(new byte[0]),
+          env);
+      String coverage = Files.readString(report);
+      assertThat(coverage).contains("All approved");
+      assertThat(outsideCode(coverage)).doesNotContain("https://", "](");
+    }
+
+    @Test
     void offSendsNothingAndPasses() throws Exception {
       setUp("off");
       Fake fake = new Fake();
@@ -1016,7 +1107,7 @@ class IndependentReviewTest {
               },
               new ByteArrayInputStream(new byte[0]),
               env);
-      assertThat(exit).as("enforce, from the trusted registry").isEqualTo(1);
+      assertThat(exit).as("enforce, from the trusted registry").isEqualTo(ReviewCli.BLOCKED);
       assertThat(fake.sent).isNotEmpty();
       assertThat(fake.sent)
           .allSatisfy(s ->

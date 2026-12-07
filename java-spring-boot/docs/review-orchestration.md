@@ -216,7 +216,10 @@ the same reviewers in CI, where the coding agent cannot reach them:
 In enforce mode the job fails when a reviewer did not run, a review is incomplete, a reviewer did
 not approve, or a HIGH or CRITICAL finding is not verified. In advisory mode it never fails: a
 broken setting, an API outage or a build failure (a Maven Central outage) is reported as "did not
-run" and the job passes. All reviewers share one deadline (`AI_REVIEW_MINUTES`, 20) below the job's
+run" and the job passes. The harness exits 3 when the review blocks, so the workflow never mistakes a
+block for a crash; for a crash (build, git, runner), the workflow passes only when the base registry
+says `advisory` or `off` in the form it reads, and otherwise blocks. The harness is built in a step
+of its own (8 minutes), so a slow build cannot use up the review's time. All reviewers share one deadline (`AI_REVIEW_MINUTES`, 20) below the job's
 30 minutes; a reviewer still waiting when it passes is reported as not run, and the report is always
 written. An independent reviewer can block a
 change, **never approve one**: its approval waives no other check, and humans still approve per the
