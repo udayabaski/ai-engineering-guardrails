@@ -14,7 +14,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import tools.jackson.databind.JsonNode;
@@ -88,7 +87,15 @@ final class RoutingEvaluation {
     for (Suite suite : SUITES) {
       Path root = project.resolve(suite.project()).normalize();
       Path defects = root.resolve("examples/defects");
-      JsonNode detection = JSON.readTree(Files.readString(defects.resolve("results.json")));
+      Path detectionFile = defects.resolve("results.json");
+      if (!Files.isRegularFile(detectionFile)) {
+        throw new IOException(
+            suite.label()
+                + " has no "
+                + project.relativize(detectionFile)
+                + "; run detect_defects.py");
+      }
+      JsonNode detection = JSON.readTree(Files.readString(detectionFile));
       for (Path dir : caseDirs(defects)) {
         JsonNode meta = JSON.readTree(Files.readString(dir.resolve("case.json")));
         String name = dir.getFileName().toString();
@@ -97,6 +104,8 @@ final class RoutingEvaluation {
           throw new IOException(
               suite.label() + "/" + name + " has no detection results; run detect_defects.py");
         }
+        requireSource(suite, dir, "src");
+        requireSource(suite, dir, "fix/src");
         List<Path> fix = new ArrayList<>(List.of(dir.resolve("fix/src")));
         fix.add(dir.resolve("src/test"));
         cases.add(
@@ -113,6 +122,7 @@ final class RoutingEvaluation {
       Path controlsDir = root.resolve("examples/controls");
       if (Files.isDirectory(controlsDir)) {
         for (Path dir : caseDirs(controlsDir)) {
+          requireSource(suite, dir, "src");
           controls.add(
               new ControlResult(
                   dir.getFileName().toString(),
@@ -122,6 +132,14 @@ final class RoutingEvaluation {
       }
     }
     return new Results(cases, controls);
+  }
+
+  /** A case without its source would be classified as an empty pull request: refuse it. */
+  private static void requireSource(Suite suite, Path dir, String source) throws IOException {
+    if (!Files.isDirectory(dir.resolve(source))) {
+      throw new IOException(
+          suite.label() + "/" + dir.getFileName() + " has no " + source + "/ directory");
+    }
   }
 
   private static List<Path> caseDirs(Path dir) throws IOException {
@@ -214,12 +232,14 @@ final class RoutingEvaluation {
             base == null ? "/dev/null" : base.toAbsolutePath().toString(),
             file.toAbsolutePath().toString());
     Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    // Reading to the end waits for git to exit; local files, no network, so no timeout.
     String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     // git diff --no-index exits 1 when the files differ, 0 when they are the same.
-    if (!process.waitFor(60, TimeUnit.SECONDS) || process.exitValue() > 1) {
+    if (process.waitFor() > 1) {
       throw new IOException("git diff --no-index failed for " + rel + ": " + output.strip());
     }
-    if (output.isEmpty()) {
+    if (!output.contains("\n@@ ")) {
+      // No content change (identical, or only the file mode differs): not part of the change.
       return "";
     }
     StringBuilder out = new StringBuilder("diff --git a/" + rel + " b/" + rel + "\n");
@@ -340,7 +360,8 @@ final class RoutingEvaluation {
         .append(sameTier)
         .append(" of ")
         .append(all.size())
-        .append(" cases; the route mostly follows where the code lives, not what it does.\n\n")
+        .append(
+            " cases: the route follows where the code lives and which APIs it uses, not whether the code is wrong.\n\n")
         .append("**Reviewer calls:** the defect pull requests ask for ")
         .append(header.reviewerCalls())
         .append(" reviews in all, against ")

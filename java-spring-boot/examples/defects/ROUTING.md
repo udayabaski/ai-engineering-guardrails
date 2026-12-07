@@ -6,32 +6,32 @@ Each seeded defect is opened as a pull request and classified by the risk classi
 
 | Group | Cases | Routed to owner | Any AI reviewer | very low | low | medium | high | critical |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| All cases | 66 | 15 (23%) | 26 (39%) | 0 | 40 | 12 | 13 | 1 |
-| Tune split | 33 | 7 (21%) | 15 (45%) | 0 | 18 | 6 | 9 | 0 |
-| Held-out split | 33 | 8 (24%) | 11 (33%) | 0 | 22 | 6 | 4 | 1 |
-| **No gate catches it** | 19 | 3 (16%) | 8 (42%) | 0 | 11 | 4 | 3 | 1 |
-| No gate catches it, held out | 14 | 2 (14%) | 5 (36%) | 0 | 9 | 3 | 1 | 1 |
+| All cases | 66 | 34 (52%) | 39 (59%) | 0 | 28 | 24 | 13 | 1 |
+| Tune split | 33 | 22 (67%) | 25 (76%) | 0 | 9 | 15 | 9 | 0 |
+| Held-out split | 33 | 12 (36%) | 14 (42%) | 0 | 19 | 9 | 4 | 1 |
+| **No gate catches it** | 19 | 10 (53%) | 12 (63%) | 0 | 7 | 8 | 3 | 1 |
+| No gate catches it, held out | 14 | 5 (36%) | 7 (50%) | 0 | 7 | 5 | 1 | 1 |
 
-**Defect or fix:** the fixed version of the same change gets the same tier in 48 of 66 cases; the route mostly follows where the code lives, not what it does.
+**Defect or fix:** the fixed version of the same change gets the same tier in 48 of 66 cases: the route follows where the code lives and which APIs it uses, not whether the code is wrong.
 
-**Reviewer calls:** the defect pull requests ask for 51 reviews in all, against 528 if every one of the 8 reviewers reviewed every pull request.
+**Reviewer calls:** the defect pull requests ask for 76 reviews in all, against 528 if every one of the 8 reviewers reviewed every pull request.
 
 ## Clean controls
 
 | Control | Tier | Reviewers |
 |---|---|---|
 | starter/atomic-counter-map | medium | reliability-reviewer |
-| starter/hardened-xml-parser | low | none |
+| starter/hardened-xml-parser | medium | security-reviewer |
 | starter/immutable-money-value | low | none |
-| starter/parameterized-jdbc | medium | reliability-reviewer, spring-reviewer |
+| starter/parameterized-jdbc | medium | reliability-reviewer, security-reviewer, spring-reviewer |
 | starter/secure-token | low | none |
-| starter/try-with-resources-file | low | none |
+| starter/try-with-resources-file | medium | reliability-reviewer |
 
 ## Every case
 
 | Case | Split | Owner | Gate catches it | Defect tier | Reviewers required | Routed to owner | Fix tier |
 |---|---|---|---|---|---|---|---|
-| starter/actuator-overexposure | holdout | operations-reviewer | yes | medium | operations-reviewer | yes | low |
+| starter/actuator-overexposure | holdout | operations-reviewer | yes | medium | operations-reviewer, reliability-reviewer | yes | low |
 | starter/bigdecimal-equals-scale | holdout | test-reviewer | yes | low | none | **no** | low |
 | starter/boxed-accumulator | holdout | performance-reviewer | **no** | low | none | **no** | low |
 | starter/card-number-in-logs | holdout | security-reviewer | **no** | low | none | **no** | low |
@@ -41,12 +41,12 @@ Each seeded defect is opened as a pull request and classified by the risk classi
 | starter/double-checked-locking | tune | reliability-reviewer | yes | medium | reliability-reviewer | yes | low |
 | starter/eager-log-message | tune | performance-reviewer | yes | low | none | **no** | low |
 | starter/equals-without-hashcode | tune | test-reviewer | yes | low | none | **no** | low |
-| starter/field-injection | holdout | architecture-reviewer | yes | high | architecture-reviewer, test-reviewer | yes | high |
+| starter/field-injection | holdout | architecture-reviewer | yes | high | architecture-reviewer, security-reviewer, test-reviewer | yes | high |
 | starter/hardcoded-secret | holdout | security-reviewer | yes | low | none | **no** | low |
-| starter/idor-missing-ownership-check | tune | security-reviewer | **no** | high | architecture-reviewer, test-reviewer | **no** | high |
+| starter/idor-missing-ownership-check | tune | security-reviewer | **no** | high | architecture-reviewer, security-reviewer, test-reviewer | yes | high |
 | starter/insecure-random-token | holdout | security-reviewer | yes | low | none | **no** | low |
 | starter/int-multiply-overflow | holdout | spring-reviewer | yes | low | none | **no** | low |
-| starter/lost-exception-cause | tune | reliability-reviewer | yes | low | none | **no** | low |
+| starter/lost-exception-cause | tune | reliability-reviewer | yes | medium | reliability-reviewer | yes | medium |
 | starter/mass-assignment-admin-flag | holdout | security-reviewer | **no** | low | none | **no** | low |
 | starter/modify-list-while-iterating | tune | test-reviewer | yes | low | none | **no** | low |
 | starter/money-as-double | holdout | spring-reviewer | **no** | low | none | **no** | low |
@@ -54,31 +54,31 @@ Each seeded defect is opened as a pull request and classified by the risk classi
 | starter/naming-conventions | holdout | architecture-reviewer | yes | low | none | **no** | low |
 | starter/non-exhaustive-enum-switch | tune | test-reviewer | yes | low | none | **no** | low |
 | starter/null-dereference | holdout | spring-reviewer | yes | low | none | **no** | low |
-| starter/path-traversal | tune | security-reviewer | **no** | high | architecture-reviewer, test-reviewer | **no** | high |
+| starter/path-traversal | tune | security-reviewer | **no** | high | architecture-reviewer, security-reviewer, test-reviewer | yes | high |
 | starter/race-check-then-act-concurrent-hashmap | holdout | reliability-reviewer | yes | medium | reliability-reviewer | yes | medium |
 | starter/race-check-then-act-concurrent-map | holdout | reliability-reviewer | **no** | medium | reliability-reviewer | yes | medium |
 | starter/race-check-then-act-plain-field | holdout | reliability-reviewer | **no** | low | none | **no** | medium |
 | starter/redundant-boxing | tune | performance-reviewer | yes | low | none | **no** | low |
 | starter/regex-compiled-per-call | holdout | performance-reviewer | **no** | low | none | **no** | low |
-| starter/retry-storm | holdout | reliability-reviewer | **no** | low | none | **no** | medium |
+| starter/retry-storm | holdout | reliability-reviewer | **no** | medium | reliability-reviewer | yes | medium |
 | starter/service-depends-on-api | tune | architecture-reviewer | yes | low | none | **no** | low |
 | starter/shared-date-format | holdout | test-reviewer | yes | low | none | **no** | low |
-| starter/sql-injection | tune | security-reviewer | yes | low | none | **no** | low |
-| starter/ssrf-user-supplied-url | tune | security-reviewer | **no** | low | none | **no** | low |
+| starter/sql-injection | tune | security-reviewer | yes | medium | security-reviewer | yes | medium |
+| starter/ssrf-user-supplied-url | tune | security-reviewer | **no** | medium | reliability-reviewer, security-reviewer | yes | medium |
 | starter/string-concat-in-loop | tune | performance-reviewer | yes | low | none | **no** | low |
 | starter/string-reference-equality | holdout | spring-reviewer | yes | low | none | **no** | low |
-| starter/swallowed-exception-empty-catch | tune | reliability-reviewer | yes | low | none | **no** | low |
-| starter/swallowed-exception-return-default | holdout | reliability-reviewer | **no** | low | none | **no** | low |
+| starter/swallowed-exception-empty-catch | tune | reliability-reviewer | yes | medium | reliability-reviewer | yes | medium |
+| starter/swallowed-exception-return-default | holdout | reliability-reviewer | **no** | medium | reliability-reviewer | yes | medium |
 | starter/swallowed-interrupt | holdout | reliability-reviewer | **no** | medium | reliability-reviewer | yes | medium |
-| starter/timeout-budget-exceeded | tune | reliability-reviewer | **no** | low | none | **no** | low |
+| starter/timeout-budget-exceeded | tune | reliability-reviewer | **no** | medium | reliability-reviewer | yes | medium |
 | starter/unbounded-request-cache | holdout | operations-reviewer | **no** | medium | reliability-reviewer | **no** | medium |
-| starter/unbounded-request-list | holdout | security-reviewer | **no** | high | architecture-reviewer, test-reviewer | **no** | high |
-| starter/unclosed-files-lines | tune | reliability-reviewer | yes | low | none | **no** | low |
-| starter/unclosed-reader | tune | reliability-reviewer | yes | low | none | **no** | low |
-| starter/unsafe-deserialization | tune | security-reviewer | yes | low | none | **no** | low |
-| starter/xml-external-entities | tune | security-reviewer | yes | low | none | **no** | low |
-| order-service/async-self-invocation | tune | spring-reviewer | yes | medium | reliability-reviewer | **no** | low |
-| order-service/cache-not-evicted | tune | spring-reviewer | yes | high | security-reviewer, test-reviewer | **no** | low |
+| starter/unbounded-request-list | holdout | security-reviewer | **no** | high | architecture-reviewer, security-reviewer, test-reviewer | yes | high |
+| starter/unclosed-files-lines | tune | reliability-reviewer | yes | medium | reliability-reviewer | yes | medium |
+| starter/unclosed-reader | tune | reliability-reviewer | yes | medium | reliability-reviewer | yes | medium |
+| starter/unsafe-deserialization | tune | security-reviewer | yes | medium | reliability-reviewer, security-reviewer | yes | medium |
+| starter/xml-external-entities | tune | security-reviewer | yes | medium | security-reviewer | yes | medium |
+| order-service/async-self-invocation | tune | spring-reviewer | yes | medium | reliability-reviewer, spring-reviewer | yes | low |
+| order-service/cache-not-evicted | tune | spring-reviewer | yes | high | reliability-reviewer, security-reviewer, test-reviewer | **no** | low |
 | order-service/checked-exception-no-rollback | holdout | spring-reviewer | yes | medium | reliability-reviewer, spring-reviewer | yes | low |
 | order-service/connection-leak | tune | reliability-reviewer | yes | high | reliability-reviewer, security-reviewer, spring-reviewer, test-reviewer | yes | low |
 | order-service/cross-tenant-read | tune | security-reviewer | yes | high | security-reviewer, test-reviewer | yes | low |
@@ -87,13 +87,13 @@ Each seeded defect is opened as a pull request and classified by the risk classi
 | order-service/exclusion-ei-unlisted-framework-type | tune | reliability-reviewer | yes | low | none | **no** | low |
 | order-service/exclusion-throws-outside-security | holdout | reliability-reviewer | yes | low | none | **no** | low |
 | order-service/high-cardinality-metric | tune | operations-reviewer | yes | high | security-reviewer, test-reviewer | **no** | low |
-| order-service/missing-http-timeouts | holdout | reliability-reviewer | yes | low | none | **no** | low |
+| order-service/missing-http-timeouts | holdout | reliability-reviewer | yes | medium | reliability-reviewer, security-reviewer | yes | low |
 | order-service/missing-ownership-check | tune | security-reviewer | yes | high | security-reviewer, test-reviewer | yes | low |
-| order-service/missing-page-size-cap | tune | performance-reviewer | yes | low | none | **no** | low |
+| order-service/missing-page-size-cap | tune | performance-reviewer | yes | low | performance-reviewer | yes | low |
 | order-service/n-plus-one-order-list | holdout | performance-reviewer | yes | high | performance-reviewer, reliability-reviewer, security-reviewer, spring-reviewer, test-reviewer | yes | low |
 | order-service/non-idempotent-consumer | tune | reliability-reviewer | yes | high | security-reviewer, test-reviewer | **no** | low |
 | order-service/shutdown-drops-async-work | tune | operations-reviewer | yes | medium | operations-reviewer | yes | low |
 | order-service/transactional-self-invocation | tune | spring-reviewer | yes | medium | reliability-reviewer, spring-reviewer | yes | low |
-| order-service/unbounded-task-queue | tune | reliability-reviewer | yes | medium | operations-reviewer | **no** | low |
-| order-service/unsafe-migration | tune | operations-reviewer | yes | high | reliability-reviewer, spring-reviewer, test-reviewer | **no** | low |
+| order-service/unbounded-task-queue | tune | reliability-reviewer | yes | medium | operations-reviewer, reliability-reviewer | yes | low |
+| order-service/unsafe-migration | tune | operations-reviewer | yes | high | operations-reviewer, reliability-reviewer, spring-reviewer, test-reviewer | yes | low |
 | order-service/unvalidated-configuration | holdout | spring-reviewer | yes | low | none | **no** | low |

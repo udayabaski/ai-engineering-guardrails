@@ -49,15 +49,46 @@ With the classifier as it shipped in step 1 (risk tiers):
 - Where it does route, it is cheap: the 66 defect pull requests ask for 51 reviews, against 528 if
   all 8 reviewers reviewed every one.
 
-So the routing works for what it was written for (security configuration, migrations, messaging,
-money, public API), and misses defects that are a matter of behaviour, not location. That is the
-trade-off to measure, not hide: tightening the rules raises recall and cost, and some defects may
-only ever be caught by a reviewer that reads every change.
+So the routing worked for what it was written for (security configuration, migrations, messaging,
+money, public API), and missed defects that are a matter of behaviour, not location.
+
+## After: rules designed on the tune half
+
+New rules, each a general category rather than a case, designed by reading the tune half only:
+
+| Change | Reviewer |
+|---|---|
+| `untrusted_input` (medium): deserialization, XML parsers, outbound HTTP clients, file paths, process execution, SQL built from strings | security |
+| `resilience` (medium): retries, timeouts, `catch (`, opened streams and readers, connections | reliability |
+| `spring_proxies` (medium): `@Async`, cache annotations, `@Transactional`, event listeners | spring |
+| Public API also requires the security reviewer: controllers are the trust boundary | security |
+| Concurrency adds executor queues, pool sizes and `BlockingQueue`; operations adds metric builders and tags, and database migrations (a deployment risk); performance adds page requests and page size | reliability, operations, performance |
+
+| Owning reviewer required | Before | After |
+|---|---:|---:|
+| Tune half | 7 of 33 (21%) | 22 of 33 (67%) |
+| **Held-out half** | 8 of 33 (24%) | **12 of 33 (36%)** |
+| No gate catches it, held out | 2 of 14 | 5 of 14 |
+| Reviews requested by the 66 defect pull requests (528 if every reviewer saw every one) | 51 | 76 |
+| Clean controls sent to a reviewer | 2 of 6 | 4 of 6 |
+
+The tune half improves far more than the held-out half: rules written from known defects carry over
+only partly to new ones. The held-out defects no gate catches that are still missed are behaviour,
+not API use: mass assignment, card numbers in logs, an unchecked race, an N+1 query, money as a
+`double`, a cyclic package dependency. Path and pattern rules cannot see them; a reviewer that reads
+the change can. That is the trade-off to measure, not hide: tighter rules raise recall and cost, and
+some defects will only be caught by reviewing every change, or by a model suggesting the tier
+(`review.sh plan --suggest`), which can raise it but never lower it.
+
+`catch (` is the broadest rule: it adds 4 reviews over the 66 pull requests and routes a held-out
+swallowed exception that no gate catches. A medium tier needs the same single human approval as low,
+so its cost is AI review calls, not people.
 
 ## Limits
 
 - **The author has seen every case.** The baseline was read for all 66 cases before the split was
-  fixed; the split is by hash, not chosen, but held-out results are less independent than results on
+  fixed, and some rule terms (`retry` beside `timeout`) are general enough to match held-out cases
+  the author knew of; the split is by hash, not chosen, but held-out results are less independent than results on
   cases written after the rules are frozen. The strongest test of a rule change is a new set of
   cases written afterwards.
 - **The split is uneven where it matters:** of the 19 defects no gate catches, 5 are in the tune

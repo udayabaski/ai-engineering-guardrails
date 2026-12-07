@@ -8,7 +8,7 @@
       "routed_to_owner" : true,
       "defect" : {
         "tier" : "medium",
-        "reviewers" : [ "operations-reviewer" ]
+        "reviewers" : [ "operations-reviewer", "reliability-reviewer" ]
       },
       "fix" : {
         "tier" : "low",
@@ -158,11 +158,11 @@
       "routed_to_owner" : true,
       "defect" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       },
       "fix" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       }
     },
     "starter/hardcoded-secret" : {
@@ -185,14 +185,14 @@
       "category" : "security",
       "owner" : "security-reviewer",
       "gate_caught" : false,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       },
       "fix" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       }
     },
     "starter/insecure-random-token" : {
@@ -230,14 +230,14 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       }
     },
     "starter/mass-assignment-admin-flag" : {
@@ -350,14 +350,14 @@
       "category" : "security",
       "owner" : "security-reviewer",
       "gate_caught" : false,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       },
       "fix" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       }
     },
     "starter/race-check-then-act-concurrent-hashmap" : {
@@ -440,10 +440,10 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : false,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       },
       "fix" : {
         "tier" : "medium",
@@ -485,14 +485,14 @@
       "category" : "security",
       "owner" : "security-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "security-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "security-reviewer" ]
       }
     },
     "starter/ssrf-user-supplied-url" : {
@@ -500,14 +500,14 @@
       "category" : "security",
       "owner" : "security-reviewer",
       "gate_caught" : false,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer", "security-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer", "security-reviewer" ]
       }
     },
     "starter/string-concat-in-loop" : {
@@ -545,14 +545,14 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       }
     },
     "starter/swallowed-exception-return-default" : {
@@ -560,14 +560,14 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : false,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       }
     },
     "starter/swallowed-interrupt" : {
@@ -590,14 +590,14 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : false,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       }
     },
     "starter/unbounded-request-cache" : {
@@ -620,14 +620,14 @@
       "category" : "reliability",
       "owner" : "security-reviewer",
       "gate_caught" : false,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       },
       "fix" : {
         "tier" : "high",
-        "reviewers" : [ "architecture-reviewer", "test-reviewer" ]
+        "reviewers" : [ "architecture-reviewer", "security-reviewer", "test-reviewer" ]
       }
     },
     "starter/unclosed-files-lines" : {
@@ -635,14 +635,14 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       }
     },
     "starter/unclosed-reader" : {
@@ -650,14 +650,14 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       }
     },
     "starter/unsafe-deserialization" : {
@@ -665,14 +665,14 @@
       "category" : "security",
       "owner" : "security-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer", "security-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer" ]
       }
     },
     "starter/xml-external-entities" : {
@@ -680,14 +680,14 @@
       "category" : "security",
       "owner" : "security-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "security-reviewer" ]
       },
       "fix" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "security-reviewer" ]
       }
     },
     "order-service/async-self-invocation" : {
@@ -695,10 +695,10 @@
       "category" : "reliability",
       "owner" : "spring-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
         "tier" : "medium",
-        "reviewers" : [ "reliability-reviewer" ]
+        "reviewers" : [ "reliability-reviewer", "spring-reviewer" ]
       },
       "fix" : {
         "tier" : "low",
@@ -713,7 +713,7 @@
       "routed_to_owner" : false,
       "defect" : {
         "tier" : "high",
-        "reviewers" : [ "security-reviewer", "test-reviewer" ]
+        "reviewers" : [ "reliability-reviewer", "security-reviewer", "test-reviewer" ]
       },
       "fix" : {
         "tier" : "low",
@@ -845,10 +845,10 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
-        "tier" : "low",
-        "reviewers" : [ ]
+        "tier" : "medium",
+        "reviewers" : [ "reliability-reviewer", "security-reviewer" ]
       },
       "fix" : {
         "tier" : "low",
@@ -875,10 +875,10 @@
       "category" : "reliability",
       "owner" : "performance-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
         "tier" : "low",
-        "reviewers" : [ ]
+        "reviewers" : [ "performance-reviewer" ]
       },
       "fix" : {
         "tier" : "low",
@@ -950,10 +950,10 @@
       "category" : "reliability",
       "owner" : "reliability-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
         "tier" : "medium",
-        "reviewers" : [ "operations-reviewer" ]
+        "reviewers" : [ "operations-reviewer", "reliability-reviewer" ]
       },
       "fix" : {
         "tier" : "low",
@@ -965,10 +965,10 @@
       "category" : "operations",
       "owner" : "operations-reviewer",
       "gate_caught" : true,
-      "routed_to_owner" : false,
+      "routed_to_owner" : true,
       "defect" : {
         "tier" : "high",
-        "reviewers" : [ "reliability-reviewer", "spring-reviewer", "test-reviewer" ]
+        "reviewers" : [ "operations-reviewer", "reliability-reviewer", "spring-reviewer", "test-reviewer" ]
       },
       "fix" : {
         "tier" : "low",
@@ -997,8 +997,8 @@
       "reviewers" : [ "reliability-reviewer" ]
     },
     "starter/hardened-xml-parser" : {
-      "tier" : "low",
-      "reviewers" : [ ]
+      "tier" : "medium",
+      "reviewers" : [ "security-reviewer" ]
     },
     "starter/immutable-money-value" : {
       "tier" : "low",
@@ -1006,15 +1006,15 @@
     },
     "starter/parameterized-jdbc" : {
       "tier" : "medium",
-      "reviewers" : [ "reliability-reviewer", "spring-reviewer" ]
+      "reviewers" : [ "reliability-reviewer", "security-reviewer", "spring-reviewer" ]
     },
     "starter/secure-token" : {
       "tier" : "low",
       "reviewers" : [ ]
     },
     "starter/try-with-resources-file" : {
-      "tier" : "low",
-      "reviewers" : [ ]
+      "tier" : "medium",
+      "reviewers" : [ "reliability-reviewer" ]
     }
   }
 }

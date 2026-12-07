@@ -472,12 +472,6 @@ public final class ReviewCli {
     }
   }
 
-  /**
-   * The capacity controller (docs/capacity-controller.md). The input (JSON, gathered by the Agent
-   * capacity workflow) lists pull requests with their diffs, CI runner waits and main-branch run
-   * results; the state file is the previous run's capacity.json (absent: normal). Writes
-   * capacity.json and capacity.md to the output directory.
-   */
   /** Where route-eval writes its results, relative to the project. */
   static final String ROUTING_JSON = "examples/defects/routing.json";
 
@@ -508,11 +502,7 @@ public final class ReviewCli {
       return 0;
     }
     if (flags.contains("--check")) {
-      Path recorded = project.resolve(ROUTING_JSON);
-      if (!Files.isRegularFile(recorded)
-          || !JSON.readTree(Files.readString(recorded)).equals(JSON.readTree(json))
-          || !Files.isRegularFile(project.resolve(ROUTING_MD))
-          || !Files.readString(project.resolve(ROUTING_MD)).equals(markdown)) {
+      if (routingStale(project, json, markdown)) {
         System.err.println(
             "Routing results are stale: the classifier or a case changed."
                 + " Run tools/review/review.sh route-eval --write and commit the result.");
@@ -523,6 +513,19 @@ public final class ReviewCli {
     }
     System.out.print(markdown);
     return 0;
+  }
+
+  /**
+   * Whether the recorded routing results differ from the given ones: routing.json as a JSON tree
+   * (key order does not matter), ROUTING.md byte for byte; a missing file is stale.
+   */
+  static boolean routingStale(Path project, String json, String markdown) throws IOException {
+    Path recordedJson = project.resolve(ROUTING_JSON);
+    Path recordedMd = project.resolve(ROUTING_MD);
+    return !Files.isRegularFile(recordedJson)
+        || !JSON.readTree(Files.readString(recordedJson)).equals(JSON.readTree(json))
+        || !Files.isRegularFile(recordedMd)
+        || !Files.readString(recordedMd).equals(markdown);
   }
 
   /** The reviewers this project defines (.claude/agents/*-reviewer.md). */
@@ -536,6 +539,12 @@ public final class ReviewCli {
     }
   }
 
+  /**
+   * The capacity controller (docs/capacity-controller.md). The input (JSON, gathered by the Agent
+   * capacity workflow) lists pull requests with their diffs, CI runner waits and main-branch run
+   * results; the state file is the previous run's capacity.json (absent: normal). Writes
+   * capacity.json and capacity.md to the output directory.
+   */
   private static int capacity(Path project, String[] args, Env env) throws IOException {
     String input = option(args, "--input", "");
     String out = option(args, "--out", "");

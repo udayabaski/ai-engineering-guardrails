@@ -1,6 +1,7 @@
 package example.guardrails.review;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import example.guardrails.review.RoutingEvaluation.CaseResult;
@@ -148,9 +149,16 @@ class RoutingEvaluationTest {
     assertThat(
             RoutingEvaluation.gateCaught(
                 JSON.readTree("{}"),
-                JSON.readTree("{\"repo-tests\":[\"not reached\"],\"archunit\":[\"not run\"]}")))
+                JSON.readTree(
+                    "{\"repo-tests\":[\"not reached\"],\"archunit\":[\"not run\"],"
+                        + "\"gitleaks\":[\"not applicable\"]}")))
         .isFalse();
-    // The case test is the reviewer's evidence, not a gate.
+    // The case test is the reviewer's evidence, not a gate, even if case.json lists it on target.
+    assertThat(
+            RoutingEvaluation.gateCaught(
+                JSON.readTree("{\"on_target\":[\"case-test:ATest.fails\"]}"),
+                JSON.readTree("{\"case-test\":[\"ATest.fails\"]}")))
+        .isFalse();
     assertThat(
             RoutingEvaluation.gateCaught(
                 JSON.readTree("{}"), JSON.readTree("{\"case-test\":[\"ATest.fails\"]}")))
@@ -194,5 +202,94 @@ class RoutingEvaluationTest {
     assertThat(json.at("/cases/starter~1a/routed_to_owner").asBoolean()).isTrue();
     assertThat(json.at("/cases/starter~1b/routed_to_owner").asBoolean()).isFalse();
     assertThat(json.at("/controls/starter~1k/tier").asString()).isEqualTo("low");
+  }
+
+  @Test
+  void theCheckFailsWhenEitherRecordedFileIsStaleOrMissing(@TempDir Path project) throws Exception {
+    Files.createDirectories(project.resolve("examples/defects"));
+    Path json = project.resolve(ReviewCli.ROUTING_JSON);
+    Path md = project.resolve(ReviewCli.ROUTING_MD);
+    String current = "{\"cases\":{\"a\":{\"tier\":\"low\",\"split\":\"tune\"}}}";
+    Files.writeString(json, current);
+    Files.writeString(md, "# Routing\n");
+    assertThat(ReviewCli.routingStale(project, current, "# Routing\n")).isFalse();
+    // Tree equality: key order alone is not a change.
+    assertThat(
+            ReviewCli.routingStale(
+                project,
+                "{\"cases\":{\"a\":{\"split\":\"tune\",\"tier\":\"low\"}}}",
+                "# Routing\n"))
+        .isFalse();
+    assertThat(
+            ReviewCli.routingStale(
+                project,
+                "{\"cases\":{\"a\":{\"tier\":\"high\",\"split\":\"tune\"}}}",
+                "# Routing\n"))
+        .as("routing.json stale, ROUTING.md current")
+        .isTrue();
+    assertThat(ReviewCli.routingStale(project, current, "# Routing, changed\n"))
+        .as("ROUTING.md stale, routing.json current")
+        .isTrue();
+    Files.delete(md);
+    assertThat(ReviewCli.routingStale(project, current, "# Routing\n"))
+        .as("no ROUTING.md")
+        .isTrue();
+    Files.writeString(md, "# Routing\n");
+    Files.delete(json);
+    assertThat(ReviewCli.routingStale(project, current, "# Routing\n"))
+        .as("no routing.json")
+        .isTrue();
+  }
+
+  /** A case the detection harness has not run would otherwise count as "no gate catches it". */
+  @Test
+  void aCaseWithoutDetectionResultsIsRefused(@TempDir Path project) throws Exception {
+    Path defects = Files.createDirectories(project.resolve("examples/defects"));
+    Files.writeString(defects.resolve("results.json"), "{\"cases\":{}}");
+    Path dir = Files.createDirectories(defects.resolve("new-case/src/main/java/a"));
+    Files.writeString(dir.resolve("A.java"), "class A {}\n");
+    Files.createDirectories(defects.resolve("new-case/fix/src/main/java/a"));
+    Files.writeString(defects.resolve("new-case/case.json"), "{\"reviewer\":\"test-reviewer\"}");
+
+    assertThatThrownBy(() -> RoutingEvaluation.run(project, classifier()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("starter/new-case")
+        .hasMessageContaining("detect_defects.py");
+  }
+
+  @Test
+  void aSuiteWithoutDetectionResultsIsRefused(@TempDir Path project) throws Exception {
+    Files.createDirectories(project.resolve("examples/defects"));
+
+    assertThatThrownBy(() -> RoutingEvaluation.run(project, classifier()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("examples/defects/results.json")
+        .hasMessageContaining("detect_defects.py");
+  }
+
+  /** Without its source a case would be classified as an empty pull request. */
+  @Test
+  void aCaseWithoutSourceIsRefused(@TempDir Path project) throws Exception {
+    Path defects = Files.createDirectories(project.resolve("examples/defects"));
+    Files.writeString(defects.resolve("results.json"), "{\"cases\":{\"typo\":{\"defect\":{}}}}");
+    Files.createDirectories(defects.resolve("typo/scr/main"));
+    Files.writeString(defects.resolve("typo/case.json"), "{}");
+
+    assertThatThrownBy(() -> RoutingEvaluation.run(project, classifier()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("starter/typo has no src/ directory");
+  }
+
+  /** A file whose content is unchanged is not part of the change, whatever its mode. */
+  @Test
+  void aModeOnlyChangeIsNotInTheDiff(@TempDir Path dir) throws Exception {
+    Path project = Files.createDirectories(dir.resolve("project/src/main/java/a"));
+    Files.writeString(project.resolve("A.java"), "class A {}\n");
+    Path overlay = Files.createDirectories(dir.resolve("case/src/main/java/a"));
+    Path file = Files.writeString(overlay.resolve("A.java"), "class A {}\n");
+    assumeTrue(file.toFile().setExecutable(true), "the file system has no executable bit");
+
+    assertThat(RoutingEvaluation.diff(dir.resolve("project"), List.of(dir.resolve("case/src"))))
+        .isEmpty();
   }
 }

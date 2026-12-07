@@ -57,7 +57,8 @@ class ReviewHarnessTest {
         plan(
             file("src/main/java/a/service/OrderService.java", "  @Transactional", "  @Async"),
             file("pom.xml", "<dependency>"));
-    assertThat(plan.areas()).containsExactly("concurrency", "dependencies", "persistence");
+    assertThat(plan.areas())
+        .containsExactly("concurrency", "dependencies", "persistence", "spring_proxies");
     // pom.xml is also a gate (the build defines the quality checks): critical, so test-reviewer
     // too.
     assertThat(plan.reviewers())

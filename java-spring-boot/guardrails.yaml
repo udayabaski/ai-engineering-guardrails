@@ -119,14 +119,14 @@ review:
       content: ["@Entity", "@Query", "@Modifying", "@Transactional", "JdbcTemplate", "JdbcClient", "DataSource", "@Version"]
     - area: concurrency
       level: medium
-      content: ["@Async", "synchronized", "ConcurrentHashMap", "ExecutorService", "CompletableFuture", "volatile ", "Atomic[A-Z]", "LongAdder", "Thread\\."]
+      content: ["@Async", "synchronized", "BlockingQueue", "TaskExecutor", "(?i)queue[-_.]?capacity", "(?i)pool[-_.](size|max|core)", "ConcurrentHashMap", "ExecutorService", "CompletableFuture", "volatile ", "Atomic[A-Z]", "LongAdder", "Thread\\."]
     - area: public_api
       level: medium
       paths: ["{,**/}src/main/java/**/api/**"]
       content: ["@RestController", "@(Get|Post|Put|Patch|Delete|Request)Mapping", "@RequestBody", "@PathVariable", "ProblemDetail"]
     - area: performance
       level: low
-      content: ["@Cacheable", "@CacheEvict", "FetchType", "Pageable", "findAll\\(", "@BatchSize", "Pattern\\.compile", "\\.parallelStream\\("]
+      content: ["@Cacheable", "@CacheEvict", "FetchType", "Pageable", "PageRequest", "(?i)page[-_]?size", "findAll\\(", "@BatchSize", "Pattern\\.compile", "\\.parallelStream\\("]
     - area: messaging
       level: high
       content: ["enable-auto-commit", "enable\\.auto\\.commit", "AckMode", "ack-mode", "isolation[.-]level", "@KafkaListener", "KafkaTemplate", "@TransactionalEventListener"]
@@ -141,20 +141,32 @@ review:
       paths: ["pom.xml", ".mvn/**", "**/pom.xml"]
     - area: operations
       level: medium
-      paths: ["src/main/resources/application*.properties", "src/main/resources/application*.yml", "**/src/main/resources/application*.properties", ".github/workflows/**", "Dockerfile"]
-      content: ["@Scheduled", "@KafkaListener", "management\\.", "MeterRegistry"]
+      paths: ["src/main/resources/application*.properties", "src/main/resources/application*.yml", "**/src/main/resources/application*.properties", ".github/workflows/**", "Dockerfile", "{,**/}src/main/resources/db/migration/**"]
+      content: ["@Scheduled", "@KafkaListener", "management\\.", "MeterRegistry", "(Counter|Timer|Gauge|DistributionSummary)\\.builder", "\\.tags?\\("]
+    - area: untrusted_input
+      level: medium
+      content: ["ObjectInputStream", "readObject\\(", "DocumentBuilderFactory", "SAXParserFactory", "XMLInputFactory", "TransformerFactory", "ProcessBuilder", "Runtime\\.getRuntime", "HttpClient", "RestClient", "RestTemplate", "WebClient", "URI\\.create\\(", "new URL\\(", "openConnection\\(", "Paths?\\.(get|of)\\(", "new File\\(", "createStatement\\(", "executeQuery\\(", "(?i)\"\\s*(select|insert|update|delete)\\s"]
+    - area: resilience
+      level: medium
+      content: ["(?i)retr(y|ies)", "(?i)timeout", "Duration\\.of", "Thread\\.sleep", "catch \\(", "new (FileInputStream|FileReader|BufferedReader|InputStreamReader)", "Files\\.(lines|newBufferedReader|newInputStream)", "getConnection\\("]
+    - area: spring_proxies
+      level: medium
+      content: ["@Async", "@Cacheable", "@CacheEvict", "@CachePut", "@Transactional", "@TransactionalEventListener", "@EventListener", "@Retryable"]
   required_for:
     authentication: [security-reviewer]
     authorization: [security-reviewer]
     persistence: [spring-reviewer, reliability-reviewer]
     concurrency: [reliability-reviewer]
-    public_api: [architecture-reviewer, test-reviewer]
+    public_api: [architecture-reviewer, security-reviewer, test-reviewer]
     performance: [performance-reviewer]
     messaging: [reliability-reviewer, spring-reviewer]
     irreversible_data: [reliability-reviewer, security-reviewer]
     financial_calculation: [reliability-reviewer, test-reviewer]
     dependencies: [dependency-reviewer]
     operations: [operations-reviewer]
+    untrusted_input: [security-reviewer]
+    resilience: [reliability-reviewer]
+    spring_proxies: [spring-reviewer]
 
 # Protected paths. A trailing "/" means a directory. hook: the edit hook (.claude/hooks/protect-gates.sh)
 # asks for approval. codeowners: .github/CODEOWNERS requires code-owner review.
