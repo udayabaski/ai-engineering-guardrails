@@ -41,11 +41,17 @@ jobs:
           if-no-files-found: warn
 
   defects:
-    name: Seeded-defect detection
+    name: Seeded-defect detection (shard ${{ matrix.shard }}/2)
     # Fails when a tool upgrade, rule change or code change alters what any layer catches, so the
-    # published results in examples/defects/RESULTS.md cannot silently go stale.
+    # published results in examples/defects/RESULTS.md cannot silently go stale. The full suite
+    # took 37-45 minutes in one job and timed out; whole cases are split across two jobs (shard 1
+    # also runs the clean baseline), so the suite can grow without approaching the time limit.
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,7 +66,7 @@ jobs:
           curl -fsSLo "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
-      - run: python3 -I scripts/detect_defects.py --jobs 2 --check --gitleaks "$RUNNER_TEMP/gitleaks"
+      - run: python3 -I scripts/detect_defects.py --jobs 2 --check --shard "${{ matrix.shard }}/2" --gitleaks "$RUNNER_TEMP/gitleaks"
 
   order-service:
     name: Order service gates
