@@ -60,6 +60,17 @@ final class Capacity {
     boolean throttling() {
       return this == THROTTLE || this == PAUSE || this == RECOVERING;
     }
+
+    /** How restrictive: recovering restricts like throttle. */
+    int rank() {
+      return switch (this) {
+        case NORMAL -> 0;
+        case HOLD -> 1;
+        case FINISH -> 2;
+        case THROTTLE, RECOVERING -> 3;
+        case PAUSE -> 4;
+      };
+    }
   }
 
   /** guardrails.yaml {@code capacity}. */
@@ -284,6 +295,27 @@ final class Capacity {
             + c.minRecoveryReadings()
             + " reading(s)"
             + (gap ? " (restarted: no reading for over " + minutes(c.maxReadingGap()) + ")" : ""));
+  }
+
+  /**
+   * A reading on incomplete data (a signal query failed) may tighten the admission but never relax
+   * it, and does not count toward recovery: the missing signal might be the one that is high. The
+   * previous decision holds, with this reading's time.
+   */
+  static Decision onIncompleteData(Decision d, Memory before, Instant now, List<String> degraded) {
+    if (degraded.isEmpty() || d.state().rank() > before.state().rank()) {
+      return d;
+    }
+    return new Decision(
+        before.state(),
+        d.pressure(),
+        before.recoverySince(),
+        before.readingsBelow(),
+        now,
+        "incomplete data ("
+            + String.join(", ", degraded)
+            + "): holding the previous decision, "
+            + before.state().key());
   }
 
   /**

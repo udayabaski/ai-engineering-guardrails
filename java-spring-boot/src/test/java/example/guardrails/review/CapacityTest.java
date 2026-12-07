@@ -176,6 +176,54 @@ class CapacityTest {
     }
 
     @Test
+    void aGapOfExactlyTheLimitContinuesTheWindowAndOneSecondMoreRestartsIt() {
+      Decision first = Capacity.decide(CONFIG, new Memory(State.THROTTLE, null), 60, at(9));
+      Instant limit = at(9).plus(Duration.ofMinutes(180));
+      Decision onTime = Capacity.decide(CONFIG, first.memory(), 60, limit);
+      assertThat(onTime.state()).isEqualTo(State.NORMAL); // 180 min and two readings
+      Config longWindow =
+          Config.from(
+              YAMLMapper.builder().build().readTree("capacity:\n  recovery_window_minutes: 600\n"));
+      Decision firstLong = Capacity.decide(longWindow, new Memory(State.THROTTLE, null), 60, at(9));
+      Decision continued = Capacity.decide(longWindow, firstLong.memory(), 60, limit);
+      assertThat(continued.recoverySince()).as("exactly 180 min: continues").isEqualTo(at(9));
+      assertThat(continued.readingsBelow()).isEqualTo(2);
+      Decision restarted =
+          Capacity.decide(longWindow, firstLong.memory(), 60, limit.plusSeconds(1));
+      assertThat(restarted.recoverySince())
+          .as("one second more: restarts")
+          .isEqualTo(limit.plusSeconds(1));
+      assertThat(restarted.readingsBelow()).isEqualTo(1);
+    }
+
+    @Test
+    void incompleteDataMayTightenButNeverRelaxOrCountTowardRecovery() {
+      Memory throttling = new Memory(State.THROTTLE, null, 0, at(9));
+      Decision low = Capacity.decide(CONFIG, throttling, 30, at(10));
+      assertThat(low.state()).isEqualTo(State.RECOVERING);
+      Decision held = Capacity.onIncompleteData(low, throttling, at(10), List.of("ci_queue"));
+      assertThat(held.state())
+          .as("a missing signal might be the high one")
+          .isEqualTo(State.THROTTLE);
+      assertThat(held.why()).contains("incomplete data (ci_queue)");
+
+      Memory recovering = new Memory(State.RECOVERING, at(9), 1, at(9));
+      Decision next = Capacity.decide(CONFIG, recovering, 30, at(10));
+      assertThat(next.state()).isEqualTo(State.NORMAL);
+      Decision notCounted =
+          Capacity.onIncompleteData(next, recovering, at(10), List.of("change_failure"));
+      assertThat(notCounted.state()).isEqualTo(State.RECOVERING);
+      assertThat(notCounted.readingsBelow()).as("this reading does not count").isEqualTo(1);
+      assertThat(notCounted.recoverySince()).isEqualTo(at(9));
+
+      Decision up = Capacity.decide(CONFIG, Memory.START, 92, at(10));
+      assertThat(Capacity.onIncompleteData(up, Memory.START, at(10), List.of("ci_queue")).state())
+          .as("tightening is allowed")
+          .isEqualTo(State.THROTTLE);
+      assertThat(Capacity.onIncompleteData(low, throttling, at(10), List.of())).isSameAs(low);
+    }
+
+    @Test
     void withoutThrottlingTheStateFollowsTheBandBothWays() {
       Decision up = Capacity.decide(CONFIG, Memory.START, 80, at(9));
       assertThat(up.state()).isEqualTo(State.FINISH);
@@ -203,7 +251,9 @@ class CapacityTest {
               "review_minutes_per_day: 0",
               "window_days: 0",
               "min_recovery_readings: 0",
-              "max_reading_gap_minutes: 0")) {
+              "min_recovery_readings: -1",
+              "max_reading_gap_minutes: 0",
+              "max_reading_gap_minutes: -5")) {
         assertThatThrownBy(() ->
                 Config.from(YAMLMapper.builder().build().readTree("capacity:\n  " + bad + "\n")))
             .as(bad)
@@ -464,6 +514,10 @@ class CapacityTest {
     }
 
     private int run(String... extra) throws Exception {
+      return runIn(Path.of("").toAbsolutePath(), extra);
+    }
+
+    private int runIn(Path project, String... extra) throws Exception {
       List<String> args =
           new ArrayList<>(
               List.of(
@@ -476,7 +530,7 @@ class CapacityTest {
                   "java-spring-boot/"));
       args.addAll(List.of(extra));
       return ReviewCli.run(
-          Path.of("").toAbsolutePath(),
+          project,
           args.toArray(String[]::new),
           new ByteArrayInputStream(new byte[0]),
           new ReviewCli.Env(
@@ -577,6 +631,7 @@ class CapacityTest {
               "success",
               "failure",
               "timed_out",
+              "startup_failure",
               "cancelled",
               "cancelled",
               "skipped",
@@ -586,8 +641,8 @@ class CapacityTest {
       write(in);
       assertThat(run()).isZero();
       JsonNode failure = state().path("signals").path("change_failure_rate");
-      assertThat(failure.path("measured").asString()).isEqualTo("2 of 5 main runs failed");
-      assertThat(failure.path("load").asDouble()).as("40% against 15%").isEqualTo(266.7);
+      assertThat(failure.path("measured").asString()).isEqualTo("3 of 6 main runs failed");
+      assertThat(failure.path("load").asDouble()).as("50% against 15%").isEqualTo(333.3);
     }
 
     @Test
@@ -636,6 +691,73 @@ class CapacityTest {
       assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
       assertThat(state().path("state").asString()).isEqualTo("recovering");
       assertThat(state().path("recovery_since").asString()).isEqualTo(MONDAY_9AM.toString());
+    }
+
+    @Test
+    void aWeekendSilenceRestartsTheWindowAcrossRuns() throws Exception {
+      input(MONDAY_9AM);
+      Instant friday = MONDAY_9AM.minus(Duration.ofHours(49));
+      previous(
+          "{\"state\":\"recovering\",\"recovery_since\":\""
+              + friday
+              + "\",\"recovery_readings\":1,\"generated_at\":\""
+              + friday
+              + "\"}");
+      assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
+      assertThat(state().path("state").asString()).isEqualTo("recovering");
+      assertThat(state().path("recovery_since").asString()).isEqualTo(MONDAY_9AM.toString());
+      assertThat(state().path("recovery_readings").asInt()).isEqualTo(1);
+      assertThat(state().path("why").asString()).contains("restarted");
+    }
+
+    @Test
+    void theCarriedReadingCountDecidesWithAHigherMinimum(@TempDir Path project) throws Exception {
+      Files.writeString(
+          project.resolve("guardrails.yaml"),
+          Files.readString(Path.of("guardrails.yaml"))
+              .replace("min_recovery_readings: 2", "min_recovery_readings: 3"));
+      input(MONDAY_9AM);
+      previous(
+          "{\"state\":\"recovering\",\"recovery_since\":\""
+              + MONDAY_9AM.minusSeconds(3660)
+              + "\",\"recovery_readings\":2,\"generated_at\":\""
+              + MONDAY_9AM.minusSeconds(1800)
+              + "\"}");
+      assertThat(runIn(project, "--state", dir.resolve("previous.json").toString())).isZero();
+      assertThat(state().path("state").asString())
+          .as("2 carried + this reading = 3")
+          .isEqualTo("normal");
+    }
+
+    @Test
+    void anIncompleteReadingHoldsThrottlingAndIsRecorded() throws Exception {
+      ObjectNode in = input(MONDAY_9AM);
+      in.putArray("degraded").add("ci_queue");
+      write(in);
+      previous(
+          "{\"state\":\"throttle\",\"generated_at\":\"" + MONDAY_9AM.minusSeconds(3600) + "\"}");
+      assertThat(run("--state", dir.resolve("previous.json").toString())).isZero();
+      assertThat(state().path("state").asString()).isEqualTo("throttle");
+      assertThat(state().path("degraded").get(0).asString()).isEqualTo("ci_queue");
+    }
+
+    @Test
+    void itPrintsTheDemandWindowForTheWorkflow() throws Exception {
+      var out = new java.io.ByteArrayOutputStream();
+      var saved = System.out;
+      System.setOut(new java.io.PrintStream(out, true, java.nio.charset.StandardCharsets.UTF_8));
+      try {
+        assertThat(
+                ReviewCli.run(
+                    Path.of("").toAbsolutePath(),
+                    new String[] {"capacity", "--print-window"},
+                    new ByteArrayInputStream(new byte[0]),
+                    new ReviewCli.Env((p, t, r, l, d) -> {}, "", "", Duration.ofMinutes(1), dir)))
+            .isZero();
+      } finally {
+        System.setOut(saved);
+      }
+      assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip()).isEqualTo("5");
     }
 
     @Test

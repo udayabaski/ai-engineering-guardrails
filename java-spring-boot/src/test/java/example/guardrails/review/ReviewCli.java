@@ -477,7 +477,7 @@ public final class ReviewCli {
   private static int capacity(Path project, String[] args, Env env) throws IOException {
     String input = option(args, "--input", "");
     String out = option(args, "--out", "");
-    if (input.isBlank() || out.isBlank()) {
+    if ((input.isBlank() || out.isBlank()) && !List.of(args).contains("--print-window")) {
       System.err.println(
           "usage: review.sh capacity --input FILE --out DIR [--state FILE] [--prefix DIR/]"
               + " [--now ISO-8601]");
@@ -486,6 +486,11 @@ public final class ReviewCli {
     JsonNode registry =
         YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
     Capacity.Config config = Capacity.Config.from(registry);
+    if (List.of(args).contains("--print-window")) {
+      // For the workflow, so it fetches diffs for the same window the controller counts.
+      System.out.println(config.windowDays());
+      return 0;
+    }
     ReviewPlan classifier = new ReviewPlan(registry);
     Path inputFile = Path.of(input);
     JsonNode data = JSON.readTree(Files.readString(inputFile));
@@ -550,7 +555,11 @@ public final class ReviewCli {
         System.err.println("capacity: previous state unreadable, starting from normal");
       }
     }
-    Capacity.Decision decision = Capacity.decide(config, before, signals.pressure(), now);
+    List<String> degraded = new ArrayList<>();
+    data.path("degraded").forEach(d -> degraded.add(d.asString()));
+    Capacity.Decision decision =
+        Capacity.onIncompleteData(
+            Capacity.decide(config, before, signals.pressure(), now), before, now, degraded);
 
     ObjectNode state = JSON.createObjectNode();
     state.put("generated_at", now.toString());
@@ -574,6 +583,9 @@ public final class ReviewCli {
       n.put("load", Math.round(s.percent() * 10) / 10.0);
     }
     state.put("open_pull_requests", signals.backlog());
+    if (!degraded.isEmpty()) {
+      degraded.forEach(state.putArray("degraded")::add);
+    }
     ObjectNode reading = JSON.createObjectNode();
     reading.put("at", now.toString());
     reading.put("pressure", Math.round(decision.pressure() * 10) / 10.0);

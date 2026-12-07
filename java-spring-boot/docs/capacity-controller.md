@@ -47,7 +47,12 @@ still throttled) when it falls below, restarts the window if the pressure rises 
 normal concurrency only after `recovery_window_minutes` with every reading below 70%, and at least
 `min_recovery_readings` (2) of them. A gap of more than `max_reading_gap_minutes` (180) between
 readings restarts the window: the pressure was not observed in between, so it cannot count as
-recovered. A pause and a
+recovered.
+
+A reading on incomplete data (a CI or main-branch query failed; the decision lists it under
+`degraded`) may tighten the admission but never relaxes it and does not count toward recovery: the
+signal that is missing might be the one that is high. If the pull request query fails, the run
+fails, and the decision goes stale (exit 3) rather than open. A pause and a
 resume at 85% and 84% would flip-flop; separate bands do not.
 
 The illustrative day from the article is a test (`CapacityTest`):
@@ -102,6 +107,7 @@ tune the bands. Limits:
   outage) counts as a failed change; a deployment failure signal would be better.
 - **Diffs are fetched only for pull requests inside the demand window**, up to 1,000 pull requests;
   a diff too large for the API counts as low. Each run makes roughly one API call per pull request
-  in the window plus one per CI run in the last 24 hours; a failed call drops that item.
+  in the window plus one per CI run in the last 24 hours. The window comes from the harness
+  (`review.sh capacity --print-window`), so the workflow and the controller agree on it.
 - **Admission is advisory.** Agents are told; nothing stops a person from starting more work. An
   orchestrator that launches agents can enforce it with the status script's exit code.

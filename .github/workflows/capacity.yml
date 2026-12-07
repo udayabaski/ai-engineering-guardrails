@@ -42,12 +42,15 @@ jobs:
         # Pull requests opened in the last 14 days and every open one; diffs (data for the
         # classifier) only for those inside the demand window. Runner waits of CI jobs in the last
         # 24 hours, a job still queued counting until now. CI results on the default branch in the
-        # last 14 days. A failed API call drops that item, it does not stop the controller.
+        # last 14 days. A failed query marks its signal degraded: the controller then may tighten
+        # but never relax (docs/capacity-controller.md). The window comes from the harness, which
+        # reads guardrails.yaml as the controller does.
         run: |
           d="$RUNNER_TEMP/capacity-input"
           mkdir -p "$d/diffs"
-          window=$(awk '/^capacity:/{f=1; next} f && /^  window_days:/{print $2; exit} f && /^[^ #]/{exit}' guardrails.yaml)
-          window=${window:-5}
+          : > "$d/degraded.txt"
+          window=$(tools/review/review.sh capacity --print-window)
+          echo "demand window: $window days"
           since=$(date -u -d '14 days ago' +%Y-%m-%d)
           gh pr list --repo "$REPO" --state all --search "created:>=$since" --limit 1000 \
             --json number,createdAt,isDraft,state > "$d/recent.json"
@@ -61,25 +64,27 @@ jobs:
           done
           day=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           gh api --paginate "repos/$REPO/actions/workflows/ci.yml/runs?created=>=$day&per_page=100" \
-            --jq '.workflow_runs[].id' > "$d/runs.txt" || true
+            --jq '.workflow_runs[].id' > "$d/runs.txt" || echo ci_queue >> "$d/degraded.txt"
           echo "$(wc -l < "$d/runs.txt") CI runs in 24 hours"
           : > "$d/jobs.jsonl"
           while read -r id; do
             gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" \
               --jq '.jobs[] | {created_at, started_at, status}' >> "$d/jobs.jsonl" \
-              || echo "skipped the jobs of run $id (API error)"
+              || { echo "skipped the jobs of run $id (API error)"; echo ci_queue >> "$d/degraded.txt"; }
           done < "$d/runs.txt"
           gh api --paginate "repos/$REPO/actions/workflows/ci.yml/runs?branch=$DEFAULT_BRANCH&event=push&status=completed&created=>=$since&per_page=100" \
-            --jq '.workflow_runs[] | {conclusion}' > "$d/main.jsonl" || : > "$d/main.jsonl"
+            --jq '.workflow_runs[] | {conclusion}' > "$d/main.jsonl" \
+            || { : > "$d/main.jsonl"; echo change_failure >> "$d/degraded.txt"; }
           jq -n --slurpfile prs "$d/prs.json" --slurpfile main "$d/main.jsonl" --slurpfile jobs "$d/jobs.jsonl" \
-            --argjson now "$(date -u +%s)" '
+            --rawfile degraded "$d/degraded.txt" --argjson now "$(date -u +%s)" '
             {pull_requests: [$prs[0][] | {number, created_at: .createdAt, state, draft: .isDraft,
                                           diff: "diffs/\(.number).diff"}],
              ci_waits_seconds: [$jobs[] | select(.created_at != null)
                                 | if .started_at != null then (.started_at | fromdate) - (.created_at | fromdate)
                                   elif .status == "queued" then $now - (.created_at | fromdate) else empty end
                                 | floor | select(. >= 0)],
-             main_runs: $main}' > "$d/input.json"
+             main_runs: $main,
+             degraded: ($degraded | split("\n") | map(select(length > 0)) | unique)}' > "$d/input.json"
       - name: Read the previous decision
         env:
           GH_TOKEN: ${{ github.token }}
