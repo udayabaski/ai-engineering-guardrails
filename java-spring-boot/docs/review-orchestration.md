@@ -11,6 +11,7 @@ git diff (merge base..HEAD)
   -> recorder               tools/review/review.sh record   (schema check, binding to the diff)
   -> aggregator and gate    tools/review/review.sh gate     (CI check "Review coverage")
   -> decision               accept | changes required | escalate to a human
+  -> risk-based routing     tools/review/review.sh policy   (CI check "Risk policy": review.tiers)
 ```
 
 ## Risk classifier
@@ -18,18 +19,49 @@ git diff (merge base..HEAD)
 Deterministic, no model calls. Each trigger in `guardrails.yaml` names an area, a level, path globs
 matched against the changed files (both names of a renamed file), and regular expressions matched
 against the lines the change adds **or removes** in production code (`src/main/**`; documentation
-and tests alone need no review). Removing a line is a change too: deleting `@PreAuthorize` or an
+and tests alone need no AI reviewer). Removing a line is a change too: deleting `@PreAuthorize` or an
 ownership check selects authorization just as adding one does. For example, an added or removed
 `@Transactional` selects persistence (spring-reviewer, reliability-reviewer), a change to
 `SecurityConfig` selects authorization (security-reviewer), a `pom.xml` change selects dependencies.
 
-The risk level is the highest matched area's level. A change over `large_change_lines`, or one that
-touches a `critical_paths` entry, is high risk **even when no trigger matches**, and high risk also
-requires test-reviewer. `{,**/}` in a glob also matches nested projects such as
+### Risk tiers
+
+Every change gets one of five tiers. Lines changed are a poor measure of risk: a one-line Kafka
+offset setting outranks 3,000 lines of documentation.
+
+| Tier | When | Route (`review.tiers`) |
+|---|---|---|
+| `very_low` | Every changed file is on `very_low_paths` (Markdown, images, `LICENSE`) | Checks only; eligible for auto-merge |
+| `low` | Anything else no trigger matches, including test-only changes. **An unknown change gets a human** | 1 approval |
+| `medium` | A medium trigger: persistence, concurrency, public API, dependencies, operations | 1 approval (plus the area's AI reviewers) |
+| `high` | A high trigger (authentication, authorization, messaging such as `enable-auto-commit`), more than `large_change_lines`, or a `high_risk_paths` entry | 1 approval by a maintainer; test-reviewer |
+| `critical` | A critical trigger (irreversible data operations such as `DROP COLUMN`, financial calculations such as `RoundingMode`), or a change to a gate | 2 approvals, one by a maintainer; a design proposal; test-reviewer |
+
+A **gate** is a protected path with `hook: true` (the build, the registry, CI, CODEOWNERS, the
+reviewers, the skills, the instructions, `ArchitectureTest`): changing one changes the definition of
+success. Paths that only need a code owner (all of `src/test/`, `.reviews/`) are reviewed but are not
+critical on their own, and `critical_excludes` lists hooked paths that are ordinary work (the
+reference service's tests). `pom.xml` is a gate, so a dependency bump is critical too; splitting
+plugin changes from version bumps by content is a planned refinement.
+
+Each matched trigger raises the tier to its level; the tier never goes down. A model may **suggest**
+a tier (`--suggest TIER`): a suggestion can raise it but never lower it, and an ignored lower
+suggestion is reported. `{,**/}` in a glob also matches nested projects such as
 `reference/order-service`.
 
 ```sh
 tools/review/review.sh plan            # against origin/main; --base REF for another branch
+```
+
+The plan prints the tier, every reason for it, the route and the reviewers:
+
+```
+Risk: HIGH (messaging)
+  because messaging (high): .../application.yml adds "spring.kafka.consumer.enable-auto-commit: true"
+Route: 1 human approval(s), one by a maintainer
+- reliability-reviewer
+- spring-reviewer
+- test-reviewer
 ```
 
 ## Reviewer output
@@ -105,6 +137,34 @@ the reports it already uploaded, so an approval takes a few minutes; if it faile
 
 Findings from different reviewers on the same file, line and category are merged. Unverified areas
 are reported as warnings. The summary appears in the job's step summary.
+
+## Risk-based routing
+
+The `Risk policy` job (in `review.yml`, so inside the single required check) checks the tier's route
+against the pull request, reading its reviews and description **when the job runs**:
+
+1. **Approvals**: distinct approvals of the **head commit** by people with write, maintain or admin
+   permission (checked through the API) who are not the pull request author or a bot. An approval of
+   an earlier commit is stale. Each reviewer's latest decision counts (a comment does not revoke an
+   approval); a request for changes from such a person blocks.
+2. **Maintainer** (high, critical): one approver has maintain or admin permission. This stands in for
+   domain and architecture review until approvers can be teams, which needs an organization.
+3. **Design proposal** (critical): the description links `docs/proposals/<name>.md`, the file exists
+   in the change, and it has a heading for every section in `review.design_proposal.sections`
+   (objective, scope, architecture, data, failure handling, compatibility, testing, rollback,
+   rollout). The check proves a proposal exists at merge time; reviewing it before implementation
+   starts is a process the check cannot see.
+4. **Auto-merge** (very low): reported as eligible. Enabling auto-merge needs a write token, kept out
+   of any job that runs pull request code; that is the next step.
+
+`review.policy_mode` is `advisory` or `enforce`. In advisory mode the job reports what is missing and
+passes: that is how a team starts (measure, then enforce), and how this repository runs, since a sole
+maintainer cannot approve their own pull requests. In enforce mode it fails until the route is
+satisfied; after approving, re-run the job.
+
+```sh
+RISK_REVIEWS=reviews.jsonl RISK_PR_BODY=body.md REVIEW_PR_AUTHOR=someone tools/review/review.sh policy
+```
 
 ## Limits (version 1)
 

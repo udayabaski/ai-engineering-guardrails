@@ -53,15 +53,39 @@ assistants:
     - production-readiness
 
 # Risk-based review (tools/review, docs/review-orchestration.md). The classifier matches each trigger
-# against the changed paths and the added lines of the diff; every matched area requires its
-# reviewers, and the CI gate requires a valid review, bound to the exact diff, from each of them.
+# against the changed paths and the added and removed lines of the diff; every matched area requires
+# its reviewers, and the CI gate requires a valid review, bound to the exact diff, from each of them.
+# The change's tier decides its route (tiers below), checked by the Risk policy job.
 review:
-  # Risk level of a change: the highest level of its matched areas; more changed lines than
-  # large_change_lines, or a critical path, makes it high even when no trigger matches. High risk
-  # also requires test-reviewer. Content triggers match lines the change adds or removes; paths
-  # match both names of a renamed file. "{,**/}" also matches nested projects (reference/...).
+  # Tier of a change: very_low only when every changed file is on very_low_paths; otherwise low at
+  # least, so an unknown change still gets a human. A matched trigger raises the tier to its level.
+  # More changed lines than large_change_lines, or a high_risk_paths entry, makes it at least high. A
+  # change to a gate (a protected path with hook: true, unless listed in critical_excludes) changes
+  # the definition of success and is critical; paths that only need a code owner (src/test/,
+  # .reviews/) are reviewed but are not critical on their own. High and critical also require test-reviewer. A model may suggest a
+  # tier (review.sh --suggest), which can raise the tier but never lower it. Content triggers match
+  # lines the change adds or removes in src/main; paths match both names of a renamed file. "{,**/}"
+  # also matches nested projects (reference/...).
   large_change_lines: 400
-  critical_paths: ["{,**/}src/main/java/**/api/**", "**/config/Security*.java", "{,**/}src/main/resources/db/migration/**"]
+  high_risk_paths: ["{,**/}src/main/java/**/api/**", "**/config/Security*.java", "{,**/}src/main/resources/db/migration/**"]
+  critical_excludes: ["reference/*/src/test/"]
+  very_low_paths: ["{,**/}*.md", "{,**/}*.png", "{,**/}*.svg", "LICENSE"]
+  # What each tier needs before it may merge. approvals: human approvals of the head commit by people
+  # with write access other than the author; maintainer: one of them has maintain or admin
+  # permission (domain and architecture review); design_proposal: the description links a proposal
+  # with every section in design_proposal.sections; auto_merge: may merge on green checks alone.
+  tiers:
+    very_low: {approvals: 0, auto_merge: true}
+    low: {approvals: 1}
+    medium: {approvals: 1}
+    high: {approvals: 1, maintainer: true}
+    critical: {approvals: 2, maintainer: true, design_proposal: true}
+  design_proposal:
+    directory: docs/proposals/
+    sections: [Objective, Scope, Architecture, Data, Failure handling, Compatibility, Testing, Rollback, Rollout]
+  # advisory: the Risk policy job reports what is missing and passes (start here, and stay here with a
+  # single maintainer, who cannot approve their own pull requests); enforce: it blocks the merge.
+  policy_mode: advisory
   triggers:
     - area: authentication
       level: high
@@ -84,6 +108,15 @@ review:
     - area: performance
       level: low
       content: ["@Cacheable", "@CacheEvict", "FetchType", "Pageable", "findAll\\(", "@BatchSize", "Pattern\\.compile", "\\.parallelStream\\("]
+    - area: messaging
+      level: high
+      content: ["enable-auto-commit", "enable\\.auto\\.commit", "AckMode", "ack-mode", "isolation[.-]level", "@KafkaListener", "KafkaTemplate", "@TransactionalEventListener"]
+    - area: irreversible_data
+      level: critical
+      content: ["(?i)\\bdrop\\s+(table|column|schema)\\b", "(?i)\\btruncate\\s+(table\\s+)?\\w", "(?i)\\bdelete\\s+from\\b", "deleteAll\\("]
+    - area: financial_calculation
+      level: critical
+      content: ["RoundingMode", "MathContext", "\\.setScale\\("]
     - area: dependencies
       level: medium
       paths: ["pom.xml", ".mvn/**", "**/pom.xml"]
@@ -98,6 +131,9 @@ review:
     concurrency: [reliability-reviewer]
     public_api: [architecture-reviewer, test-reviewer]
     performance: [performance-reviewer]
+    messaging: [reliability-reviewer, spring-reviewer]
+    irreversible_data: [reliability-reviewer, security-reviewer]
+    financial_calculation: [reliability-reviewer, test-reviewer]
     dependencies: [dependency-reviewer]
     operations: [operations-reviewer]
 

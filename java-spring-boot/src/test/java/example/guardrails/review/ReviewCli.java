@@ -27,13 +27,18 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  * Command line for the review harness (run through tools/review/review.sh):
  *
  * <pre>
- *   plan   [--base REF]                    which reviewers this change needs, and why
+ *   plan   [--base REF] [--suggest TIER]   the risk tier, its route, which reviewers, and why
  *   record --reviewer NAME [--base REF]    validate a reviewer's JSON (stdin) and bind it to the diff
  *   evidence --out DIR [--base REF]        run the cited tests, leave their reports in DIR (CI: own job)
  *   gate   [--evidence-dir DIR] [--base REF]
  *                                          fail unless every required review is present, current and
  *                                          clean; reads the reports in DIR, or runs the tests itself
+ *   policy [--base REF] [--suggest TIER]   the tier's route (approvals, maintainer, design proposal)
+ *                                          checked against the pull request's reviews
  * </pre>
+ *
+ * {@code --suggest} passes a tier suggested from outside the classifier (for example by a model).
+ * It can only raise the tier.
  */
 public final class ReviewCli {
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -84,8 +89,13 @@ public final class ReviewCli {
     String mergeBase = git.mergeBase(base);
     String diff = git.diff(mergeBase);
     Plan plan = new ReviewPlan(registry).classify(Git.parse(diff));
+    String suggested = option(args, "--suggest", "");
+    if (!suggested.isBlank()) {
+      plan = ReviewPlan.raise(plan, ReviewPlan.Risk.parse(suggested));
+    }
     return switch (command) {
-      case "plan" -> printPlan(plan);
+      case "plan" -> printPlan(plan, new RiskPolicy(registry).route(plan));
+      case "policy" -> policy(project, git, registry, plan, env);
       case "record" -> record(project, git, option(args, "--reviewer", ""), mergeBase, diff, stdin);
       case "evidence" -> {
         String out = option(args, "--out", "");
@@ -102,17 +112,25 @@ public final class ReviewCli {
       default -> {
         System.err.println(
             "usage: review.sh plan|record --reviewer NAME|evidence --out DIR"
-                + "|gate [--evidence-dir DIR] [--base REF]");
+                + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER]");
         yield 2;
       }
     };
   }
 
-  private static int printPlan(Plan plan) {
+  private static int printPlan(Plan plan, RiskPolicy.Route route) {
     System.out.println(
         "Risk: "
             + plan.risk()
             + (plan.areas().isEmpty() ? "" : " (" + String.join(", ", plan.areas()) + ")"));
+    plan.reasons().forEach(r -> System.out.println("  because " + r));
+    System.out.println(
+        "Route: "
+            + route.approvals()
+            + " human approval(s)"
+            + (route.maintainer() ? ", one by a maintainer" : "")
+            + (route.designProposal() ? ", design proposal" : "")
+            + (route.autoMerge() ? ", eligible for auto-merge" : ""));
     if (plan.reviewers().isEmpty()) {
       System.out.println("No reviewer required.");
     }
@@ -263,6 +281,42 @@ public final class ReviewCli {
     report.append(
         decision.passed() ? "\nDecision: **accept**\n" : "\nDecision: **changes required**\n");
     System.out.print(report);
+    appendSummary(report);
+    return decision.passed() ? 0 : 1;
+  }
+
+  /**
+   * The risk policy check. The workflow passes the pull request's reviews (RISK_REVIEWS, a
+   * JSON-lines file with each reviewer's permission), its description (RISK_PR_BODY, a file), its
+   * head commit (RISK_HEAD_SHA, default HEAD) and author (REVIEW_PR_AUTHOR), all read when the job
+   * runs.
+   */
+  private static int policy(Path project, Git git, JsonNode registry, Plan plan, Env env)
+      throws Exception {
+    String reviews = readEnvFile("RISK_REVIEWS");
+    String body = readEnvFile("RISK_PR_BODY");
+    String head = System.getenv("RISK_HEAD_SHA");
+    RiskPolicy.Result result =
+        new RiskPolicy(registry)
+            .check(
+                plan,
+                reviews,
+                env.pullRequestAuthor(),
+                head == null || head.isBlank() ? git.head() : head,
+                body,
+                project);
+    String report = RiskPolicy.report(plan, result);
+    System.out.print(report);
+    appendSummary(report);
+    return result.passed() ? 0 : 1;
+  }
+
+  private static String readEnvFile(String name) throws IOException {
+    String file = System.getenv(name);
+    return file == null || file.isBlank() ? "" : Files.readString(Path.of(file));
+  }
+
+  private static void appendSummary(CharSequence report) throws IOException {
     String summary = System.getenv("GITHUB_STEP_SUMMARY");
     if (summary != null && !summary.isBlank()) {
       Files.writeString(
@@ -271,7 +325,6 @@ public final class ReviewCli {
           java.nio.file.StandardOpenOption.CREATE,
           java.nio.file.StandardOpenOption.APPEND);
     }
-    return decision.passed() ? 0 : 1;
   }
 
   private static String option(String[] args, String name, String fallback) {

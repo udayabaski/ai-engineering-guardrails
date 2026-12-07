@@ -58,9 +58,14 @@ class ReviewHarnessTest {
             file("src/main/java/a/service/OrderService.java", "  @Transactional", "  @Async"),
             file("pom.xml", "<dependency>"));
     assertThat(plan.areas()).containsExactly("concurrency", "dependencies", "persistence");
+    // pom.xml is also a gate (the build defines the quality checks): critical, so test-reviewer
+    // too.
     assertThat(plan.reviewers())
-        .containsOnlyKeys("spring-reviewer", "reliability-reviewer", "dependency-reviewer");
-    assertThat(plan.risk()).isEqualTo(Risk.MEDIUM);
+        .containsOnlyKeys(
+            "spring-reviewer", "reliability-reviewer", "dependency-reviewer", "test-reviewer");
+    assertThat(plan.risk()).isEqualTo(Risk.CRITICAL);
+    assertThat(plan(file("src/main/java/a/service/OrderService.java", "  @Transactional")).risk())
+        .isEqualTo(Risk.MEDIUM);
   }
 
   @Test
@@ -75,12 +80,13 @@ class ReviewHarnessTest {
   }
 
   @Test
-  void docsAndTestCodeAloneNeedNoReview() {
+  void docsAndTestCodeAloneNeedNoAiReviewButTestsNeedAHuman() {
     Plan plan =
         plan(
             file("README.md", "@Transactional"),
             file("src/test/java/a/ServiceTest.java", "@Transactional"));
-    assertThat(plan.risk()).isEqualTo(Risk.NONE);
+    // Test code is not on the very-low allowlist: weakening a test is a change a human must see.
+    assertThat(plan.risk()).isEqualTo(Risk.LOW);
     assertThat(plan.reviewers()).isEmpty();
   }
 
@@ -110,7 +116,7 @@ class ReviewHarnessTest {
   }
 
   @Test
-  void aChangeToACriticalPathIsHighRiskOnItsOwn() {
+  void aChangeToAHighRiskPathIsHighRiskOnItsOwn() {
     // A body change in an existing controller: no trigger content, only the critical path.
     Plan plan =
         plan(
@@ -125,7 +131,7 @@ class ReviewHarnessTest {
   }
 
   @Test
-  void criticalPathsCoverNestedProjects() {
+  void highRiskPathsCoverNestedProjects() {
     Plan plan =
         plan(
             file(
@@ -133,7 +139,7 @@ class ReviewHarnessTest {
                 "    return service.get(user, id);"),
             file(
                 "reference/order-service/src/main/resources/db/migration/V9__x.sql",
-                "alter table orders drop column total;"));
+                "alter table orders add column note varchar(200);"));
     assertThat(plan.risk()).isEqualTo(Risk.HIGH);
     assertThat(plan.areas()).contains("public_api", "persistence");
   }
