@@ -4,6 +4,10 @@ The [routing evaluation](routing-evaluation.md) measures whether a seeded defect
 reviewer that owns it. This measures the other half: when the owner reviews the change, does it find
 the defect, and does it leave the fixed version alone?
 
+**A run spends money and sends the seeded cases to a model provider: a person approves it (the
+agent rules forbid contacting outside hosts without approval), and it never runs in CI (`--run` is
+refused when `CI` is set).** Run it on a trusted commit (`main`).
+
 ```sh
 tools/review/review.sh recall                    # estimate only: nothing is sent
 tools/review/review.sh recall --no-gate-only     # the same, for the defects no gate catches
@@ -29,6 +33,23 @@ tools/review/review.sh recall --run --case sql-injection --case order-service/cr
   (`reviews/<suite>/<case>/<variant>/<reviewer>.json`) before quoting a number.
 - **Did not run** (no key, a provider error, an answer still invalid after the retry, the
   deadline) is reported separately and never counted as missed.
+
+## Safeguards
+
+- **Without `--run` nothing is sent**, and the estimate writes nothing under `--out` (it copies the
+  cases to a temporary directory and deletes it).
+- **The estimate says where requests go** ("Sent to": the provider's API, a `base_url`, or the
+  command a `command` provider runs). If the checked-out `guardrails.yaml` sets a `base_url` or a
+  `command` itself, `--run` is refused unless you pass `--trust-endpoints` after checking that line:
+  a branch could otherwise point your key at a host of its choosing. Setting `AI_REVIEW_BASE_URL`
+  yourself needs no flag.
+- **Only the case's own files are sent.** A case directory or file that is a symbolic link is
+  refused, and the owner in `case.json` must be a reviewer in `.claude/agents` (it names the file
+  sent as the reviewer's role and the file the review is written to).
+- **The key** is passed only to the provider client, which scrubs it from error messages; it is not
+  written to any result file.
+- **`--out` must be new or empty**, so runs never mix. One review that fails is reported as failed;
+  the others' results are kept.
 
 ## Cost
 

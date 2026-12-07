@@ -4,6 +4,7 @@ import example.guardrails.review.ReviewPlan.Plan;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -143,9 +144,39 @@ final class RoutingEvaluation {
   }
 
   private static List<Path> caseDirs(Path dir) throws IOException {
+    List<Path> dirs;
     try (Stream<Path> entries = Files.list(dir)) {
-      return entries.filter(p -> Files.isRegularFile(p.resolve("case.json"))).sorted().toList();
+      dirs = entries.filter(p -> Files.isRegularFile(p.resolve("case.json"))).sorted().toList();
     }
+    for (Path d : dirs) {
+      if (Files.isSymbolicLink(d)) {
+        throw new IOException(d + " is a symbolic link: a case must be a directory of its own");
+      }
+    }
+    return dirs;
+  }
+
+  /**
+   * The files of an overlay. Links are refused: a case's files are what the evaluation shows a
+   * reviewer (and the recall run sends to a model), so they may not point anywhere else.
+   */
+  static List<Path> overlayFiles(Path overlay) throws IOException {
+    Path root = overlay.toRealPath();
+    List<Path> files = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(overlay)) {
+      for (Path p : walk.sorted().toList()) {
+        if (Files.isSymbolicLink(p)) {
+          throw new IOException(p + " is a symbolic link; case files must be regular files");
+        }
+        if (Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
+          if (!p.toRealPath().startsWith(root)) {
+            throw new IOException(p + " is outside " + overlay);
+          }
+          files.add(p);
+        }
+      }
+    }
+    return files;
   }
 
   /**
@@ -205,11 +236,7 @@ final class RoutingEvaluation {
       // fix/src and src are both rooted at a project's src/; src/test of a case is at src/test.
       Path srcRoot =
           overlay.getFileName().toString().equals("test") ? overlay.getParent() : overlay;
-      List<Path> files;
-      try (Stream<Path> walk = Files.walk(overlay)) {
-        files = walk.filter(Files::isRegularFile).sorted().toList();
-      }
-      for (Path file : files) {
+      for (Path file : overlayFiles(overlay)) {
         String rel = "src/" + srcRoot.relativize(file).toString().replace('\\', '/');
         Path base = project.resolve(rel);
         out.append(fileDiff(rel, Files.isRegularFile(base) ? base : null, file));

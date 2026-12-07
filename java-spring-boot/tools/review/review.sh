@@ -10,7 +10,8 @@
 #                                     (docs/routing-evaluation.md; framework repository only)
 #   tools/review/review.sh recall [--run] [--case NAME]... [--no-gate-only] [--jobs N] [--out DIR]
 #                                     the owning AI reviewer on each seeded defect and its fix; without
-#                                     --run only an estimate, nothing sent (docs/reviewer-recall.md)
+#                                     --run only an estimate, nothing sent. --run spends money and needs a
+#                                     person's approval; refused in CI (docs/reviewer-recall.md)
 #   tools/review/review.sh ai-review --out DIR [--project DIR] [--base REF]
 #                                     independent AI review (review.independent); with --project, the
 #                                     pull request's project, reviewed by this (the base's) harness

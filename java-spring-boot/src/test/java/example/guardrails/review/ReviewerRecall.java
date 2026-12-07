@@ -4,7 +4,9 @@ import example.guardrails.review.ReviewPlan.Plan;
 import example.guardrails.review.RoutingEvaluation.CaseResult;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -88,6 +90,7 @@ final class ReviewerRecall {
       if (!filter.test(c)) {
         continue;
       }
+      requireOwner(project, c);
       Path root = project.resolve(suiteProject(c.suite())).normalize();
       Path dir = root.resolve("examples/defects").resolve(c.name());
       List<List<Path>> variants =
@@ -117,6 +120,30 @@ final class ReviewerRecall {
     return jobs;
   }
 
+  /** A reviewer name, as .claude/agents names them; nothing else reaches a path or a prompt. */
+  private static final java.util.regex.Pattern REVIEWER =
+      java.util.regex.Pattern.compile("[a-z][a-z0-9-]*-reviewer");
+
+  /**
+   * The owner in case.json becomes a file path (its agent definition, sent as the reviewer's role)
+   * and an output file name: it must be a reviewer this project defines.
+   */
+  static void requireOwner(Path project, CaseResult c) throws IOException {
+    Path agents = project.resolve(".claude/agents");
+    Path agent = agents.resolve(c.owner() + ".md");
+    if (!REVIEWER.matcher(c.owner()).matches()
+        || !Files.isRegularFile(agent, LinkOption.NOFOLLOW_LINKS)
+        || !agent.toRealPath().getParent().equals(agents.toRealPath())) {
+      throw new IOException(
+          c.suite()
+              + "/"
+              + c.name()
+              + ": reviewer "
+              + IndependentReview.safe(c.owner(), 80)
+              + " is not a reviewer in .claude/agents");
+    }
+  }
+
   private static String suiteProject(String label) {
     return RoutingEvaluation.SUITES.stream()
         .filter(s -> s.label().equals(label))
@@ -133,14 +160,10 @@ final class ReviewerRecall {
       }
       Path srcRoot =
           overlay.getFileName().toString().equals("test") ? overlay.getParent() : overlay;
-      List<Path> files;
-      try (Stream<Path> walk = Files.walk(overlay)) {
-        files = walk.filter(Files::isRegularFile).toList();
-      }
-      for (Path file : files) {
+      for (Path file : RoutingEvaluation.overlayFiles(overlay)) {
         Path dest = target.resolve("src").resolve(srcRoot.relativize(file).toString());
         Files.createDirectories(dest.getParent());
-        Files.copy(file, dest);
+        Files.copy(file, dest, LinkOption.NOFOLLOW_LINKS, StandardCopyOption.REPLACE_EXISTING);
       }
     }
   }
@@ -177,16 +200,18 @@ final class ReviewerRecall {
     int maxOutput = config.defaults().maxOutputTokens();
     return """
     Reviewer recall: %d reviews (%d defect, %d fix) with %s.
+    Sent to: %s.
     Input: about %,d tokens (%,d characters / %d), more if an answer is retried.
     Output: at most %,d tokens (%d reviews x max_output_tokens %,d); usually far less.
     Price it with your provider's rates for that model. Nothing was sent.
-    Run it: tools/review/review.sh recall --run (key in %s).
+    A run spends money with the key in %s and needs a person's approval (docs/reviewer-recall.md).
     """
         .formatted(
             jobs.size(),
             defects,
             jobs.size() - defects,
             models(jobs, config),
+            endpoints(jobs, config),
             chars / CHARS_PER_TOKEN,
             chars,
             CHARS_PER_TOKEN,
@@ -204,6 +229,23 @@ final class ReviewerRecall {
       models.add(s.provider() + " " + s.model());
     });
     return String.join(", ", models);
+  }
+
+  /**
+   * Where the jobs' requests go: a base_url, the command a command provider runs, or the provider's
+   * own API.
+   */
+  static String endpoints(List<Job> jobs, IndependentReview.Config config) {
+    Set<String> endpoints = new LinkedHashSet<>();
+    jobs.forEach(j -> endpoints.add(endpoint(config.settings(j.result().owner()))));
+    return String.join(", ", endpoints);
+  }
+
+  static String endpoint(ModelClient.Settings s) {
+    if ("command".equals(s.provider())) {
+      return "the command " + String.join(" ", s.command());
+    }
+    return s.baseUrl().isBlank() ? s.provider() + "'s API" : s.baseUrl();
   }
 
   /** Runs every job (in parallel, up to {@code parallel}) and writes the reviews under out. */
@@ -225,11 +267,12 @@ final class ReviewerRecall {
             pool.submit(() -> review(project, registry, job, env, transport, perReview, out)));
       }
       List<Verdict> verdicts = new ArrayList<>();
-      for (Future<Verdict> f : running) {
+      for (int i = 0; i < jobs.size(); i++) {
         try {
-          verdicts.add(f.get());
+          verdicts.add(running.get(i).get());
         } catch (ExecutionException e) {
-          throw new IOException("reviewer recall failed: " + e.getCause(), e.getCause());
+          // One job's failure costs that job, never the reviews the others already paid for.
+          verdicts.add(verdict(jobs.get(i), "failed", "", false, String.valueOf(e.getCause())));
         }
       }
       return verdicts;
@@ -268,8 +311,21 @@ final class ReviewerRecall {
             transport,
             perReview,
             dir);
+    if (result.outcomes().isEmpty()) {
+      return verdict(job, "not-run", "", false, "review.independent.mode is off");
+    }
     IndependentReview.Outcome outcome = result.outcomes().getFirst();
     JsonNode review = outcome.review();
+    return verdict(
+        job,
+        outcome.status(),
+        review == null ? "" : review.path("decision").asString(""),
+        review != null && flagged(review, job.mainFiles()),
+        outcome.detail());
+  }
+
+  private static Verdict verdict(
+      Job job, String status, String decision, boolean flagged, String detail) {
     return new Verdict(
         job.result().suite(),
         job.result().name(),
@@ -277,10 +333,10 @@ final class ReviewerRecall {
         job.result().owner(),
         job.result().gateCaught(),
         job.result().routedToOwner(),
-        outcome.status(),
-        review == null ? "" : review.path("decision").asString(""),
-        review != null && flagged(review, job.mainFiles()),
-        outcome.detail());
+        status,
+        decision,
+        flagged,
+        detail);
   }
 
   /**
@@ -372,17 +428,15 @@ final class ReviewerRecall {
                 .thenComparing(Verdict::variant))
         .forEach(v ->
             md.append("| ")
-                .append(v.suite())
-                .append('/')
-                .append(v.name())
+                .append(IndependentReview.safe(v.suite() + "/" + v.name(), 120))
                 .append(" | ")
                 .append(v.variant())
                 .append(" | ")
-                .append(v.owner())
+                .append(IndependentReview.safe(v.owner(), 80))
                 .append(" | ")
                 .append(v.status())
                 .append(" | ")
-                .append(v.decision().isBlank() ? "-" : v.decision())
+                .append(v.decision().isBlank() ? "-" : IndependentReview.safe(v.decision(), 40))
                 .append(" | ")
                 .append(v.flagged() ? "yes" : "no")
                 .append(" |\n"));
