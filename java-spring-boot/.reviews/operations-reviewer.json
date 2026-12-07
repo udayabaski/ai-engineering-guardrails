@@ -1,14 +1,42 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Round 5 (1614dab), final. STALE_OPERATIONAL_DOC (round 4): FIXED. ReviewCli.budget now clamps AI_REVIEW_MINUTES to 1-20 (ReviewCli.java:459). Its Javadoc and review-orchestration.md:225-226 now state the real bound: below the Review step's 22-minute limit, so the report is written before the runner stops the step. An operator can no longer set a deadline above the step timeout. New validator checks: model-key reads and secrets.* / inherit / toJSON(secrets) / secrets[...] at the workflow level (env, defaults, on) are rejected, and the optional workflow_call declaration is still allowed. The validator and every pinned workflow must be code-owned; they are (/scripts/, /.github/, /java-spring-boot/.github/ in .github/CODEOWNERS). The docs now say that, for same-repository branch PRs, the key is only as safe as write access, because GitHub runs the head's workflow files, and suggest an environment with required reviewers. This accurately records a residual risk that the pin and the code owners catch only before merge, not before the run. Status of all earlier findings: advisory-blocks-gate FIXED; retry budget vs job limit FIXED; HTTP body timeout FIXED; report job in the gate path FIXED; enforce bypass on mode parse FIXED (exit 3); build time outside the deadline FIXED (separate 8-minute step); step limits filling the job FIXED (38 minutes); wrapper drift FIXED (digest pin); weak rule 11 FIXED. DEFERRED AND DOCUMENTED: per-reviewer keys in CI, fork and Dependabot PRs under enforce, and key exposure to anyone with write access. validate-configurations.py passes and the scripts unittests pass (32 tests, OK). No new operational issues found.",
-  "findings" : [ ],
-  "unverified_areas" : [ "No live GitHub Actions run: timeouts, outcome versus conclusion under continue-on-error, always() uploads after a timeout, and download-artifact by exact name across reusable-workflow jobs are taken from GitHub documentation, not observed.", "Did not re-run the Maven IndependentReviewTest suite for 1614dab (only an 8-line test change plus the clamp). It passed offline at fd2fd9b; the scripts tests and the validator were run at 1614dab.", "Repository settings on GitHub: whether branch protection requires code-owner review, who has write access, and whether AI_REVIEW_API_KEY is held in an environment with required reviewers. The documented key-exposure residual depends on these.", "Uncached Maven build time and real provider latency and cost on GitHub runners." ],
+  "summary" : "Round 5 (final). The round-4 LOW is fixed. capacity.json now records last_complete_reading = decision.at() (ReviewCli.java:571), and the next run rebuilds Memory.lastReading from that field, falling back to generated_at for older state files (ReviewCli.java:545-550). generated_at is still `now`, so capacity-status.sh's staleness check is unchanged. CapacityTest.incompleteRunsDoNotBridgeTheGapAcrossRuns sends six command runs through the real state file; I re-ran CapacityTest and it passes. Earlier rounds closed the rest: the broken root workflow line, now guarded by validator rule 12; cancelled and skipped runs in the failure rate; weekend staleness; diffs only inside the window; status-script exit codes; pagination; default-branch-only state; recovery needing a minimum number of readings and restarting after a gap; degraded readings tighten but never relax; and the window read with the YAML parser. I have no open findings in the operations area.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Capacity.java",
+    "line" : 307,
+    "category" : "RECOVERY_NOT_RESTARTED_ON_DEGRADED_READING",
+    "description" : "Fixed (round 3). Before the fix, a degraded reading at or above recovery_below while recovering kept the old recovery window open, because THROTTLE and RECOVERING have the same rank, so the next complete reading could resume normal concurrency. onIncompleteData now returns the restarting THROTTLE decision.",
+    "recommendation" : "None; keep the regression test.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "CapacityTest"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
+    "line" : 545,
+    "category" : "GAP_RULE_STATE_NOT_PERSISTED",
+    "description" : "Fixed (round 4). Before the fix, the next run took lastReading from generated_at (the run time), so hourly degraded readings bridged the 180-minute gap rule across runs. capacity.json now records last_complete_reading, and the next run reads it.",
+    "recommendation" : "None; keep the regression test.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "CapacityTest"
+    }
+  } ],
+  "unverified_areas" : [ "I did not see an actual GitHub-hosted run (capacity.yml is not on the default branch), so the runner's GNU date, artifact upload and download over 30 days and the job summary were not observed; the coordinator ran the workflow steps locally against the live repository.", "API cost under real load (hourly every day, about one call per PR in the window plus one per CI run in 24 hours, against GITHUB_TOKEN's 1000 per hour) was not measured.", "I did not rerun the generator end to end for each profile; it is unchanged since round 1, and I reviewed it by reading the code." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "1614dabf3ffb5b5c7b2fb35018b6011f948f26e0",
-    "base" : "cde938a9afb9dfea2122ffdf03137b7ee0e991da",
-    "diff_fingerprint" : "sha256:4e95a2954263f3d1bc3f8437ba37a82e7e983a844327afb866bc32f0c8551849",
-    "recorded_at" : "2026-12-07T14:55:14.573309Z"
+    "commit" : "3cd05ac1dc85c7bf7d531effb89b35f8c123676f",
+    "base" : "65614efb2afdffcaea335806a19b4c8a800b79d0",
+    "diff_fingerprint" : "sha256:f950891a3f884e42802deeda167ed9777a83d3b34ba6443bb988c1e60bd671a9",
+    "recorded_at" : "2026-12-07T18:08:03.842516Z"
   }
 }
