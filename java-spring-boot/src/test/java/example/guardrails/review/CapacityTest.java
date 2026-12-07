@@ -221,6 +221,50 @@ class CapacityTest {
           .as("tightening is allowed")
           .isEqualTo(State.THROTTLE);
       assertThat(Capacity.onIncompleteData(low, throttling, at(10), List.of())).isSameAs(low);
+
+      // Each step up is allowed on incomplete data: normal to hold, throttle to pause.
+      Decision hold = Capacity.decide(CONFIG, Memory.START, 65, at(10));
+      assertThat(Capacity.onIncompleteData(hold, Memory.START, at(10), List.of("x")).state())
+          .isEqualTo(State.HOLD);
+      Decision pause = Capacity.decide(CONFIG, throttling, 120, at(10));
+      assertThat(Capacity.onIncompleteData(pause, throttling, at(10), List.of("x")).state())
+          .isEqualTo(State.PAUSE);
+    }
+
+    @Test
+    void anIncompleteReadingAboveTheThresholdStillRestartsRecovery() {
+      Memory recovering = new Memory(State.RECOVERING, at(9), 1, at(9));
+      Decision high = Capacity.decide(CONFIG, recovering, 80, at(9).plusSeconds(1800));
+      Decision kept =
+          Capacity.onIncompleteData(high, recovering, at(9).plusSeconds(1800), List.of("ci_queue"));
+      assertThat(kept.state())
+          .as("80% was observed: the window restarts")
+          .isEqualTo(State.THROTTLE);
+      assertThat(kept.recoverySince()).isNull();
+      Decision next = Capacity.decide(CONFIG, kept.memory(), 60, at(10));
+      assertThat(next.state()).as("a new window, not normal").isEqualTo(State.RECOVERING);
+    }
+
+    @Test
+    void incompleteReadingsAreNotObservationsForTheGapRule() {
+      // Recovering from Friday 23:17; the CI query fails every hour over the weekend.
+      Instant friday = Instant.parse("2026-12-11T23:17:00Z");
+      Memory memory =
+          Capacity.decide(CONFIG, new Memory(State.THROTTLE, null), 60, friday).memory();
+      for (int h = 1; h <= 48; h++) {
+        Instant t = friday.plus(Duration.ofHours(h));
+        memory =
+            Capacity.onIncompleteData(
+                    Capacity.decide(CONFIG, memory, 60, t), memory, t, List.of("ci_queue"))
+                .memory();
+      }
+      assertThat(memory.lastReading()).as("still the last complete reading").isEqualTo(friday);
+      Instant monday = friday.plus(Duration.ofHours(49));
+      Decision complete = Capacity.decide(CONFIG, memory, 60, monday);
+      assertThat(complete.state())
+          .as("the full pressure was not observed: restart")
+          .isEqualTo(State.RECOVERING);
+      assertThat(complete.recoverySince()).isEqualTo(monday);
     }
 
     @Test
@@ -742,14 +786,17 @@ class CapacityTest {
     }
 
     @Test
-    void itPrintsTheDemandWindowForTheWorkflow() throws Exception {
+    void itPrintsTheDemandWindowForTheWorkflow(@TempDir Path project) throws Exception {
+      Files.writeString(
+          project.resolve("guardrails.yaml"),
+          Files.readString(Path.of("guardrails.yaml")).replace("window_days: 5", "window_days: 7"));
       var out = new java.io.ByteArrayOutputStream();
       var saved = System.out;
       System.setOut(new java.io.PrintStream(out, true, java.nio.charset.StandardCharsets.UTF_8));
       try {
         assertThat(
                 ReviewCli.run(
-                    Path.of("").toAbsolutePath(),
+                    project,
                     new String[] {"capacity", "--print-window"},
                     new ByteArrayInputStream(new byte[0]),
                     new ReviewCli.Env((p, t, r, l, d) -> {}, "", "", Duration.ofMinutes(1), dir)))
@@ -757,7 +804,7 @@ class CapacityTest {
       } finally {
         System.setOut(saved);
       }
-      assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip()).isEqualTo("5");
+      assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8).strip()).isEqualTo("7");
     }
 
     @Test

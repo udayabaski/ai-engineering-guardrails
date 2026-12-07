@@ -299,11 +299,13 @@ final class Capacity {
 
   /**
    * A reading on incomplete data (a signal query failed) may tighten the admission but never relax
-   * it, and does not count toward recovery: the missing signal might be the one that is high. The
-   * previous decision holds, with this reading's time.
+   * it, and does not count toward recovery: the missing signal might be the one that is high.
+   * Restarting the recovery window is tightening too. Otherwise the previous decision holds, and
+   * the reading is not an observation: the gap rule still measures from the last complete one.
    */
   static Decision onIncompleteData(Decision d, Memory before, Instant now, List<String> degraded) {
-    if (degraded.isEmpty() || d.state().rank() > before.state().rank()) {
+    boolean restartsRecovery = before.state() == State.RECOVERING && d.state() == State.THROTTLE;
+    if (degraded.isEmpty() || d.state().rank() > before.state().rank() || restartsRecovery) {
       return d;
     }
     return new Decision(
@@ -311,7 +313,7 @@ final class Capacity {
         d.pressure(),
         before.recoverySince(),
         before.readingsBelow(),
-        now,
+        before.lastReading() == null ? now : before.lastReading(),
         "incomplete data ("
             + String.join(", ", degraded)
             + "): holding the previous decision, "

@@ -51,7 +51,8 @@ recovered.
 
 A reading on incomplete data (a CI or main-branch query failed; the decision lists it under
 `degraded`) may tighten the admission but never relaxes it and does not count toward recovery: the
-signal that is missing might be the one that is high. If the pull request query fails, the run
+signal that is missing might be the one that is high. A reading at or above 70% still restarts the
+recovery window, and an incomplete reading is not an observation for the gap rule. If the pull request query fails, the run
 fails, and the decision goes stale (exit 3) rather than open. A pause and a
 resume at 85% and 84% would flip-flop; separate bands do not.
 
