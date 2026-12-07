@@ -6,6 +6,8 @@
 #   tools/review/review.sh gate   [--evidence-dir DIR] [--base REF]  the CI check
 #   tools/review/review.sh policy [--base REF] [--suggest TIER]   the tier's route vs the PR's approvals
 #   tools/review/review.sh build                                  build the harness only (CI: own step)
+#   tools/review/review.sh route-eval [--write | --check]          seeded defects through the classifier
+#                                     (docs/routing-evaluation.md; framework repository only)
 #   tools/review/review.sh ai-review --out DIR [--project DIR] [--base REF]
 #                                     independent AI review (review.independent); with --project, the
 #                                     pull request's project, reviewed by this (the base's) harness
@@ -19,7 +21,7 @@ if [[ -n "$(git ls-files -- target)" ]]; then
   echo "review: files under target/ are committed; remove them (git rm -r --cached target)" >&2
   exit 2
 fi
-if [[ "${1:-plan}" == gate || "${1:-plan}" == policy || "${1:-plan}" == build ]]; then
+if [[ "${1:-plan}" == gate || "${1:-plan}" == policy || "${1:-plan}" == build || "${1:-plan}" == route-eval ]]; then
   rm -rf target/test-classes "$cp_file"
 fi
 # A fresh checkout has no target/ yet: find fails, which must not end the script (set -e, pipefail).

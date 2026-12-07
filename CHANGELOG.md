@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ## Unreleased
 
 ### Added
+- Routing evaluation ([routing-evaluation.md](java-spring-boot/docs/routing-evaluation.md);
+  `review.sh route-eval`): every seeded defect opened as a pull request through the risk classifier.
+  Baseline: the owning reviewer is required for 15 of 66 defects; of the 19 no gate catches, 3 reach
+  their owner and 11 are low with no reviewer. Results are recorded in
+  [ROUTING.md](java-spring-boot/examples/defects/ROUTING.md), and `RoutingEvaluationTest` fails the
+  build when a rule change leaves them stale.
 - Agent capacity controller ([capacity-controller.md](java-spring-boot/docs/capacity-controller.md);
   `review.sh capacity`, the `Agent capacity` workflow): review demand rho weighted by risk tier, CI
   queue time and change failure rate set a pressure; the bands (60/75/85/100%) and a recovery window
