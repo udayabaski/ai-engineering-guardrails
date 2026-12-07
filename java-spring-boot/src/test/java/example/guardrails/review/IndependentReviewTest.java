@@ -343,8 +343,9 @@ class IndependentReviewTest {
     }
 
     @Test
-    void aTimedOutCommandLeavesNoChildRunning() throws Exception {
+    void aTimedOutCommandLeavesNoChildRunning(@TempDir Path dir) throws Exception {
       assumeTrue(Files.isExecutable(Path.of("/bin/sh")), "needs /bin/sh");
+      Path pidFile = dir.resolve("child.pid");
       Settings wrapper =
           new Settings(
               "command",
@@ -353,24 +354,22 @@ class IndependentReviewTest {
               "",
               "",
               8000,
-              List.of("/bin/sh", "-c", "sleep 31 & wait"),
-              Duration.ofSeconds(1));
+              List.of("/bin/sh", "-c", "sleep 31 & echo $! > '" + pidFile + "'; wait"),
+              Duration.ofSeconds(2));
       assertThatThrownBy(() ->
               ModelClient.of(wrapper, new Fake()).complete("s", List.of(new Message("user", "u"))))
           .hasMessageContaining("no answer within");
+      long pid = Long.parseLong(Files.readString(pidFile).strip());
       long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-      while (sleepers() > 0 && System.nanoTime() < until) {
+      while (alive(pid) && System.nanoTime() < until) {
         Thread.sleep(50);
       }
-      assertThat(sleepers()).as("the wrapper's child was killed too").isZero();
+      // Checked by pid: once the wrapper dies its child belongs to init, not to this JVM.
+      assertThat(alive(pid)).as("the wrapper's child was killed too").isFalse();
     }
 
-    private long sleepers() {
-      return ProcessHandle.current()
-          .descendants()
-          .filter(ProcessHandle::isAlive)
-          .filter(h -> h.info().commandLine().orElse("").contains("sleep 31"))
-          .count();
+    private boolean alive(long pid) {
+      return ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
     }
 
     @Test
@@ -1013,6 +1012,12 @@ class IndependentReviewTest {
       assertThat(prompt)
           .contains(
               "path=\"src/main/java/a/service/Orders.java\">\nclass Orders {\n  @Transactional");
+    }
+
+    @Test
+    void blockedIsExitCodeThreeAsTheWorkflowExpects() {
+      // review.yml maps 3 to "the review blocked" and any other failure to a crash.
+      assertThat(ReviewCli.BLOCKED).isEqualTo(3);
     }
 
     @Test

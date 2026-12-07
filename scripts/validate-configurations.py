@@ -31,11 +31,13 @@
      request code: it checks out the base commit, runs that harness (working-directory trusted...)
      against the pull request's project (--project), restores no cache and has no write permission.
      No other job reads the AI_REVIEW_API_KEY secret (ci.yml may only pass it to review.yml in a
-     secrets: block), no job exposes every secret, and comments never satisfy these checks.
+     secrets: block), no job exposes every secret, and comments never satisfy these checks. The job
+     itself is pinned by digest (AI_REVIEW_JOB_SHA256): any edit needs a reviewed digest update.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
 """
+import hashlib
 import json
 import re
 import shutil
@@ -199,6 +201,19 @@ def steps(job: str) -> "list[str]":
     return re.split(r"(?m)^      - ", without_comments(job))[1:]
 
 
+# The job that holds the model key, pinned by content. Pattern checks cannot foresee every way to run
+# pull request code (a shell glob, an expression in a path), so any edit to this job, in either copy,
+# fails here until a maintainer reviews it and records the new digest (printed in the problem).
+AI_REVIEW_JOB_SHA256 = {
+    ".github/workflows/review.yml": "06ddfed9a91e26ba60378715af2842bf97f51b0a44f45cb66107021e1b3a2137",
+    "java-spring-boot/.github/workflows/review.yml": "871518488ff48551e03399a257ff391fb32c75bb76d4966a69db6f04499ed22e",
+}
+
+
+def job_digest(job: str) -> str:
+    return hashlib.sha256(job.rstrip("\n").encode("utf-8")).hexdigest()
+
+
 def ai_review_problems(job: str) -> "list[str]":
     """Rule 11: the job that holds the model key runs the base commit's harness on the pull request
     as data, with no cache and no write permission."""
@@ -231,21 +246,18 @@ MODEL_KEY = re.compile(r"secrets\s*(?:\.\s*|\[\s*['\"])[a-z0-9_]*_key\b", re.I)
 EVERY_SECRET = re.compile(r"secrets\s*:\s*inherit|tojson\(\s*secrets\s*\)", re.I)
 
 
-def without_comment_lines(text: str) -> str:
-    """Only whole-line comments removed: a ' #' inside a quoted value must not hide what follows."""
-    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-
-
 def secret_problems(job: str, workflow: str) -> "list[str]":
     """Rule 11: only the independent AI review step reads a model key (a secret named *_KEY). ci.yml
     may pass one on, in the secrets: block of the job that calls review.yml, and no job may expose
     every secret."""
-    text = without_comment_lines(job)
+    # Raw text: GitHub evaluates ${{ }} even on a shell comment line inside run:, so nothing is
+    # stripped here; a comment that merely mentions a model key is flagged too.
+    text = job
     problems = []
     if EVERY_SECRET.search(text):
         problems.append("exposes every secret (secrets: inherit or toJSON(secrets))")
-    if re.search(r"secrets\s*\[", text, re.I) and not MODEL_KEY.search(text):
-        problems.append("reads a secret by computed name (secrets[...])")
+    if re.search(r"secrets\s*\[", text, re.I):
+        problems.append("reads a secret by index (secrets[...]); name it as secrets.NAME")
     if not MODEL_KEY.search(text):
         return problems
     if "review.sh ai-review" in text:
@@ -325,8 +337,14 @@ def main() -> int:
                                     "is not repository access; check the approver's permission instead")
             for job in workflow_jobs(text):
                 job_id = (re.match(r"[\w-]+", job) or [None])[0]
-                problems += [f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) {p}"
-                             for p in ai_review_problems(job)] if "review.sh ai-review" in job else []
+                if "review.sh ai-review" in job:
+                    problems += [f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) {p}"
+                                 for p in ai_review_problems(job)]
+                    pinned = AI_REVIEW_JOB_SHA256.get(str(wf.relative_to(ROOT)))
+                    if pinned != job_digest(job):
+                        problems.append(f"{wf.relative_to(ROOT)}: job {job_id} (independent AI review) changed; it "
+                                        "holds the model key, so review the change, then set its entry in "
+                                        f"AI_REVIEW_JOB_SHA256 to {job_digest(job)}")
                 problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in secret_problems(job, wf.name)]
                 if any(marker in job for marker in VERDICT_MARKERS) and re.search(r"(?m)^\s*cache:|actions/cache", job):
                     name = re.match(r"[\w-]+", job)

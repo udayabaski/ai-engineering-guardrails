@@ -256,9 +256,27 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("runs a step in the pull request's checkout",
                       self.run_main({".github/workflows/review.yml": enters_pr}))
         job_level = shipped[:ai] + shipped[ai:].replace(
-            "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    env:\n      K: ${{ secrets.AI_REVIEW_API_KEY }}\n", 1)
+            "    timeout-minutes: 38\n", "    timeout-minutes: 38\n    env:\n      K: ${{ secrets.AI_REVIEW_API_KEY }}\n", 1)
         self.assertIn("reads a model key outside the step that runs review.sh ai-review",
                       self.run_main({".github/workflows/review.yml": job_level}))
+        build_step = shipped[:ai] + shipped[ai:].replace(
+            "        continue-on-error: true\n",
+            "        continue-on-error: true\n        env:\n          K: ${{ secrets.AI_REVIEW_API_KEY }}\n", 1)
+        self.assertIn("reads a model key outside the step that runs review.sh ai-review",
+                      self.run_main({".github/workflows/review.yml": build_step}))
+        computed = shipped[:ai] + shipped[ai:].replace(
+            "        continue-on-error: true\n",
+            "        continue-on-error: true\n        env:\n          K: ${{ secrets[format('{0}_KEY', 'AI_REVIEW_API')] }}\n", 1)
+        self.assertIn("reads a secret by index", self.run_main({".github/workflows/review.yml": computed}))
+        # GitHub evaluates expressions on a shell comment line too.
+        in_comment = shipped.replace("          RISK_HEAD_SHA:", "          X: |\n            # ${{ secrets.AI_REVIEW_API_KEY }}\n          RISK_HEAD_SHA:", 1)
+        self.assertIn("job policy reads a model key", self.run_main({".github/workflows/review.yml": in_comment}))
+        # Any edit to the key-holding job, even one no pattern anticipates, needs a reviewed digest.
+        globbed = shipped[:ai] + shipped[ai:].replace(
+            "          mkdir -p \"$RUNNER_TEMP/review-report\"\n",
+            "          mkdir -p \"$RUNNER_TEMP/review-report\"\n          cd \"$GITHUB_WORKSPACE\"/p[r]/java-spring-boot && ./mvnw -B test\n", 1)
+        self.assertIn("(independent AI review) changed", self.run_main({".github/workflows/review.yml": globbed}))
+        self.assertNotIn("changed", self.run_main({".github/workflows/review.yml": shipped}))
         for leak in ("${{ secrets.ai_review_api_key }}", "${{ SECRETS.AI_REVIEW_API_KEY }}",
                      "\"echo 'a #' ${{ secrets.AI_REVIEW_API_KEY }}\"", "${{ secrets.OPENAI_API_KEY }}"):
             leaked = shipped.replace("          RISK_HEAD_SHA:", f"          LEAK: {leak}\n          RISK_HEAD_SHA:", 1)

@@ -219,7 +219,10 @@ broken setting, an API outage or a build failure (a Maven Central outage) is rep
 run" and the job passes. The harness exits 3 when the review blocks, so the workflow never mistakes a
 block for a crash; for a crash (build, git, runner), the workflow passes only when the base registry
 says `advisory` or `off` in the form it reads, and otherwise blocks. The harness is built in a step
-of its own (8 minutes), so a slow build cannot use up the review's time. All reviewers share one deadline (`AI_REVIEW_MINUTES`, 20) below the job's
+of its own (8 minutes), so a slow build cannot use up the review's time. The job holds the key, so the
+repository validator pins its exact text by digest (`AI_REVIEW_JOB_SHA256` in
+`scripts/validate-configurations.py`): any edit fails until a maintainer reviews it and records the
+new digest. All reviewers share one deadline (`AI_REVIEW_MINUTES`, 20) below the job's
 30 minutes; a reviewer still waiting when it passes is reported as not run, and the report is always
 written. An independent reviewer can block a
 change, **never approve one**: its approval waives no other check, and humans still approve per the
