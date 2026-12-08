@@ -291,6 +291,27 @@ Each review is one request per reviewer per push, with the diff and changed file
 pull requests cost more; `max_input_chars` (default 300,000 characters) refuses a diff above it
 rather than truncating it.
 
+## The tier on the pull request
+
+The `Risk tier` job (in `review.yml`) puts the tier where reviewers look: a `risk:<tier>` label
+(`risk:very-low` to `risk:critical`, one at a time) and one comment with the route, the AI reviewers
+and the reasons, updated on every push. Filter the pull request list by label to see what needs a
+maintainer.
+
+It is the only job that can write to the pull request (`pull-requests: write`), so it runs no pull
+request code: it checks out the base commit and the pull request side by side, and the base commit's
+harness and `guardrails.yaml` classify the pull request's project as data (`review.sh pr-status
+--project`), as the independent AI review does. A pull request therefore cannot choose its own
+label by editing the registry or the classifier. The reasons quote the pull request's paths and
+lines, so each is one inline code span with control and format characters removed: nothing in it
+renders (no mention, link, image or HTML). The validator (rule 13) keeps it this way: only a job
+running `review.sh pr-status` from the base commit may hold the permission, with no cache, no token
+left in a checkout, no other write permission and no model key.
+
+It explains and never decides: a failure is ignored, and the Risk policy and Review coverage jobs
+still judge the change. A pull request from a fork gets a read-only token, so its tier is only in the
+job's summary.
+
 ## Consolidated review report
 
 The `Consolidated review report` job (in `ci.yml`) writes one page per pull request:

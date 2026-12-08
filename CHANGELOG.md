@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ## Unreleased
 
 ### Added
+- Risk tier on the pull request ([review-orchestration.md](java-spring-boot/docs/review-orchestration.md#the-tier-on-the-pull-request);
+  `review.sh pr-status`, the `Risk tier` job): a `risk:<tier>` label and one comment with the route,
+  the AI reviewers and the reasons, updated on every push. The base commit's harness and registry
+  classify the pull request as data, in the only job that can write to it. Validator rule 13: no
+  other job may write to a pull request.
 - AI reviewer recall ([reviewer-recall.md](java-spring-boot/docs/reviewer-recall.md);
   `review.sh recall`): the reviewer that owns each seeded defect reviews the defect's and the fix's
   pull request through the same independent review as CI, with any configured provider. Without

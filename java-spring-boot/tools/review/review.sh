@@ -12,6 +12,9 @@
 #                                     the owning AI reviewer on each seeded defect and its fix; without
 #                                     --run only an estimate, nothing sent. --run spends money and needs a
 #                                     person's approval; refused in CI (docs/reviewer-recall.md)
+#   tools/review/review.sh pr-status --out DIR [--project DIR] [--base REF]
+#                                     the tier as a label (risk:high) and a comment for the pull
+#                                     request; with --project, classified by this (the base's) harness
 #   tools/review/review.sh ai-review --out DIR [--project DIR] [--base REF]
 #                                     independent AI review (review.independent); with --project, the
 #                                     pull request's project, reviewed by this (the base's) harness

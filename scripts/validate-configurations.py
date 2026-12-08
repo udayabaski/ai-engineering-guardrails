@@ -36,6 +36,10 @@
      No other job reads the AI_REVIEW_API_KEY secret (ci.yml may only pass it to review.yml in a
      secrets: block), no job exposes every secret, and comments never satisfy these checks. The job
      itself is pinned by digest (AI_REVIEW_JOB_SHA256): any edit needs a reviewed digest update.
+  13. Only the Risk tier job (review.sh pr-status) may write to a pull request (pull-requests or
+     issues: write), and it runs no pull request code: the base commit's harness reads the pull
+     request's checkout as data (--project), with no cache, no token left in a checkout, no other
+     write permission and no model key. ci.yml may grant the permission only to its call of review.yml.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
@@ -217,19 +221,19 @@ def job_digest(job: str) -> str:
     return hashlib.sha256(job.rstrip("\n").encode("utf-8")).hexdigest()
 
 
-def ai_review_problems(job: str) -> "list[str]":
-    """Rule 11: the job that holds the model key runs the base commit's harness on the pull request
-    as data, with no cache and no write permission."""
+def trusted_harness_problems(job: str, command: str) -> "list[str]":
+    """Rules 11 and 13: the job runs the base commit's harness (command) on the pull request's
+    checkout as data, and never a step in that checkout."""
     problems = []
     all_steps = steps(job)
     if not any("ref: ${{ github.event.pull_request.base.sha }}" in st and re.search(r"(?m)^\s+path: trusted\s*$", st)
                for st in all_steps):
         problems.append("no longer checks out the base commit into trusted/")
-    review = [st for st in all_steps if "review.sh ai-review" in st]
+    review = [st for st in all_steps if command in st]
     if not review or not all(re.search(r"(?m)^\s+working-directory: trusted(/|\s*$)", st) for st in review):
         problems.append("no longer runs the base commit's harness (working-directory: trusted)")
     if not review or not all("--project" in st for st in review):
-        problems.append("no longer reviews the pull request's project as data (--project)")
+        problems.append("no longer reads the pull request's project as data (--project)")
     # The pull request's checkout is data: no step may enter it or run anything from it. The only
     # reference allowed is the --project argument and the checkout's own path: pr.
     for st in all_steps:
@@ -238,8 +242,43 @@ def ai_review_problems(job: str) -> "list[str]":
         if re.search(r"(?m)^\s+working-directory: pr(/|\s*$)|(?<![\w.-])pr/|\bcd\s+\S*\bpr\b|/pr\b", rest):
             problems.append("runs a step in the pull request's checkout")
             break
+    return problems
+
+
+def ai_review_problems(job: str) -> "list[str]":
+    """Rule 11: the job that holds the model key runs the base commit's harness on the pull request
+    as data, with no cache and no write permission."""
+    problems = trusted_harness_problems(job, "review.sh ai-review")
     if re.search(r"(?m)^\s+[\w-]+:\s*write\b", without_comments(job)):
         problems.append("has a write permission; it needs contents: read only")
+    return problems
+
+
+PR_WRITE = re.compile(r"(?m)^\s+(?:(?:pull-requests|issues):\s*write\b|permissions:\s*write-all\b)")
+
+
+def pr_write_problems(job: str) -> "list[str]":
+    """Rule 13: a job that can write to the pull request (labels, comments) runs no pull request
+    code: it is the Risk tier job, running the base commit's harness (review.sh pr-status) on the pull
+    request as data, with no cache and no other write permission. Only ci.yml's call of review.yml
+    may grant the permission on, for that job."""
+    if "review.sh pr-status" not in without_comments(job):  # a comment does not make it the Risk tier job
+        return ["can write to the pull request (pull-requests or issues: write); only the Risk tier job "
+                "(review.sh pr-status, from the base commit) may"]
+    problems = trusted_harness_problems(job, "review.sh pr-status")
+    if re.search(r"(?m)^\s*cache:|actions/cache", job):
+        problems.append("restores a cache, which jobs running pull request code can write")
+    checkouts = [st for st in steps(job) if "actions/checkout@" in st]
+    if any("persist-credentials: false" not in st for st in checkouts):
+        problems.append("leaves a token in a checkout (persist-credentials: false)")
+    if re.search(r"(?m)^\s+permissions:\s*write-all\b", without_comments(job)):
+        problems.append("has every write permission (write-all)")
+    others = [m for m in re.findall(r"(?m)^\s+([\w-]+):\s*write\b", without_comments(job))
+              if m not in ("pull-requests", "issues")]
+    if others:
+        problems.append(f"has another write permission ({', '.join(sorted(set(others)))})")
+    if MODEL_KEY.search(job) or EVERY_SECRET.search(job):
+        problems.append("reads a model key or every secret")
     return problems
 
 
@@ -386,6 +425,9 @@ def main() -> int:
             # Above jobs: (on:, env:, defaults:) applies to every job: a model key read there would
             # reach the jobs that run pull request code. Declaring the optional secret is not reading it.
             header = text.split("\njobs:\n", 1)[0]
+            if re.search(r"(?m)^permissions:\s*write-all\b|^  (?:pull-requests|issues):\s*write\b", without_comments(header)):
+                problems.append(f"{wf.relative_to(ROOT)}: grants write to the pull request at workflow level, which "
+                                "reaches every job (grant it to the Risk tier job only)")
             declared = re.sub(r"(?m)^      [A-Z][A-Z0-9_]*_KEY:\s*\n        required: false\s*$", "", header)
             if MODEL_KEY.search(declared) or EVERY_SECRET.search(declared) or re.search(r"secrets\s*\[", declared, re.I):
                 problems.append(f"{wf.relative_to(ROOT)}: reads a model key or every secret outside a job "
@@ -401,6 +443,9 @@ def main() -> int:
                                         "holds the model key, so review the change, then set its entry in "
                                         f"AI_REVIEW_JOB_SHA256 to {job_digest(job)}")
                 problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in secret_problems(job, wf.name)]
+                calls_review = wf.name == "ci.yml" and re.search(r"(?m)^    uses: \./\.github/workflows/review\.yml\s*$", job)
+                if PR_WRITE.search(without_comments(job)) and not calls_review:
+                    problems += [f"{wf.relative_to(ROOT)}: job {job_id} (Risk tier) {p}" for p in pr_write_problems(job)]
                 if any(marker in job for marker in VERDICT_MARKERS) and re.search(r"(?m)^\s*cache:|actions/cache", job):
                     name = re.match(r"[\w-]+", job)
                     problems.append(f"{wf.relative_to(ROOT)}: job {name.group(0) if name else '?'} restores a cache, "

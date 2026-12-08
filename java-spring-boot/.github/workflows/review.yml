@@ -193,6 +193,84 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 7
+  risk-tier:
+    name: Risk tier
+    # Shows the change's tier on the pull request: a risk:<tier> label and one comment, updated on
+    # every push. The base commit's harness and guardrails.yaml classify the pull request's project as
+    # data, so a pull request cannot pick its own label, and no pull request code runs in the only job
+    # that can write to the pull request. It explains; the Risk policy and Review coverage jobs decide,
+    # so a failure here never fails the check. A fork's pull request gets a read-only token: the tier
+    # is then only in this job's summary.
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          # No Maven cache: this job can write to the pull request and must not run anything a pull
+          # request job wrote.
+      - name: Classify
+        id: classify
+        working-directory: trusted
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          # A base commit from before this job has no pr-status command.
+          if ! grep -q 'pr-status' tools/review/review.sh; then
+            echo "Not shown: the base commit predates the risk tier on pull requests." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tools/review/review.sh build
+          tools/review/review.sh pr-status --base "origin/$BASE_REF" \
+            --project "$GITHUB_WORKSPACE/pr" --out "$RUNNER_TEMP/risk-tier"
+          cat "$RUNNER_TEMP/risk-tier/comment.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Label and comment
+        if: steps.classify.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          OUT: ${{ runner.temp }}/risk-tier
+        run: |
+          [[ -f "$OUT/label" ]] || exit 0
+          label=$(cat "$OUT/label")
+          [[ "$label" =~ ^risk:(very-low|low|medium|high|critical)$ ]] || { echo "unexpected label" >&2; exit 1; }
+          declare -A color=([very-low]=0e8a16 [low]=c2e0c6 [medium]=fbca04 [high]=d93f0b [critical]=b60205)
+          tier=${label#risk:}
+          # Create the label once, coloured (an existing one is left as it is).
+          gh api "repos/$REPO/labels" -f name="$label" -f color="${color[$tier]}" \
+            -f description="Risk tier from guardrails.yaml (review.tiers)" >/dev/null 2>&1 || true
+          for old in $(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name | select(test("^risk:[a-z-]+$"))'); do
+            [[ "$old" == "$label" ]] || gh api -X DELETE "repos/$REPO/issues/$PR/labels/$old" >/dev/null
+          done
+          gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" >/dev/null
+          # One comment, this workflow's own: found by its author and its first line.
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- guardrails:risk-tier -->"))) | .id' | head -1)
+          if [[ -n "$id" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$OUT/comment.md" >/dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F "body=@$OUT/comment.md" >/dev/null
+          fi
+          echo "Labelled $label" >> "$GITHUB_STEP_SUMMARY"
   ai-review:
     name: Independent AI review
     # Each reviewer the risk plan requires runs against the model in guardrails.yaml

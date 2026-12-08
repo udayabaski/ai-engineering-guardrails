@@ -150,8 +150,8 @@ public final class ReviewCli {
     String base = option(args, "--base", "origin/main");
     Path target =
         Path.of(option(args, "--project", project.toString())).toAbsolutePath().normalize();
-    if (!target.equals(project) && !"ai-review".equals(command)) {
-      System.err.println("--project is only for ai-review");
+    if (!target.equals(project) && !"ai-review".equals(command) && !"pr-status".equals(command)) {
+      System.err.println("--project is only for ai-review and pr-status");
       return 2;
     }
     // Registry from this project; with ai-review --project, the diff from the pull request's.
@@ -197,6 +197,14 @@ public final class ReviewCli {
         yield aiReview(
             project, target, registry, plan, git.head(), mergeBase, diff, env, Path.of(out));
       }
+      case "pr-status" -> {
+        String out = option(args, "--out", "");
+        if (out.isBlank()) {
+          System.err.println("usage: review.sh pr-status --out DIR [--project DIR] [--base REF]");
+          yield 2;
+        }
+        yield prStatus(plan, new RiskPolicy(registry).route(plan), Path.of(out));
+      }
       case "gate" -> {
         String dir = option(args, "--evidence-dir", "");
         yield gate(project, registry, plan, diff, env, dir.isEmpty() ? null : Path.of(dir));
@@ -205,10 +213,24 @@ public final class ReviewCli {
         System.err.println(
             "usage: review.sh plan|record --reviewer NAME|evidence --out DIR"
                 + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER]"
-                + "|ai-review --out DIR [--project DIR]");
+                + "|ai-review --out DIR [--project DIR]|pr-status --out DIR [--project DIR]");
         yield 2;
       }
     };
+  }
+
+  /**
+   * The tier as the pull request shows it: {@code label} (risk:high) and {@code comment.md} in
+   * {@code out}, for the workflow to apply. In CI this is the base commit's harness and registry
+   * classifying the pull request's project (--project), so a pull request cannot pick its own
+   * label.
+   */
+  private static int prStatus(Plan plan, RiskPolicy.Route route, Path out) throws IOException {
+    Files.createDirectories(out);
+    Files.writeString(out.resolve("label"), PullRequestStatus.label(plan.risk()) + "\n");
+    Files.writeString(out.resolve("comment.md"), PullRequestStatus.comment(plan, route));
+    System.out.println(PullRequestStatus.label(plan.risk()));
+    return 0;
   }
 
   private static int printPlan(Plan plan, RiskPolicy.Route route) {

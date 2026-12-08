@@ -36,7 +36,9 @@ jobs:
     uses: ./.github/workflows/review.yml
     permissions:
       contents: read
-      pull-requests: read  # reads approval comments when the job runs, not from the event
+      # read: approval comments, read when the job runs (not from the event); write: only the Risk
+      # tier job, which runs the base commit's harness, labels and comments on the pull request.
+      pull-requests: write
     secrets:
       AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}  # used only by the independent AI review job
   report:
