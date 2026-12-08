@@ -25,6 +25,8 @@ class PullRequestStatusTest {
   private static final String RLO = Character.toString(0x202E);
   private static final String ZWSP = Character.toString(0x200B);
   private static final String NUL = Character.toString(0);
+  private static final String PRIVATE_USE = Character.toString(0xE000);
+  private static final String UNASSIGNED = Character.toString(0x0378);
 
   private static String read(String file) {
     try {
@@ -91,7 +93,8 @@ class PullRequestStatusTest {
             "[click](https://example.invalid)",
             "two\nlines\r\n- injected item",
             "right" + RLO + "to-left" + ZWSP + " and " + NUL + "nul",
-            "pipe | cell");
+            "pipe | cell",
+            "private" + PRIVATE_USE + "use and" + UNASSIGNED + "unassigned");
     Plan plan = new Plan(Risk.LOW, List.of(), Map.of("x-reviewer", List.of()), hostile);
     String comment = comment(plan);
     String why = comment.substring(comment.indexOf("<summary>"), comment.indexOf("</details>"));
@@ -108,8 +111,44 @@ class PullRequestStatusTest {
         .doesNotContain(ZWSP)
         .doesNotContain(NUL)
         .contains("- `@octocat look 'here'`")
-        .contains("- `two lines - injected item`");
-    assertThat(PullRequestStatus.code("")).isEqualTo("``");
+        .contains("- `two lines - injected item`")
+        .contains("- `pipe | cell`")
+        .contains("- `privateuse andunassigned`")
+        .doesNotContain(PRIVATE_USE)
+        .doesNotContain(UNASSIGNED);
+    assertThat(PullRequestStatus.code("")).as("never an empty span").isEqualTo("` `");
+    assertThat(PullRequestStatus.code(" \t a \n\n b ")).isEqualTo("`a b`");
+  }
+
+  @Test
+  void aLongReasonIsCutBetweenCharactersNeverInsideOne() throws Exception {
+    String emoji = Character.toString(0x1F600); // two UTF-16 chars
+    String reason = "a".repeat(PullRequestStatus.MAX_REASON - 1) + emoji + "tail";
+    String span = PullRequestStatus.code(reason);
+    assertThat(span).isEqualTo("`" + "a".repeat(PullRequestStatus.MAX_REASON - 1) + emoji + "...`");
+    // Encodable as UTF-8 (a lone surrogate is not): the comment file is written without failing.
+    java.nio.charset.StandardCharsets.UTF_8
+        .newEncoder()
+        .encode(
+            java.nio.CharBuffer.wrap(
+                comment(new Plan(Risk.LOW, List.of(), Map.of(), List.of(reason)))));
+    assertThat(PullRequestStatus.code("a".repeat(PullRequestStatus.MAX_REASON)))
+        .as("exactly the limit is not cut")
+        .isEqualTo("`" + "a".repeat(PullRequestStatus.MAX_REASON) + "`");
+  }
+
+  @Test
+  void theHighTierRouteAndASingleReasonReadExactly() {
+    java.util.Map<String, List<String>> reviewers = new java.util.TreeMap<>();
+    reviewers.put("security-reviewer", List.of());
+    reviewers.put("test-reviewer", List.of());
+    String comment = comment(new Plan(Risk.HIGH, List.of(), reviewers, List.of("one")));
+    assertThat(comment)
+        .contains(
+            "\n**Route:** 1 human approval, one by a maintainer; AI reviewers:"
+                + " `security-reviewer`, `test-reviewer`\n")
+        .contains("<summary>Why (1 reason)</summary>")
+        .contains("- `one`\n");
   }
 
   @Test
@@ -156,7 +195,8 @@ class PullRequestStatusTest {
     assertThat(Files.readString(out.resolve("label"))).isEqualTo("risk:very-low\n");
     assertThat(Files.readString(out.resolve("comment.md")))
         .startsWith(PullRequestStatus.MARKER)
-        .contains("### Risk tier: very low");
+        .contains("### Risk tier: very low")
+        .contains("**Route:** no human approval; may merge on green checks alone\n");
 
     Path own = dir.resolve("own");
     String[] fromPr = {"pr-status", "--base", "main", "--out", own.toString()};
@@ -207,6 +247,11 @@ class PullRequestStatusTest {
 
   @Test
   void bothWorkflowsLabelWithTheBaseHarness() throws Exception {
+    String script = Files.readString(Path.of("tools/review/risk-label.sh"), StandardCharsets.UTF_8);
+    assertThat(script)
+        .as("the script finds the comment pr-status writes")
+        .contains("marker='" + PullRequestStatus.MARKER + "'")
+        .contains("^risk:(very-low|low|medium|high|critical)$");
     for (Path workflow :
         List.of(
             Path.of(".github/workflows/review.yml"), Path.of("../.github/workflows/review.yml"))) {
@@ -222,8 +267,11 @@ class PullRequestStatusTest {
           .contains("ref: ${{ github.event.pull_request.base.sha }}")
           .contains("tools/review/review.sh pr-status")
           .contains("--project \"$GITHUB_WORKSPACE/pr")
-          .contains("startswith(\"" + PullRequestStatus.MARKER + "\")")
-          .contains("^risk:(very-low|low|medium|high|critical)$")
+          .contains("bash tools/review/risk-label.sh \"$OUT\"")
+          .contains("HEAD_SHA: ${{ github.event.pull_request.head.sha }}")
+          .containsPattern("(?m)^    continue-on-error: true$")
+          .containsPattern("(?m)^        timeout-minutes: 12$")
+          .containsPattern("(?m)^        timeout-minutes: 3$")
           .doesNotContainPattern("(?m)^\\s*cache:");
     }
   }

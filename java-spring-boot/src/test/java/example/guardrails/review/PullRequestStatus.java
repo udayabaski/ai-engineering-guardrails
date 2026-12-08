@@ -76,23 +76,49 @@ final class PullRequestStatus {
     return String.join("; ", parts);
   }
 
-  /** One inline code span of {@code text}, without control or format characters. */
+  /** Longest reason shown, in code points. */
+  static final int MAX_REASON = 200;
+
+  /**
+   * One inline code span of {@code text}: whitespace runs flattened to one space, control, format,
+   * unassigned and private-use characters removed, backticks replaced (nothing can close the span),
+   * and cut at {@link #MAX_REASON} code points, never inside a surrogate pair. In a list item a
+   * {@code |} is plain text, so it is not escaped.
+   */
   static String code(String text) {
     StringBuilder plain = new StringBuilder();
-    text.codePoints()
+    int[] kept = {0};
+    boolean[] space = {false};
+    text.strip()
+        .codePoints()
         .forEach(cp -> {
-          int type = Character.getType(cp);
-          if (Character.isWhitespace(cp)) {
-            plain.append(' ');
-          } else if (type != Character.CONTROL
-              && type != Character.FORMAT
-              && type != Character.UNASSIGNED
-              && type != Character.PRIVATE_USE
-              && type != Character.SURROGATE) {
-            plain.appendCodePoint(cp);
+          if (kept[0] > MAX_REASON) {
+            return;
           }
+          int type = Character.getType(cp);
+          if (Character.isWhitespace(cp) || Character.isSpaceChar(cp)) {
+            space[0] = plain.length() > 0;
+            return;
+          }
+          if (type == Character.CONTROL
+              || type == Character.FORMAT
+              || type == Character.UNASSIGNED
+              || type == Character.PRIVATE_USE
+              || type == Character.SURROGATE) {
+            return;
+          }
+          if (space[0]) {
+            plain.append(' ');
+            kept[0]++;
+            space[0] = false;
+          }
+          plain.appendCodePoint(cp == '`' ? '\'' : cp);
+          kept[0]++;
         });
-    String safe = IndependentReview.safe(plain.toString(), 200);
-    return safe.isEmpty() ? "``" : safe;
+    String flat = plain.toString();
+    if (flat.codePointCount(0, flat.length()) > MAX_REASON) {
+      flat = flat.substring(0, flat.offsetByCodePoints(0, MAX_REASON)) + "...";
+    }
+    return "`" + (flat.isEmpty() ? " " : flat) + "`";
   }
 }

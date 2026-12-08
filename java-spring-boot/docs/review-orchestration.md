@@ -294,23 +294,35 @@ rather than truncating it.
 ## The tier on the pull request
 
 The `Risk tier` job (in `review.yml`) puts the tier where reviewers look: a `risk:<tier>` label
-(`risk:very-low` to `risk:critical`, one at a time) and one comment with the route, the AI reviewers
-and the reasons, updated on every push. Filter the pull request list by label to see what needs a
-maintainer.
+(`risk:very-low` to `risk:critical`, one at a time) and one comment with the route, the AI reviewers,
+the reasons and the commit it describes, updated on every push. Filter the pull request list by label
+to see what needs a maintainer.
 
 It is the only job that can write to the pull request (`pull-requests: write`), so it runs no pull
-request code: it checks out the base commit and the pull request side by side, and the base commit's
+request code: it checks out the base commit and the pull request side by side, the base commit's
 harness and `guardrails.yaml` classify the pull request's project as data (`review.sh pr-status
---project`), as the independent AI review does. A pull request therefore cannot choose its own
-label by editing the registry or the classifier. The reasons quote the pull request's paths and
-lines, so each is one inline code span with control and format characters removed: nothing in it
-renders (no mention, link, image or HTML). The validator (rule 13) keeps it this way: only a job
-running `review.sh pr-status` from the base commit may hold the permission, with no cache, no token
-left in a checkout, no other write permission and no model key.
+--project`), as the independent AI review does, and the base commit's `tools/review/risk-label.sh`
+applies the result. A pull request therefore cannot choose its own label by editing the registry,
+the classifier or the script. The reasons quote the pull request's paths and lines, so each is one
+inline code span with control, format and private-use characters removed, cut at 200 characters:
+nothing in it renders (no mention, link, image or HTML).
 
-It explains and never decides: a failure is ignored, and the Risk policy and Review coverage jobs
-still judge the change. A pull request from a fork gets a read-only token, so its tier is only in the
-job's summary.
+The script labels only the pull request's current head (a re-run of an older run changes nothing),
+adds the new label before removing the old one, keeps a single comment, and when classifying fails
+removes the stale label and says the tier is unavailable, so an old, lower tier never stays on the
+pull request. Its summary says what it did, or why it did not (a fork's or Dependabot's read-only
+token, an older base commit).
+
+The validator (rule 13) keeps it this way: only a job running `review.sh pr-status` from the base
+commit may hold the permission, with no cache, no token left in a checkout, no other write
+permission and no model key; every `permissions:` block must be plain `scope: read|write|none`
+lines; and the job is pinned by digest (`RISK_TIER_JOB_SHA256`), so any edit to it needs a reviewed
+update, as for the independent AI review.
+
+It explains and never decides: every step, and the job, continue on error within their own time
+limits, and the Risk policy and Review coverage jobs still judge the change. It costs one more build
+of the harness per push (no Maven cache, as in every job that judges a pull request). The label is
+advisory metadata: anyone with triage access can change it, and no check reads it.
 
 ## Consolidated review report
 

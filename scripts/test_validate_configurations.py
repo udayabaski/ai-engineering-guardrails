@@ -330,52 +330,102 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             self.assertIn(old, shipped[t:a])
             return shipped[:t] + shipped[t:a].replace(old, new) + shipped[a:]
 
+        def policy_job(old: str, new: str) -> str:
+            p = shipped.index("name: Risk policy")
+            self.assertIn(old, shipped[p:])
+            return shipped[:p] + shipped[p:].replace(old, new, 1)
+
         clean = run(shipped)
         self.assertNotIn("Risk tier", clean)
         self.assertNotIn("write to the pull request", clean)
+        self.assertNotIn("permissions", clean)
+        # The job is pinned: any edit, even one no pattern anticipates, needs a reviewed digest.
+        sneaky = tier_job('          bash tools/review/risk-label.sh "$OUT"\n',
+                          '          bash tools/review/risk-label.sh "$OUT"\n          D=p; bash "$GITHUB_WORKSPACE/${D}r/x.sh"\n')
+        self.assertIn("job risk-tier (Risk tier) changed; it can write to the pull request", run(sneaky))
+        unpathed = tier_job("          ref: ${{ github.event.pull_request.head.sha }}\n          path: pr\n",
+                            "          ref: ${{ github.event.pull_request.head.sha }}\n")
+        self.assertIn("(Risk tier) changed", run(unpathed))
+        # The pattern checks, each on its own.
         self.assertIn("(Risk tier) no longer checks out the base commit",
                       run(tier_job("github.event.pull_request.base.sha", "github.sha")))
         in_pr = run(tier_job("working-directory: trusted", "working-directory: pr"))
         self.assertIn("(Risk tier) no longer runs the base commit's harness", in_pr)
         self.assertIn("(Risk tier) runs a step in the pull request's checkout", in_pr)
         self.assertIn("(Risk tier) runs a step in the pull request's checkout",
-                      run(tier_job("          tools/review/review.sh build\n",
-                                   "          tools/review/review.sh build\n          (cd \"$GITHUB_WORKSPACE/pr\" && make)\n")))
+                      run(tier_job('          mkdir -p "$OUT"\n',
+                                   '          mkdir -p "$OUT"\n          (cd "$GITHUB_WORKSPACE/pr" && make)\n')))
         self.assertIn("(Risk tier) no longer reads the pull request's project as data",
                       run(tier_job("--project", "--repo")))
         self.assertIn("(Risk tier) restores a cache",
                       run(tier_job("java-version: '25'\n", "java-version: '25'\n          cache: maven\n")))
+        self.assertIn("(Risk tier) restores a cache",
+                      run(tier_job("      - name: Classify\n",
+                                   "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4\n"
+                                   "        with:\n          path: ~/.m2\n          key: m2\n      - name: Classify\n")))
         self.assertIn("(Risk tier) leaves a token in a checkout",
                       run(tier_job("          persist-credentials: false\n          fetch-depth: 0\n",
                                    "          fetch-depth: 0\n")))
         self.assertIn("(Risk tier) has another write permission (contents)",
                       run(tier_job("      contents: read\n      pull-requests: write\n",
                                    "      contents: write\n      pull-requests: write\n")))
-        self.assertIn("(Risk tier) has every write permission (write-all)",
-                      run(tier_job("    permissions:\n      contents: read\n      pull-requests: write\n",
-                                   "    permissions: write-all\n")))
         self.assertIn("(Risk tier) reads a model key",
                       run(tier_job("          GH_TOKEN: ${{ github.token }}\n",
                                    "          GH_TOKEN: ${{ github.token }}\n          K: ${{ secrets.AI_REVIEW_API_KEY }}\n")))
         # Any other job: the policy job runs the pull request's harness.
-        policy = shipped.index("name: Risk policy")
-        for grant in ("      pull-requests: write\n", "      issues: write\n"):
-            other = shipped[:policy] + shipped[policy:].replace("      pull-requests: read\n", grant, 1)
-            self.assertIn("job policy (Risk tier) can write to the pull request", run(other), grant)
-        all_of_it = shipped[:policy] + shipped[policy:].replace(
-            "    permissions:\n      contents: read\n      pull-requests: read\n", "    permissions: write-all\n", 1)
-        self.assertIn("job policy (Risk tier) can write to the pull request", run(all_of_it))
-        commented = shipped[:policy] + shipped[policy:].replace(
-            "      pull-requests: read\n", "      pull-requests: write  # review.sh pr-status\n", 1)
-        self.assertIn("job policy (Risk tier) can write to the pull request", run(commented))
-        top = shipped.replace("permissions:\n  contents: read\njobs:\n",
-                              "permissions:\n  contents: read\n  pull-requests: write\njobs:\n", 1)
-        self.assertIn("grants write to the pull request at workflow level", run(top))
-        # ci.yml grants it only to its call of review.yml.
+        for grant in ("      pull-requests: write\n", "      issues: write\n", "        pull-requests: write\n"):
+            self.assertIn("job policy (Risk tier) can write to the pull request",
+                          run(policy_job("      pull-requests: read\n", grant)), grant)
+        self.assertIn("job policy (Risk tier) can write to the pull request",
+                      run(policy_job("      pull-requests: read\n", "      pull-requests: write  # review.sh pr-status\n")))
+        # Shapes a line check would miss are refused outright.
+        shapes = {
+            "flow mapping": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                             "    permissions: {contents: read, pull-requests: write}\n"),
+            "write-all": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                          "    permissions: write-all\n"),
+            "quoted write-all": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                                 '    permissions: "write-all"\n'),
+            "quoted value": ("      pull-requests: read\n", '      pull-requests: "write"\n'),
+            "quoted key": ("      pull-requests: read\n", '      "pull-requests": write\n'),
+            "alias": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                      "    permissions: *tier\n"),
+        }
+        for name, (old, new) in shapes.items():
+            out = run(policy_job(old, new))
+            self.assertTrue("writes permissions inline" in out or "is not `scope: read|write|none`" in out
+                            or "YAML anchor" in out, f"{name}: {out}")
+        anchored = tier_job("    permissions:\n", "    permissions: &prw\n")
+        self.assertIn("YAML anchor", run(anchored))
+        merged = policy_job("    permissions:\n      contents: read\n      pull-requests: read\n",
+                            "    permissions:\n      <<: *prw\n")
+        self.assertIn("YAML anchor", run(merged))
+        # At workflow level, in any shape.
+        for top in ("permissions:\n  contents: read\n  pull-requests: write\n",
+                    "permissions:\n  contents: read\n  issues: write\n",
+                    "permissions:\n    contents: read\n    pull-requests: write\n",
+                    "permissions: write-all\n",
+                    "permissions: {contents: read, pull-requests: write}\n"):
+            edited = shipped.replace("permissions:\n  contents: read\njobs:\n", top + "jobs:\n", 1)
+            self.assertNotEqual(edited, shipped)
+            out = run(edited)
+            self.assertTrue("grants write to the pull request at workflow level" in out
+                            or "writes permissions inline" in out, f"{top!r}: {out}")
+        # ci.yml grants it only to its call of review.yml, and no more than that.
         java = ci.replace("    uses: ./.github/workflows/java-spring-boot.yml\n",
                           "    uses: ./.github/workflows/java-spring-boot.yml\n    permissions:\n"
                           "      contents: read\n      pull-requests: write\n", 1)
         self.assertIn("job java (Risk tier) can write to the pull request", run(shipped, java))
+        block = "      contents: read\n"
+        self.assertIn(block, ci)
+        wider = ci.replace("      pull-requests: write\n", "      pull-requests: write\n      issues: write\n", 1)
+        self.assertIn("job review grants review.yml more than", run(shipped, wider))
+        contents = ci.replace("    uses: ./.github/workflows/review.yml\n    permissions:\n      contents: read\n",
+                              "    uses: ./.github/workflows/review.yml\n    permissions:\n      contents: write\n", 1)
+        self.assertNotEqual(contents, ci)
+        self.assertIn("job review grants review.yml more than", run(shipped, contents))
+        self.assertIn("writes permissions inline", run(shipped, ci.replace(
+            "    uses: ./.github/workflows/review.yml\n    permissions:\n", "    uses: ./.github/workflows/review.yml\n    permissions: write-all\n", 1)))
 
     def test_run_scripts_must_parse_and_continue_their_commands(self):
         build = FIXTURE_BUILD.replace("      - run: echo build\n",
