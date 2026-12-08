@@ -40,7 +40,12 @@ class WorkflowPermissionsTest {
     return found;
   }
 
-  /** The job ids and permission lines as the validator's line checks see them. */
+  /**
+   * The job ids and permission lines as the validator's line checks see them. This mirrors
+   * workflow_jobs and permission_block in scripts/validate-configurations.py by convention (the
+   * validator only exists in the framework repository, and generated projects have no Python
+   * dependency): change both together.
+   */
   private static Map<String, Map<String, String>> lineView(String original) {
     // Comment lines are not YAML content (the validator drops them too).
     String text = original.replaceAll("(?m)^\\s*#.*\n", "");
@@ -97,16 +102,126 @@ class WorkflowPermissionsTest {
       String text = Files.readString(workflow);
       JsonNode doc = YAML.readTree(text);
       assertThat(parsedView(workflow, doc)).as(workflow.toString()).isEqualTo(lineView(text));
-      JsonNode top = doc.path("permissions");
-      assertThat(top.isObject()).as(workflow + ": top-level permissions are a mapping").isTrue();
-      top.properties()
-          .forEach(e ->
-              assertThat(
-                      List.of("pull-requests", "issues").contains(e.getKey())
-                          && "write".equals(e.getValue().asString()))
-                  .as(workflow + ": workflow-level " + e.getKey())
-                  .isFalse());
     }
+  }
+
+  /**
+   * What the parsed workflow grants that it must not: a workflow-level permissions value that is
+   * not a mapping or that writes to pull requests or issues, and any job other than the Risk tier
+   * job (steps running review.sh pr-status in review.yml) that can write to a pull request, except
+   * ci.yml's call of review.yml with exactly contents: read and pull-requests: write.
+   */
+  static List<String> grantProblems(String fileName, String text) {
+    List<String> problems = new ArrayList<>();
+    JsonNode doc = YAML.readTree(text);
+    JsonNode top = doc.path("permissions");
+    if (!top.isObject()) {
+      problems.add(fileName + ": workflow-level permissions are not a mapping: " + top);
+    } else {
+      top.properties()
+          .forEach(e -> {
+            if (List.of("pull-requests", "issues").contains(e.getKey())
+                && "write".equals(e.getValue().asString(""))) {
+              problems.add(fileName + ": workflow-level " + e.getKey() + ": write");
+            }
+          });
+    }
+    for (var job : doc.path("jobs").properties()) {
+      String where = fileName + ":" + job.getKey();
+      JsonNode p = job.getValue().path("permissions");
+      if (!p.isMissingNode() && !p.isObject()) {
+        problems.add(where + " permissions are not a mapping: " + p);
+        continue;
+      }
+      boolean writes =
+          "write".equals(p.path("pull-requests").asString(""))
+              || "write".equals(p.path("issues").asString(""));
+      if (!writes) {
+        continue;
+      }
+      if (fileName.equals("ci.yml")
+          && job.getValue().path("uses").asString("").equals("./.github/workflows/review.yml")) {
+        List<String> granted = new ArrayList<>();
+        p.properties().forEach(e -> granted.add(e.getKey() + ": " + e.getValue().asString("")));
+        if (!new java.util.HashSet<>(granted)
+            .equals(java.util.Set.of("contents: read", "pull-requests: write"))) {
+          problems.add(where + " passes on more than the Risk tier job needs: " + granted);
+        }
+      } else if (!(fileName.equals("review.yml")
+          && job.getKey().equals("risk-tier")
+          && job.getValue().path("steps").toString().contains("review.sh pr-status"))) {
+        problems.add(where + " can write to a pull request but is not the Risk tier job");
+      }
+    }
+    return problems;
+  }
+
+  @Test
+  void onlyTheRiskTierJobCanWriteToAPullRequest() throws IOException {
+    for (Path workflow : workflows()) {
+      assertThat(grantProblems(workflow.getFileName().toString(), Files.readString(workflow)))
+          .as(workflow.toString())
+          .isEmpty();
+    }
+  }
+
+  @Test
+  void everyGrantOutsideTheRiskTierJobIsReported() {
+    String head = "name: P\non:\n  workflow_call:\npermissions:\n  contents: read\njobs:\n";
+    String tier =
+        "  risk-tier:\n    permissions:\n      contents: read\n      pull-requests: write\n"
+            + "    runs-on: ubuntu-latest\n    steps:\n      - run: tools/review/review.sh pr-status\n";
+    assertThat(grantProblems("review.yml", head + tier)).as("the Risk tier job").isEmpty();
+    assertThat(grantProblems("other.yml", head + tier))
+        .as("the same job in another workflow")
+        .containsExactly(
+            "other.yml:risk-tier can write to a pull request but is not the Risk tier job");
+    assertThat(grantProblems("review.yml", head + tier.replace("review.sh pr-status", "make")))
+        .as("named risk-tier but not running pr-status")
+        .hasSize(1);
+    assertThat(grantProblems("review.yml", head + tier.replace("  risk-tier:", "  policy:")))
+        .containsExactly(
+            "review.yml:policy can write to a pull request but is not the Risk tier job");
+    assertThat(
+            grantProblems(
+                "review.yml",
+                head
+                    + tier.replace("  risk-tier:", "  policy:").replace("pull-requests", "issues")))
+        .containsExactly(
+            "review.yml:policy can write to a pull request but is not the Risk tier job");
+    assertThat(
+            grantProblems(
+                "review.yml",
+                head
+                    + tier.replace("      contents: read\n      pull-requests: write\n", "")
+                        .replace("    permissions:\n", "    permissions: write-all\n")))
+        .containsExactly("review.yml:risk-tier permissions are not a mapping: \"write-all\"");
+    String call =
+        "  review:\n    uses: ./.github/workflows/review.yml\n    permissions:\n"
+            + "      contents: read\n      pull-requests: write\n";
+    assertThat(grantProblems("ci.yml", head + call)).as("ci.yml's allow-listed call").isEmpty();
+    assertThat(grantProblems("ci.yml", head + call + "      issues: write\n"))
+        .singleElement()
+        .asString()
+        .contains("passes on more than the Risk tier job needs");
+    assertThat(grantProblems("ci.yml", head + call.replace("contents: read", "contents: write")))
+        .singleElement()
+        .asString()
+        .contains("passes on more than the Risk tier job needs");
+    assertThat(grantProblems("ci.yml", head + call.replace("review.yml", "java-spring-boot.yml")))
+        .containsExactly("ci.yml:review can write to a pull request but is not the Risk tier job");
+    assertThat(
+            grantProblems(
+                "review.yml",
+                head.replace("  contents: read\n", "  contents: read\n  pull-requests: write\n")))
+        .containsExactly("review.yml: workflow-level pull-requests: write");
+    assertThat(grantProblems("review.yml", head.replace("  contents: read\n", "  issues: write\n")))
+        .containsExactly("review.yml: workflow-level issues: write");
+    assertThat(
+            grantProblems(
+                "review.yml",
+                head.replace("permissions:\n  contents: read\n", "permissions: write-all\n")))
+        .containsExactly("review.yml: workflow-level permissions are not a mapping: \"write-all\"");
   }
 
   /** Whether a workflow's parsed and line views agree (false when it does not parse, too). */
@@ -135,6 +250,10 @@ class WorkflowPermissionsTest {
             "quoted key", "    \"permissions\": write-all\n",
             "escaped quoted key", "    \"perm\\x69ssions\": write-all\n",
             "complex key", "    ? permissions\n    : write-all\n",
+            "single-quoted string over lines",
+                "    environment: 'x\n   foo: |\n     y'\n    !!str permissions: write-all\n",
+            "escaped quote in a string over lines",
+                "    environment: \"x\\\"\n   foo: |\n     y\"\n    !!str permissions: write-all\n",
             "quoted value",
                 "    permissions:\n      contents: read\n      \"pull-requests\": write\n");
     hidden.forEach(
@@ -147,35 +266,5 @@ class WorkflowPermissionsTest {
     assertThat(agrees(head + job.replace(grant, underIndented)))
         .as("a block-scalar key inside a multi-line quoted string")
         .isFalse();
-  }
-
-  @Test
-  void onlyTheRiskTierJobCanWriteToAPullRequest() throws IOException {
-    List<String> writers = new ArrayList<>();
-    for (Path workflow : workflows()) {
-      JsonNode doc = YAML.readTree(Files.readString(workflow));
-      for (var job : doc.path("jobs").properties()) {
-        JsonNode p = job.getValue().path("permissions");
-        boolean writes =
-            "write".equals(p.path("pull-requests").asString(""))
-                || "write".equals(p.path("issues").asString(""));
-        if (!writes) {
-          continue;
-        }
-        String where = workflow.getFileName() + ":" + job.getKey();
-        String uses = job.getValue().path("uses").asString("");
-        if (uses.equals("./.github/workflows/review.yml")) {
-          assertThat(p.properties().stream().map(e -> e.getKey() + ": " + e.getValue().asString()))
-              .as(where + " passes on no more than the Risk tier job needs")
-              .containsExactlyInAnyOrder("contents: read", "pull-requests: write");
-        } else {
-          assertThat(job.getValue().path("steps").toString())
-              .as(where + " can write to the pull request, so it must be the Risk tier job")
-              .contains("review.sh pr-status");
-          writers.add(where);
-        }
-      }
-    }
-    assertThat(writers).allMatch(w -> w.endsWith("review.yml:risk-tier"));
   }
 }

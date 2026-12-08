@@ -429,9 +429,10 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         # A `key: |` inside a multi-line quoted string must not hide what follows it.
         for key in ("    !!str permissions: write-all\n", "    &p permissions: write-all\n",
                     '    "perm\\x69ssions": write-all\n'):
-            hidden = policy_job("    permissions:\n      contents: read\n      pull-requests: read\n",
-                                '    environment: "x\n   foo: |\n     y"\n' + key)
-            self.assertIn("has a quoted value that does not end on its line", run(hidden), key)
+            for opening in ('    environment: "x\n   foo: |\n     y"\n', "    environment: 'x\n   foo: |\n     y'\n",
+                            '    environment: "x\\"\n   foo: |\n     y"\n'):
+                hidden = policy_job("    permissions:\n      contents: read\n      pull-requests: read\n", opening + key)
+                self.assertIn("has a quoted value that does not end on its line", run(hidden), opening + key)
         # A block scalar on a list item ends at its key's column: sibling keys are read.
         sibling = policy_job("      - run: mkdir -p \"$RUNNER_TEMP/review-report\"\n",
                              "      - run: |\n          echo\n        with: {a: b}\n        env: &e\n          A: !!str x\n")
