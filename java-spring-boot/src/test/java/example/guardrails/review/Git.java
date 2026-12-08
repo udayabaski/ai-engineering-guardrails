@@ -143,7 +143,10 @@ final class Git {
     return outsideNames(mergeBase).stream().map(name -> up + name).toList();
   }
 
-  /** A file changed outside this project: its path from the repository root, status and blobs. */
+  /**
+   * A file changed outside this project: its path from the repository root, status, and modes and
+   * blob ids before and after.
+   */
   private record Outside(String name, String status, String blobs) {}
 
   /** The changed files outside this project, by their path from the repository root. */
@@ -176,7 +179,12 @@ final class Git {
       if (meta.length != 5 || !meta[0].startsWith(":")) {
         throw new IOException("unexpected git diff --raw record: " + fields[i]);
       }
-      changed.add(new Outside(fields[i + 1], meta[4], meta[2] + ".." + meta[3]));
+      // Modes too: a mode-only change (chmod +x) keeps the blob but must change the fingerprint.
+      changed.add(
+          new Outside(
+              fields[i + 1],
+              meta[4],
+              meta[0].substring(1) + ".." + meta[1] + " " + meta[2] + ".." + meta[3]));
     }
     return changed;
   }

@@ -1050,9 +1050,10 @@ class ReviewHarnessTest {
       assertThat(diff)
           .startsWith("Changed outside this project (by name; the gates are shown in full):\n")
           .containsPattern(
-              "(?m)^outside M [0-9a-f]{40,64}\\.\\.[0-9a-f]{40,64} \"\\.\\./go/main\\.go\"$")
+              "(?m)^outside M 100644\\.\\.100644 [0-9a-f]{40,64}\\.\\.[0-9a-f]{40,64} \"\\.\\./go/main\\.go\"$")
           .containsPattern(
-              "(?m)^outside M [0-9a-f]{40,64}\\.\\.[0-9a-f]{40,64} \"\\.\\./\\.github/workflows/ci\\.yml\"$")
+              "(?m)^outside M 100644\\.\\.100644 [0-9a-f]{40,64}\\.\\.[0-9a-f]{40,64}"
+                  + " \"\\.\\./\\.github/workflows/ci\\.yml\"$")
           .contains("diff --git a/README.md b/README.md")
           .contains("diff --git a/../.github/workflows/ci.yml b/../.github/workflows/ci.yml")
           .contains("+jobs: {}")
@@ -1161,6 +1162,41 @@ class ReviewHarnessTest {
         assertThat(plan.reasons())
             .contains(path + " is protected (changes the definition of success)");
       }
+    }
+
+    @Test
+    void anOutsideNameCannotForgeALineOfTheDiff(@TempDir Path repo) throws Exception {
+      Git top = new Git(repo);
+      assumeTrue(gitAvailable(top), "git is required");
+      Files.createDirectories(repo.resolve("svc"));
+      Files.createDirectories(repo.resolve("go"));
+      Files.writeString(repo.resolve("svc/README.md"), "svc\n");
+      Path script = repo.resolve("go/build.sh");
+      Files.writeString(script, "echo\n");
+      top.run("init", "-q", "-b", "main");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+      top.run("checkout", "-q", "-b", "feature");
+      String forged = "x\ndiff --git a-y b-y\n+z" + Character.toString(0x2028) + "w";
+      Files.writeString(repo.resolve("go").resolve(forged), "a\n");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "forge");
+
+      Git git = new Git(repo.resolve("svc"));
+      String mergeBase = git.mergeBase("main");
+      String diff = git.diff(mergeBase, name -> false);
+      assertThat(diff.lines().filter(l -> l.startsWith("diff --git"))).isEmpty();
+      assertThat(diff).contains("\"../go/x\\u000adiff --git a-y b-y\\u000a+z\\u2028w\"");
+      assertThat(Git.parse(diff)).isEmpty();
+
+      // A mode-only change keeps the blob but changes the listing, and so the fingerprint.
+      String before = git.diff(mergeBase, name -> false);
+      top.run("update-index", "--chmod=+x", "go/build.sh");
+      Files.writeString(script, "echo\n");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "chmod");
+      String after = git.diff(mergeBase, name -> false);
+      assertThat(after).contains("outside M 100644..100755 ").isNotEqualTo(before);
+      assertThat(Git.fingerprint(after)).isNotEqualTo(Git.fingerprint(before));
     }
 
     @Test
