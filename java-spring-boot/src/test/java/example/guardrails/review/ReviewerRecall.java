@@ -241,11 +241,31 @@ final class ReviewerRecall {
     return String.join(", ", endpoints);
   }
 
+  /**
+   * One endpoint, printable as is: a command as a JSON array (its argument boundaries visible,
+   * control characters escaped), a base_url without control characters, so a configured value
+   * cannot rewrite the line a person reads before --trust-endpoints.
+   */
   static String endpoint(ModelClient.Settings s) {
     if ("command".equals(s.provider())) {
-      return "the command " + String.join(" ", s.command());
+      ArrayNode command = JSON.createArrayNode();
+      s.command().forEach(command::add);
+      return "the command " + command;
     }
-    return s.baseUrl().isBlank() ? s.provider() + "'s API" : s.baseUrl();
+    return s.baseUrl().isBlank() ? s.provider() + "'s API" : printable(s.baseUrl());
+  }
+
+  private static String printable(String text) {
+    StringBuilder out = new StringBuilder();
+    text.codePoints()
+        .forEach(c -> {
+          if (Character.isISOControl(c)) {
+            out.append(String.format("\\u%04x", c));
+          } else {
+            out.appendCodePoint(c);
+          }
+        });
+    return out.toString();
   }
 
   /** Runs every job (in parallel, up to {@code parallel}) and writes the reviews under out. */

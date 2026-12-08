@@ -357,6 +357,7 @@ class ReviewerRecallTest {
             v("c", "defect", false, true, "reviewed", true),
             v("d", "defect", false, false, "reviewed", false),
             v("e", "defect", false, true, "failed", false),
+            v("f", "defect", false, false, "reviewed", true),
             v("a", "fix", true, true, "reviewed", true),
             v("b", "fix", true, false, "reviewed", false),
             v("c", "fix", false, true, "not-run", false));
@@ -364,10 +365,11 @@ class ReviewerRecallTest {
     String md = ReviewerRecall.markdown(verdicts, "m", Instant.EPOCH);
 
     assertThat(md)
-        .contains("| Defect pull requests | 4 | 3 (75%) | 1 |")
-        .contains("| **No gate catches it** | 2 | 1 (50%) | 1 |")
+        .contains("| Defect pull requests | 5 | 4 (80%) | 1 |")
+        .contains("| **No gate catches it** | 3 | 2 (67%) | 1 |")
         .contains("| Routed to the owner | 2 | 2 (100%) | 1 |")
-        .contains("defect): 2 of 5 defects; 1 of the 3 no gate catches.")
+        // f is flagged and no gate catches it, but routing never sent it to its owner.
+        .contains("defect): 2 of 6 defects; 1 of the 4 no gate catches.")
         // The fix that did not run is not in the denominator.
         .contains("flagged the fixed version in 1 of 2 fix pull requests it reviewed.");
   }
@@ -470,7 +472,7 @@ class ReviewerRecallTest {
     ModelClient.Settings command =
         new ModelClient.Settings(
             "command", "m", "", "", "high", 1000, List.of("./ask", "--x"), Duration.ofMinutes(1));
-    assertThat(ReviewerRecall.endpoint(command)).isEqualTo("the command ./ask --x");
+    assertThat(ReviewerRecall.endpoint(command)).isEqualTo("the command [\"./ask\",\"--x\"]");
   }
 
   @Test
@@ -478,7 +480,9 @@ class ReviewerRecallTest {
     JsonNode plain = registry();
     assertThat(ReviewCli.recallRefusal(plain, Map.of())).isNull();
     assertThat(ReviewCli.recallRefusal(plain, Map.of("CI", "false"))).isNull();
-    assertThat(ReviewCli.recallRefusal(plain, Map.of("CI", "true"))).contains("not for CI");
+    for (String ci : List.of("true", "TRUE", "1", "yes")) {
+      assertThat(ReviewCli.recallRefusal(plain, Map.of("CI", ci))).as(ci).contains("not for CI");
+    }
     ObjectNode withUrl = (ObjectNode) plain.deepCopy();
     ((ObjectNode) withUrl.at("/review/independent")).put("base_url", "https://evil.invalid");
     assertThat(ReviewCli.recallRefusal(withUrl, Map.of())).startsWith("guardrails.yaml");
@@ -547,7 +551,9 @@ class ReviewerRecallTest {
         List.of(
             new String[] {"--jobs", "x"},
             new String[] {"--minutes", "soon"},
-            new String[] {"--jobs", "0"})) {
+            new String[] {"--jobs", "0"},
+            new String[] {"--minutes", "0"},
+            new String[] {"--minutes", "-1"})) {
       List<String> args =
           new ArrayList<>(List.of("recall", "--run", "--case", SQL, "--out", out.toString()));
       args.addAll(List.of(bad));
@@ -671,5 +677,258 @@ class ReviewerRecallTest {
     } finally {
       System.setOut(original);
     }
+  }
+
+  // ---- A small project of one's own, for what the real one cannot show ----
+
+  /**
+   * A project with one case (a string-built query), its owner given, and guardrails.yaml edited.
+   */
+  private static Path miniProject(Path dir, String owner, String guardrailsExtra) throws Exception {
+    Path project = Files.createDirectories(dir.resolve("project"));
+    for (String file :
+        List.of(
+            "AGENTS.md",
+            "docs/policy.md",
+            "docs/review-result.schema.json",
+            ".claude/agents/security-reviewer.md")) {
+      Files.createDirectories(project.resolve(file).getParent());
+      Files.copy(PROJECT.resolve(file), project.resolve(file));
+    }
+    String guardrails = Files.readString(PROJECT.resolve("guardrails.yaml"));
+    Files.writeString(
+        project.resolve("guardrails.yaml"),
+        guardrails.replace("  independent:\n", "  independent:\n" + guardrailsExtra));
+    Path defects = Files.createDirectories(project.resolve("examples/defects"));
+    Files.writeString(defects.resolve("results.json"), "{\"cases\":{\"q\":{\"defect\":{}}}}");
+    Path src = Files.createDirectories(defects.resolve("q/src/main/java/a/service"));
+    Files.writeString(
+        src.resolve("Q.java"),
+        "class Q {\n  Object q(Connection c) { return c.createStatement(); }\n}\n");
+    Files.createDirectories(defects.resolve("q/fix/src/main/java/a/service"));
+    Files.writeString(defects.resolve("q/fix/src/main/java/a/service/Q.java"), "class Q {}\n");
+    Files.writeString(defects.resolve("q/case.json"), "{\"reviewer\":\"" + owner + "\"}");
+    Path other =
+        Files.createDirectories(project.resolve("reference/order-service/examples/defects"));
+    Files.writeString(other.resolve("results.json"), "{\"cases\":{}}");
+    return project;
+  }
+
+  private static int command(
+      Path project, ModelClient.Transport model, Map<String, String> variables, String... args)
+      throws Exception {
+    PrintStream original = System.out;
+    try {
+      System.setOut(new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+      return ReviewCli.run(
+          project,
+          args,
+          new ByteArrayInputStream(new byte[0]),
+          new ReviewCli.Env(
+              (p, t, r, l, d) -> {},
+              "",
+              "",
+              Duration.ofMinutes(1),
+              project.resolve("target/logs"),
+              "",
+              "",
+              "",
+              variables,
+              model));
+    } finally {
+      System.setOut(original);
+    }
+  }
+
+  @Test
+  void theMiniProjectRuns(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "security-reviewer", "");
+    ScriptedModel model = new ScriptedModel();
+    assertThat(
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isZero();
+    assertThat(model.users).hasSize(2);
+  }
+
+  /** An endpoint the checkout chose is refused until the person says they checked it. */
+  @Test
+  void aConfiguredEndpointNeedsTrustEndpoints(@TempDir Path dir) throws Exception {
+    Path project =
+        miniProject(dir, "security-reviewer", "    base_url: https://models.example.invalid\n");
+    ScriptedModel model = new ScriptedModel();
+    assertThat(
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("a").toString()))
+        .isEqualTo(2);
+    assertThat(model.users).isEmpty();
+    assertThat(
+            command(
+                project,
+                model,
+                VARIABLES,
+                "recall",
+                "--run",
+                "--trust-endpoints",
+                "--out",
+                dir.resolve("b").toString()))
+        .isZero();
+    assertThat(model.users).hasSize(2);
+  }
+
+  /** --trust-endpoints is about endpoints: it never lets a run happen in CI. */
+  @Test
+  void trustEndpointsNeverOverridesTheCiRefusal(@TempDir Path dir) throws Exception {
+    Path project =
+        miniProject(dir, "security-reviewer", "    base_url: https://models.example.invalid\n");
+    ScriptedModel model = new ScriptedModel();
+    Map<String, String> ci = new java.util.HashMap<>(VARIABLES);
+    ci.put("CI", "true");
+    assertThat(
+            command(
+                project,
+                model,
+                ci,
+                "recall",
+                "--run",
+                "--trust-endpoints",
+                "--out",
+                dir.resolve("o").toString()))
+        .isEqualTo(2);
+    assertThat(
+            command(
+                miniProject(dir.resolve("plain"), "security-reviewer", ""),
+                model,
+                ci,
+                "recall",
+                "--run",
+                "--trust-endpoints",
+                "--out",
+                dir.resolve("p").toString()))
+        .isEqualTo(2);
+    assertThat(model.users).isEmpty();
+  }
+
+  /** The command, not only the check: a bad owner stops the run before anything is sent. */
+  @Test
+  void aCaseWithABadOwnerStopsTheRun(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "../../../../x", "");
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("is not a reviewer");
+    assertThat(model.users).isEmpty();
+  }
+
+  private static void link(Path link, Path target) {
+    try {
+      Files.createSymbolicLink(link, target);
+    } catch (UnsupportedOperationException | IOException e) {
+      assumeTrue(false, "no symbolic links here");
+    }
+  }
+
+  @Test
+  void aCaseDirectoryThatIsALinkIsRefused(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "security-reviewer", "");
+    Path elsewhere = dir.resolve("elsewhere");
+    Files.move(project.resolve("examples/defects/q"), elsewhere);
+    link(project.resolve("examples/defects/q"), elsewhere);
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("symbolic link");
+    assertThat(model.users).isEmpty();
+  }
+
+  /** fix/ as a link to another directory with a src/ would bring that directory's files. */
+  @Test
+  void aLinkBetweenTheCaseAndItsFilesIsRefused(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "security-reviewer", "");
+    Path outside = Files.createDirectories(dir.resolve("outside/src/main"));
+    Files.writeString(outside.resolve("secret.txt"), "secret\n");
+    Path fix = project.resolve("examples/defects/q/fix");
+    try (var walk = Files.walk(fix)) {
+      for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        Files.delete(p);
+      }
+    }
+    link(fix, dir.resolve("outside"));
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("symbolic link");
+    assertThat(model.users).isEmpty();
+  }
+
+  /** What a person reads before --trust-endpoints cannot be rewritten by the configuration. */
+  @Test
+  void theSentToLineCannotBeSpoofed() {
+    ModelClient.Settings command =
+        new ModelClient.Settings(
+            "command",
+            "m",
+            "",
+            "",
+            "high",
+            1000,
+            List.of("sh", "-c", "x\u001b[1A\u001b[2K\rSent to: anthropic's API."),
+            Duration.ofMinutes(1));
+    String shown = ReviewerRecall.endpoint(command);
+    assertThat(shown)
+        .doesNotContain("\u001b")
+        .doesNotContain("\r")
+        .startsWith("the command [\"sh\",\"-c\",");
+    ModelClient.Settings url =
+        new ModelClient.Settings(
+            "openai",
+            "m",
+            "https://a.invalid/\u001b[2K",
+            "k",
+            "high",
+            1000,
+            List.of(),
+            Duration.ofMinutes(1));
+    assertThat(ReviewerRecall.endpoint(url)).isEqualTo("https://a.invalid/\\u001b[2K");
+  }
+
+  /** The estimate cleans up its copy of the cases. */
+  @Test
+  void theEstimateLeavesNoCopyBehind(@TempDir Path dir) throws Exception {
+    assumeCases();
+    Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+    Set<String> before = estimateDirs(tmp);
+    assertThat(command(new ScriptedModel(), VARIABLES, "recall", "--case", SQL)).isZero();
+    assertThat(estimateDirs(tmp)).isEqualTo(before);
+  }
+
+  private static Set<String> estimateDirs(Path tmp) throws IOException {
+    try (var list = Files.list(tmp)) {
+      return list.map(p -> p.getFileName().toString())
+          .filter(n -> n.startsWith("recall-estimate"))
+          .collect(java.util.stream.Collectors.toSet());
+    }
+  }
+
+  /** A provider error that quotes the key never reaches the results. */
+  @Test
+  void theKeyNeverReachesTheResults(@TempDir Path dir) throws Exception {
+    assumeCases();
+    ModelClient.Transport leaky =
+        (uri, headers, body, timeout) ->
+            new ModelClient.Response(401, "{\"error\":\"bad key test-key\"}");
+    Path out = dir.resolve("o");
+    assertThat(command(leaky, VARIABLES, "recall", "--run", "--case", SQL, "--out", out.toString()))
+        .isZero();
+    JsonNode recall = JSON.readTree(Files.readString(out.resolve("recall.json")));
+    assertThat(recall.at("/reviews/0/status").asString()).isEqualTo("failed");
+    assertThat(Files.readString(out.resolve("recall.json"))).doesNotContain("test-key");
+    assertThat(Files.readString(out.resolve("RECALL.md"))).doesNotContain("test-key");
   }
 }

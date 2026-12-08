@@ -107,6 +107,9 @@ final class RoutingEvaluation {
         }
         requireSource(suite, dir, "src");
         requireSource(suite, dir, "fix/src");
+        for (String overlay : List.of("src", "fix/src", "src/test")) {
+          requireInside(dir, dir.resolve(overlay));
+        }
         List<Path> fix = new ArrayList<>(List.of(dir.resolve("fix/src")));
         fix.add(dir.resolve("src/test"));
         cases.add(
@@ -124,6 +127,7 @@ final class RoutingEvaluation {
       if (Files.isDirectory(controlsDir)) {
         for (Path dir : caseDirs(controlsDir)) {
           requireSource(suite, dir, "src");
+          requireInside(dir, dir.resolve("src"));
           controls.add(
               new ControlResult(
                   dir.getFileName().toString(),
@@ -154,6 +158,20 @@ final class RoutingEvaluation {
       }
     }
     return dirs;
+  }
+
+  /**
+   * Refuses an overlay reached through a link anywhere below its case directory ({@code fix} as a
+   * link to another directory with a {@code src}): it would bring in files from elsewhere.
+   */
+  static void requireInside(Path caseDir, Path overlay) throws IOException {
+    Path current = caseDir;
+    for (Path name : caseDir.relativize(overlay)) {
+      current = current.resolve(name);
+      if (Files.isSymbolicLink(current)) {
+        throw new IOException(current + " is a symbolic link; case files must be regular files");
+      }
+    }
   }
 
   /**
