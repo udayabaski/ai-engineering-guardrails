@@ -1,0 +1,26 @@
+name: Experiment caller
+# Throwaway experiment (to be deleted).
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  call-fail:
+    uses: ./.github/workflows/exp-called.yml
+    with:
+      mode: fail
+  call-timeout:
+    uses: ./.github/workflows/exp-called.yml
+    with:
+      mode: timeout
+  report:
+    if: always()
+    needs: [call-fail, call-timeout]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'

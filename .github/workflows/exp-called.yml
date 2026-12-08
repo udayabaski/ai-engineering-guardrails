@@ -1,0 +1,28 @@
+name: Experiment called
+# Throwaway experiment (to be deleted): does job-level continue-on-error inside a reusable workflow
+# keep the caller's needs.<call>.result at success when the job fails or times out?
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  fine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo fine
+  flaky:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Fail or hang
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          if [[ "$MODE" == fail ]]; then exit 1; fi
+          sleep 150
