@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -141,6 +142,10 @@ public final class ReviewCli {
     if ("route-eval".equals(command)) {
       // No diff of its own: it classifies the seeded-defect cases as pull requests.
       return routeEval(project, args);
+    }
+    if ("recall".equals(command)) {
+      // No diff of its own: the owning reviewer reviews each seeded defect and its fix.
+      return recall(project, args, env);
     }
     String base = option(args, "--base", "origin/main");
     Path target =
@@ -526,6 +531,142 @@ public final class ReviewCli {
         || !JSON.readTree(Files.readString(recordedJson)).equals(JSON.readTree(json))
         || !Files.isRegularFile(recordedMd)
         || !Files.readString(recordedMd).equals(markdown);
+  }
+
+  /**
+   * AI reviewer recall (docs/reviewer-recall.md). Without --run it prints what the run would send
+   * and sends nothing; with --run each review goes to the configured model, and the results are
+   * written to --out (default target/recall).
+   */
+  private static int recall(Path project, String[] args, Env env)
+      throws IOException, InterruptedException {
+    List<String> flags = List.of(args);
+    if (!Files.isDirectory(project.resolve("examples/defects"))) {
+      System.err.println("recall needs examples/defects (only in the framework repository)");
+      return 2;
+    }
+    JsonNode registry =
+        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    IndependentReview.Config config;
+    try {
+      config = IndependentReview.config(registry, env.variables());
+    } catch (IllegalArgumentException e) {
+      System.err.println(e.getMessage());
+      return 2;
+    }
+    List<String> only = new ArrayList<>();
+    for (int i = 0; i < args.length - 1; i++) {
+      if (args[i].equals("--case")) {
+        only.add(args[i + 1]);
+      }
+    }
+    boolean noGateOnly = flags.contains("--no-gate-only");
+    Predicate<RoutingEvaluation.CaseResult> filter =
+        c ->
+            (only.isEmpty() || only.contains(c.name()) || only.contains(c.suite() + "/" + c.name()))
+                && (!noGateOnly || !c.gateCaught());
+    ReviewPlan classifier = new ReviewPlan(registry);
+    if (!flags.contains("--run")) {
+      // The estimate copies the cases to a throwaway directory and writes nothing under --out.
+      String tmp = System.getProperty("review.recall.tmpdir", "");
+      Path work =
+          tmp.isBlank()
+              ? Files.createTempDirectory("recall-estimate")
+              : Files.createTempDirectory(Path.of(tmp), "recall-estimate");
+      try {
+        List<ReviewerRecall.Job> jobs = ReviewerRecall.jobs(project, classifier, filter, work);
+        if (jobs.isEmpty()) {
+          System.err.println("no case matches");
+          return 2;
+        }
+        System.out.print(ReviewerRecall.estimate(project, jobs, config));
+        return 0;
+      } finally {
+        deleteTree(work);
+      }
+    }
+    String refusal = recallRefusal(registry, env.variables());
+    if (refusal != null
+        && !(refusal.startsWith("guardrails.yaml") && flags.contains("--trust-endpoints"))) {
+      System.err.println(refusal);
+      return 2;
+    }
+    int parallel;
+    Duration perReview;
+    try {
+      parallel = Integer.parseInt(option(args, "--jobs", "4"));
+      perReview = Duration.ofMinutes(Long.parseLong(option(args, "--minutes", "15")));
+    } catch (NumberFormatException e) {
+      System.err.println("--jobs and --minutes take a whole number");
+      return 2;
+    }
+    if (parallel < 1 || perReview.isNegative() || perReview.isZero()) {
+      System.err.println("--jobs and --minutes must be at least 1");
+      return 2;
+    }
+    Path out = Path.of(option(args, "--out", project.resolve("target/recall").toString()));
+    if (Files.exists(out)) {
+      try (var entries = Files.list(out)) {
+        if (entries.findAny().isPresent()) {
+          System.err.println(out + " is not empty; choose a new --out (runs never mix)");
+          return 2;
+        }
+      }
+    }
+    List<ReviewerRecall.Job> jobs =
+        ReviewerRecall.jobs(
+            project, classifier, filter, Files.createDirectories(out.resolve("work")));
+    if (jobs.isEmpty()) {
+      System.err.println("no case matches");
+      return 2;
+    }
+    Instant at = Instant.now();
+    List<ReviewerRecall.Verdict> verdicts =
+        ReviewerRecall.run(
+            project, registry, jobs, env.variables(), env.transport(), perReview, out, parallel);
+    String models = ReviewerRecall.models(jobs, config);
+    Files.writeString(
+        out.resolve("recall.json"),
+        JSON.writerWithDefaultPrettyPrinter()
+                .writeValueAsString(ReviewerRecall.json(verdicts, models, at))
+            + "\n");
+    String markdown = ReviewerRecall.markdown(verdicts, models, at);
+    Files.writeString(out.resolve("RECALL.md"), markdown);
+    System.out.print(markdown);
+    System.out.println("\nWrote " + out.resolve("RECALL.md") + " and recall.json");
+    return 0;
+  }
+
+  /**
+   * Why recall --run must not run here, or null. Never in CI: it spends money and sends the cases
+   * to a provider. And not to an endpoint or command the checked-out guardrails.yaml chose (a
+   * branch could point the key at its own host) unless the person running it passes
+   * --trust-endpoints after reading where the estimate says requests go.
+   */
+  static String recallRefusal(JsonNode registry, Map<String, String> env) {
+    String ci = env.getOrDefault("CI", "");
+    if (!ci.isBlank() && !ci.equalsIgnoreCase("false")) {
+      return "recall --run is not for CI: it spends money and needs a person's approval";
+    }
+    JsonNode independent = registry.at("/review/independent");
+    List<JsonNode> nodes = new ArrayList<>(List.of(independent));
+    independent.path("reviewers").forEach(nodes::add);
+    for (JsonNode node : nodes) {
+      if (node.has("base_url") || node.has("command")) {
+        return "guardrails.yaml sets review.independent base_url or command: requests would go"
+            + " where this checkout says. Check the estimate's \"Sent to\" line, then pass"
+            + " --trust-endpoints, or set AI_REVIEW_BASE_URL yourself";
+      }
+    }
+    return null;
+  }
+
+  private static void deleteTree(Path dir) throws IOException {
+    try (Stream<Path> walk = Files.walk(dir)) {
+      for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+        Files.deleteIfExists(p);
+      }
+    }
   }
 
   /** The reviewers this project defines (.claude/agents/*-reviewer.md). */

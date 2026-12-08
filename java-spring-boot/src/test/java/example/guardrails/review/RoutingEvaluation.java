@@ -4,6 +4,7 @@ import example.guardrails.review.ReviewPlan.Plan;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -87,6 +88,8 @@ final class RoutingEvaluation {
     for (Suite suite : SUITES) {
       Path root = project.resolve(suite.project()).normalize();
       Path defects = root.resolve("examples/defects");
+      // The suite and its cases are reached without links, from the project down.
+      requireInside(project, defects);
       Path detectionFile = defects.resolve("results.json");
       if (!Files.isRegularFile(detectionFile)) {
         throw new IOException(
@@ -106,6 +109,9 @@ final class RoutingEvaluation {
         }
         requireSource(suite, dir, "src");
         requireSource(suite, dir, "fix/src");
+        for (String overlay : List.of("src", "fix/src", "src/test")) {
+          requireInside(dir, dir.resolve(overlay));
+        }
         List<Path> fix = new ArrayList<>(List.of(dir.resolve("fix/src")));
         fix.add(dir.resolve("src/test"));
         cases.add(
@@ -123,6 +129,7 @@ final class RoutingEvaluation {
       if (Files.isDirectory(controlsDir)) {
         for (Path dir : caseDirs(controlsDir)) {
           requireSource(suite, dir, "src");
+          requireInside(dir, dir.resolve("src"));
           controls.add(
               new ControlResult(
                   dir.getFileName().toString(),
@@ -143,9 +150,54 @@ final class RoutingEvaluation {
   }
 
   private static List<Path> caseDirs(Path dir) throws IOException {
+    List<Path> dirs;
     try (Stream<Path> entries = Files.list(dir)) {
-      return entries.filter(p -> Files.isRegularFile(p.resolve("case.json"))).sorted().toList();
+      dirs = entries.filter(p -> Files.isRegularFile(p.resolve("case.json"))).sorted().toList();
     }
+    for (Path d : dirs) {
+      if (Files.isSymbolicLink(d)) {
+        throw new IOException(d + " is a symbolic link: a case must be a directory of its own");
+      }
+    }
+    return dirs;
+  }
+
+  /**
+   * Refuses a path reached through a link anywhere below {@code dir}: an overlay below its case
+   * directory ({@code fix} as a link to another directory with a {@code src}), a base file below
+   * its project. Either would bring in files from elsewhere.
+   */
+  static void requireInside(Path caseDir, Path overlay) throws IOException {
+    Path current = caseDir;
+    for (Path name : caseDir.relativize(overlay)) {
+      current = current.resolve(name);
+      if (Files.isSymbolicLink(current)) {
+        throw new IOException(current + " is a symbolic link; case files must be regular files");
+      }
+    }
+  }
+
+  /**
+   * The files of an overlay. Links are refused: a case's files are what the evaluation shows a
+   * reviewer (and the recall run sends to a model), so they may not point anywhere else.
+   */
+  static List<Path> overlayFiles(Path overlay) throws IOException {
+    Path root = overlay.toRealPath();
+    List<Path> files = new ArrayList<>();
+    try (Stream<Path> walk = Files.walk(overlay)) {
+      for (Path p : walk.sorted().toList()) {
+        if (Files.isSymbolicLink(p)) {
+          throw new IOException(p + " is a symbolic link; case files must be regular files");
+        }
+        if (Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
+          if (!p.toRealPath().startsWith(root)) {
+            throw new IOException(p + " is outside " + overlay);
+          }
+          files.add(p);
+        }
+      }
+    }
+    return files;
   }
 
   /**
@@ -205,14 +257,14 @@ final class RoutingEvaluation {
       // fix/src and src are both rooted at a project's src/; src/test of a case is at src/test.
       Path srcRoot =
           overlay.getFileName().toString().equals("test") ? overlay.getParent() : overlay;
-      List<Path> files;
-      try (Stream<Path> walk = Files.walk(overlay)) {
-        files = walk.filter(Files::isRegularFile).sorted().toList();
-      }
-      for (Path file : files) {
+      for (Path file : overlayFiles(overlay)) {
         String rel = "src/" + srcRoot.relativize(file).toString().replace('\\', '/');
         Path base = project.resolve(rel);
-        out.append(fileDiff(rel, Files.isRegularFile(base) ? base : null, file));
+        // The project's own file, reached without links: a linked directory in the project would
+        // otherwise put a file from outside it into the diff (and the recall run sends the diff).
+        requireInside(project, base);
+        boolean exists = Files.isRegularFile(base, LinkOption.NOFOLLOW_LINKS);
+        out.append(fileDiff(rel, exists ? base : null, file));
       }
     }
     return out.toString();
