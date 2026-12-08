@@ -426,6 +426,27 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         for value in ("    runs-on: !!str ubuntu-latest\n", "    runs-on: *runner\n", "    runs-on: &r ubuntu-latest\n"):
             out = run(policy_job("    runs-on: ubuntu-latest\n", value))
             self.assertIn("not a plain `key: value`", out, value)
+        # A `key: |` inside a multi-line quoted string must not hide what follows it.
+        for key in ("    !!str permissions: write-all\n", "    &p permissions: write-all\n",
+                    '    "perm\\x69ssions": write-all\n'):
+            hidden = policy_job("    permissions:\n      contents: read\n      pull-requests: read\n",
+                                '    environment: "x\n   foo: |\n     y"\n' + key)
+            self.assertIn("has a quoted value that does not end on its line", run(hidden), key)
+        # A block scalar on a list item ends at its key's column: sibling keys are read.
+        sibling = policy_job("      - run: mkdir -p \"$RUNNER_TEMP/review-report\"\n",
+                             "      - run: |\n          echo\n        with: {a: b}\n        env: &e\n          A: !!str x\n")
+        out = run(sibling)
+        self.assertIn("uses a flow mapping", out)
+        self.assertIn("not a plain `key: value`", out)
+        # Flow sequences are read element by element.
+        for needs in ("    needs: [evidence, {a: b}]\n", "    needs: [!!str evidence]\n", "    needs: [evidence, *x]\n"):
+            self.assertIn("flow sequence element", run(policy_job("    runs-on: ubuntu-latest\n",
+                                                                  "    runs-on: ubuntu-latest\n" + needs)), needs)
+        for item in ("      - !!str evidence\n", "      - ? evidence\n", "      - &a evidence\n", "      - *a\n"):
+            self.assertIn("not a plain `key: value`", run(policy_job("    runs-on: ubuntu-latest\n",
+                          "    runs-on: ubuntu-latest\n    needs:\n" + item)), item)
+        self.assertNotIn("does not end on its line", run(policy_job("    runs-on: ubuntu-latest\n",
+                         "    runs-on: ubuntu-latest\n    env:\n      A: \"a \\\" b\"\n      B: 'it''s'\n")))
         self.assertIn("quotes a key", run(policy_job("      - uses: actions/checkout@",
                                                      '      - "uses": actions/checkout@')))
         self.assertIn("indents with a tab", run(policy_job("    runs-on: ubuntu-latest\n",

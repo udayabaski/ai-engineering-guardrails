@@ -306,8 +306,11 @@ def without_block_scalars(text: str) -> str:
             continue
         skip = None
         kept.append(line)
-        if re.match(r"^\s*(?:-\s+)?[\w.-]+:\s*[|>][-+0-9]*\s*$", line):
-            skip = indent
+        m = re.match(r"^(\s*(?:-\s+)?)[\w.-]+:\s*[|>][-+0-9]*\s*$", line)
+        if m:
+            # The scalar is what is indented beyond its key (for `- run: |`, the key's column, not
+            # the dash's): a sibling key at that column ends it.
+            skip = len(m.group(1))
     return "\n".join(kept)
 
 
@@ -346,6 +349,10 @@ def structure_problems(text: str) -> "list[str]":
             problems.append(f"uses a complex key (line {n})")
         elif re.search(r"(?::|^\s*-)\s+\[?\s*\{(?!\{)", line):
             problems.append(f"uses a flow mapping, a brace outside ${{{{ }}}} (line {n}: {shown})")
+        elif re.search(r"(?::|^\s*-)\s+\[", line) and re.search(r"[\[,]\s*[{!&*?]", line.replace("${{", "")):
+            problems.append(f"has a flow sequence element that is a mapping, tag, anchor or alias (line {n}: {shown})")
+        elif re.search(r"(?::|^\s*-)\s+([\"'])", line) and not re.search(r"""(?::|^\s*-)\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*$""", line):
+            problems.append(f"has a quoted value that does not end on its line (line {n}: {shown})")
         elif not (PLAIN_KEY.match(line) or PLAIN_ITEM.match(line)):
             problems.append(f"has a line that is not a plain `key: value` or `- item` (line {n}: {shown})")
     return problems

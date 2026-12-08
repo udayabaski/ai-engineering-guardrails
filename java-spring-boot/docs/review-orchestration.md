@@ -319,7 +319,9 @@ The validator (rule 13) keeps it this way: only a job running `review.sh pr-stat
 commit may hold the permission, with no cache, no token left in a checkout, no other write
 permission and no model key; every `permissions:` block must be plain `scope: read|write|none`
 lines, and every workflow line a plain `key: value` or `- item` (no tag, anchor, alias, flow
-mapping or one-line job that could hide a grant from the line checks); and the job is pinned by digest (`RISK_TIER_JOB_SHA256`), so any edit to it needs a reviewed
+mapping or one-line job that could hide a grant from the line checks), and `WorkflowPermissionsTest`
+reads every workflow with a real YAML parser and fails the build if its jobs or permissions differ
+from what the line checks see; and the job is pinned by digest (`RISK_TIER_JOB_SHA256`), so any edit to it needs a reviewed
 update, as for the independent AI review.
 
 It explains and never decides, so it never fails the required check. Measured on GitHub (December
