@@ -18,9 +18,12 @@ jobs:
   flaky:
     continue-on-error: true
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 6
     steps:
       - name: Fail or hang
+        # Round 2: the step's own limit fires, under step continue-on-error, inside the job's limit.
+        timeout-minutes: 1
+        continue-on-error: true
         env:
           MODE: ${{ inputs.mode }}
         run: |
