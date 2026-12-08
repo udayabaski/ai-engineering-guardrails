@@ -990,4 +990,56 @@ class ReviewerRecallTest {
         .hasMessageContaining("is not a reviewer");
     assertThat(model.users).isEmpty();
   }
+
+  /** Every level above the files counts: the order-service suite, and the project's src/ itself. */
+  @Test
+  void theOrderServiceSuiteReachedThroughALinkIsRefused(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "security-reviewer", "");
+    Path elsewhere = dir.resolve("elsewhere");
+    Files.move(project.resolve("reference/order-service"), elsewhere);
+    link(project.resolve("reference/order-service"), elsewhere);
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("symbolic link");
+    assertThat(model.users).isEmpty();
+  }
+
+  @Test
+  void aProjectSrcThatIsALinkIsRefused(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "security-reviewer", "");
+    Path outside = Files.createDirectories(dir.resolve("outside/src/main/java/a/service"));
+    Files.writeString(outside.resolve("Q.java"), "secret\n");
+    link(project.resolve("src"), dir.resolve("outside/src"));
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("symbolic link");
+    assertThat(model.users).isEmpty();
+  }
+
+  /** The estimate really works where review.recall.tmpdir says: a file there makes it fail. */
+  @Test
+  void theEstimateUsesTheConfiguredTemporaryRoot(@TempDir Path tmp) throws Exception {
+    assumeCases();
+    Path notADirectory = Files.writeString(tmp.resolve("file"), "x");
+    System.setProperty("review.recall.tmpdir", notADirectory.toString());
+    try {
+      org.assertj.core.api.Assertions.assertThatThrownBy(
+              () -> command(new ScriptedModel(), VARIABLES, "recall", "--case", SQL))
+          .isInstanceOf(IOException.class);
+    } finally {
+      System.clearProperty("review.recall.tmpdir");
+    }
+  }
+
+  @Test
+  void printableKeepsExactlyPrintableAscii() {
+    assertThat(ReviewerRecall.printable("a\u001fb c~\u007f")).isEqualTo("a\\u001fb c~\\u007f");
+    assertThat(ReviewerRecall.printable(" !~")).isEqualTo(" !~");
+  }
 }

@@ -40,10 +40,10 @@ tools/review/review.sh recall --run --case sql-injection --case order-service/cr
   cases to a temporary directory and deletes it).
 - **The estimate says where requests go** ("Sent to": the provider's API, a `base_url`, or the
   command a `command` provider runs, as a JSON array). Anything outside printable ASCII in it is
-  escaped, so control characters, bidi marks or a lookalike letter in a host cannot disguise it. If the checked-out `guardrails.yaml` sets a `base_url` or a
-  `command` itself, `--run` is refused unless you pass `--trust-endpoints` after checking that line:
-  a branch could otherwise point your key at a host of its choosing. Setting `AI_REVIEW_BASE_URL`
-  yourself needs no flag.
+  escaped, so control characters, bidi marks or a lookalike letter in a host cannot disguise it. If
+  the checked-out `guardrails.yaml` sets a `base_url` or a `command` itself, `--run` is refused
+  unless you pass `--trust-endpoints` after checking that line: a branch could otherwise point your
+  key at a host of its choosing. Setting `AI_REVIEW_BASE_URL` yourself needs no flag.
 - **Only the case's own files are sent.** A symbolic link anywhere on the way to them is refused:
   the case directory, a link between it and its files (`fix/` pointing elsewhere), a link inside
   them, the suite's `examples/defects`, and the project path of a file the case changes (a linked
