@@ -208,6 +208,36 @@ class WorkflowPermissionsTest {
         .singleElement()
         .asString()
         .contains("passes on more than the Risk tier job needs");
+    assertThat(grantProblems("other.yml", head + call))
+        .as("only ci.yml may pass the grant on")
+        .containsExactly(
+            "other.yml:review can write to a pull request but is not the Risk tier job");
+    assertThat(
+            grantProblems(
+                "ci.yml",
+                head
+                    + call.replace(
+                        "./.github/workflows/review.yml", "./.github/workflows/not-review.yml")))
+        .containsExactly("ci.yml:review can write to a pull request but is not the Risk tier job");
+    assertThat(
+            grantProblems(
+                "ci.yml",
+                head
+                    + call.replace(
+                        "./.github/workflows/review.yml",
+                        "org/repo/.github/workflows/review.yml@" + "a".repeat(40))))
+        .containsExactly("ci.yml:review can write to a pull request but is not the Risk tier job");
+    assertThat(
+            grantProblems(
+                "review.yml",
+                head
+                    + tier.replace("review.sh pr-status", "make")
+                        .replace(
+                            "    runs-on: ubuntu-latest\n",
+                            "    name: review.sh pr-status\n    runs-on: ubuntu-latest\n")))
+        .as("pr-status named outside its steps")
+        .containsExactly(
+            "review.yml:risk-tier can write to a pull request but is not the Risk tier job");
     assertThat(grantProblems("ci.yml", head + call.replace("review.yml", "java-spring-boot.yml")))
         .containsExactly("ci.yml:review can write to a pull request but is not the Risk tier job");
     assertThat(
