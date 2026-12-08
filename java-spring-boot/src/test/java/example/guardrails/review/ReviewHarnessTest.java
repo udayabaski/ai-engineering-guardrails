@@ -972,14 +972,23 @@ class ReviewHarnessTest {
   class OutsideTheProject {
     @Test
     void theRepositorysGatesAreCritical() {
-      for (String gate :
-          List.of(
-              "../.github/workflows/review.yml",
-              "../.github/rulesets/main-required-checks.json",
-              "../.github/CODEOWNERS",
-              "../.github/dependabot.yml",
-              "../scripts/new-java-project.sh",
-              "../../.github/workflows/ci.yml")) {
+      List<String> gates =
+          new java.util.ArrayList<>(
+              List.of(
+                  "../.github/workflows/review.yml",
+                  "../.github/rulesets/main-required-checks.json",
+                  "../.github/CODEOWNERS",
+                  "../.github/dependabot.yml",
+                  "../../.github/workflows/ci.yml"));
+      // scripts/ is a gate only in the framework repository: a generated project has no
+      // framework_protected_paths, and there a change to ../scripts/ is an ordinary outside file.
+      boolean framework = REGISTRY.has("framework_protected_paths");
+      if (framework) {
+        gates.add("../scripts/new-java-project.sh");
+      } else {
+        assertThat(plan(file("../scripts/new-java-project.sh", "x")).risk()).isEqualTo(Risk.LOW);
+      }
+      for (String gate : gates) {
         Plan plan = plan(file(gate, "x"));
         assertThat(plan.risk()).as(gate).isEqualTo(Risk.CRITICAL);
         assertThat(plan.reasons())
