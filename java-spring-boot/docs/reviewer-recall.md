@@ -39,13 +39,17 @@ tools/review/review.sh recall --run --case sql-injection --case order-service/cr
 - **Without `--run` nothing is sent**, and the estimate writes nothing under `--out` (it copies the
   cases to a temporary directory and deletes it).
 - **The estimate says where requests go** ("Sent to": the provider's API, a `base_url`, or the
-  command a `command` provider runs). If the checked-out `guardrails.yaml` sets a `base_url` or a
+  command a `command` provider runs, as a JSON array). Anything outside printable ASCII in it is
+  escaped, so control characters, bidi marks or a lookalike letter in a host cannot disguise it. If the checked-out `guardrails.yaml` sets a `base_url` or a
   `command` itself, `--run` is refused unless you pass `--trust-endpoints` after checking that line:
   a branch could otherwise point your key at a host of its choosing. Setting `AI_REVIEW_BASE_URL`
   yourself needs no flag.
-- **Only the case's own files are sent.** A case directory or file that is a symbolic link is
-  refused, and the owner in `case.json` must be a reviewer in `.claude/agents` (it names the file
-  sent as the reviewer's role and the file the review is written to).
+- **Only the case's own files are sent.** A symbolic link anywhere on the way to them is refused:
+  the case directory, a link between it and its files (`fix/` pointing elsewhere), a link inside
+  them, the suite's `examples/defects`, and the project path of a file the case changes (a linked
+  directory there would put an outside file into the diff). The owner in `case.json` must be a
+  reviewer whose agent file is a regular file in `.claude/agents` (it names the file sent as the
+  reviewer's role and the file the review is written to).
 - **The key** is passed only to the provider client, which scrubs it from error messages; it is not
   written to any result file.
 - **`--out` must be new or empty**, so runs never mix. One review that fails is reported as failed;

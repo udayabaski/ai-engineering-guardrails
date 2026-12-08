@@ -568,7 +568,11 @@ public final class ReviewCli {
     ReviewPlan classifier = new ReviewPlan(registry);
     if (!flags.contains("--run")) {
       // The estimate copies the cases to a throwaway directory and writes nothing under --out.
-      Path work = Files.createTempDirectory("recall-estimate");
+      String tmp = System.getProperty("review.recall.tmpdir", "");
+      Path work =
+          tmp.isBlank()
+              ? Files.createTempDirectory("recall-estimate")
+              : Files.createTempDirectory(Path.of(tmp), "recall-estimate");
       try {
         List<ReviewerRecall.Job> jobs = ReviewerRecall.jobs(project, classifier, filter, work);
         if (jobs.isEmpty()) {

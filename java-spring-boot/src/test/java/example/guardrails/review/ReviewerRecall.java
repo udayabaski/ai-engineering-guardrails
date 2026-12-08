@@ -242,24 +242,29 @@ final class ReviewerRecall {
   }
 
   /**
-   * One endpoint, printable as is: a command as a JSON array (its argument boundaries visible,
-   * control characters escaped), a base_url without control characters, so a configured value
-   * cannot rewrite the line a person reads before --trust-endpoints.
+   * One endpoint, printable as is: a command as a JSON array (its argument boundaries visible), and
+   * every character outside printable ASCII escaped, so a configured value cannot rewrite or
+   * disguise the line a person reads before --trust-endpoints.
    */
   static String endpoint(ModelClient.Settings s) {
     if ("command".equals(s.provider())) {
       ArrayNode command = JSON.createArrayNode();
       s.command().forEach(command::add);
-      return "the command " + command;
+      return "the command " + printable(command.toString());
     }
     return s.baseUrl().isBlank() ? s.provider() + "'s API" : printable(s.baseUrl());
   }
 
-  private static String printable(String text) {
+  /**
+   * Printable ASCII only: control characters (C0, DEL, C1), bidi and zero-width characters and
+   * lookalike letters (a Cyrillic "a" in a host name) are shown as escapes, so what a person reads
+   * is what the configuration says.
+   */
+  static String printable(String text) {
     StringBuilder out = new StringBuilder();
     text.codePoints()
         .forEach(c -> {
-          if (Character.isISOControl(c)) {
+          if (c < 0x20 || c > 0x7e) {
             out.append(String.format("\\u%04x", c));
           } else {
             out.appendCodePoint(c);

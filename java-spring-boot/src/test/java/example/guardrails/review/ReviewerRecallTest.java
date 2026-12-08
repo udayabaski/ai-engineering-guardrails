@@ -870,49 +870,59 @@ class ReviewerRecallTest {
   /** What a person reads before --trust-endpoints cannot be rewritten by the configuration. */
   @Test
   void theSentToLineCannotBeSpoofed() {
-    ModelClient.Settings command =
-        new ModelClient.Settings(
-            "command",
-            "m",
-            "",
-            "",
-            "high",
-            1000,
-            List.of("sh", "-c", "x\u001b[1A\u001b[2K\rSent to: anthropic's API."),
-            Duration.ofMinutes(1));
-    String shown = ReviewerRecall.endpoint(command);
-    assertThat(shown)
-        .doesNotContain("\u001b")
-        .doesNotContain("\r")
-        .startsWith("the command [\"sh\",\"-c\",");
-    ModelClient.Settings url =
-        new ModelClient.Settings(
-            "openai",
-            "m",
-            "https://a.invalid/\u001b[2K",
-            "k",
-            "high",
-            1000,
-            List.of(),
-            Duration.ofMinutes(1));
-    assertThat(ReviewerRecall.endpoint(url)).isEqualTo("https://a.invalid/\\u001b[2K");
+    List<String> tricks =
+        List.of(
+            "\u001b[1A\u001b[2K", // ESC: move up, clear the line
+            "\r", // carriage return: overwrite from the start
+            "\u0007\b", // bell, backspace
+            "\u007f", // DEL
+            "\u009b31m", // 8-bit CSI
+            "\u202eIPA", // right-to-left override
+            "\u200b", // zero-width space
+            "\u0430"); // Cyrillic a, a lookalike of a Latin one
+    for (String trick : tricks) {
+      ModelClient.Settings command =
+          new ModelClient.Settings(
+              "command",
+              "m",
+              "",
+              "",
+              "high",
+              1000,
+              List.of("sh", "-c", "x" + trick + "y"),
+              Duration.ofMinutes(1));
+      ModelClient.Settings url =
+          new ModelClient.Settings(
+              "openai",
+              "m",
+              "https://" + trick + "nthropic.com/v1",
+              "k",
+              "high",
+              1000,
+              List.of(),
+              Duration.ofMinutes(1));
+      for (String shown : List.of(ReviewerRecall.endpoint(command), ReviewerRecall.endpoint(url))) {
+        assertThat(shown.chars()).as(shown).allMatch(c -> c >= 0x20 && c <= 0x7e);
+      }
+      assertThat(ReviewerRecall.endpoint(command)).startsWith("the command [\"sh\",\"-c\",");
+    }
+    assertThat(ReviewerRecall.printable("https://\u0430nthropic.com"))
+        .isEqualTo("https://\\u0430nthropic.com");
+    assertThat(ReviewerRecall.printable("\u009b")).isEqualTo("\\u009b");
   }
 
   /** The estimate cleans up its copy of the cases. */
   @Test
-  void theEstimateLeavesNoCopyBehind(@TempDir Path dir) throws Exception {
+  void theEstimateLeavesNoCopyBehind(@TempDir Path tmp) throws Exception {
     assumeCases();
-    Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
-    Set<String> before = estimateDirs(tmp);
-    assertThat(command(new ScriptedModel(), VARIABLES, "recall", "--case", SQL)).isZero();
-    assertThat(estimateDirs(tmp)).isEqualTo(before);
-  }
-
-  private static Set<String> estimateDirs(Path tmp) throws IOException {
-    try (var list = Files.list(tmp)) {
-      return list.map(p -> p.getFileName().toString())
-          .filter(n -> n.startsWith("recall-estimate"))
-          .collect(java.util.stream.Collectors.toSet());
+    System.setProperty("review.recall.tmpdir", tmp.toString());
+    try {
+      assertThat(command(new ScriptedModel(), VARIABLES, "recall", "--case", SQL)).isZero();
+    } finally {
+      System.clearProperty("review.recall.tmpdir");
+    }
+    try (var left = Files.list(tmp)) {
+      assertThat(left).isEmpty();
     }
   }
 
@@ -930,5 +940,54 @@ class ReviewerRecallTest {
     assertThat(recall.at("/reviews/0/status").asString()).isEqualTo("failed");
     assertThat(Files.readString(out.resolve("recall.json"))).doesNotContain("test-key");
     assertThat(Files.readString(out.resolve("RECALL.md"))).doesNotContain("test-key");
+  }
+
+  /** A linked directory in the project would put a file from outside it into the diff. */
+  @Test
+  void aBaseFileReachedThroughALinkIsRefused(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "security-reviewer", "");
+    Path outside = Files.createDirectories(dir.resolve("outside"));
+    Files.writeString(outside.resolve("Q.java"), "secret\n");
+    Path service = project.resolve("src/main/java/a/service");
+    Files.createDirectories(service.getParent());
+    link(service, outside);
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("symbolic link");
+    assertThat(model.users).isEmpty();
+  }
+
+  @Test
+  void aSuiteReachedThroughALinkIsRefused(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "security-reviewer", "");
+    Path elsewhere = dir.resolve("elsewhere");
+    Files.move(project.resolve("examples/defects"), elsewhere);
+    link(project.resolve("examples/defects"), elsewhere);
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("symbolic link");
+    assertThat(model.users).isEmpty();
+  }
+
+  /** An agent file that links to another reviewer's would send that reviewer's role. */
+  @Test
+  void anOwnerWhoseAgentIsALinkIsRefused(@TempDir Path dir) throws Exception {
+    Path project = miniProject(dir, "x-reviewer", "");
+    link(
+        project.resolve(".claude/agents/x-reviewer.md"),
+        project.resolve(".claude/agents/security-reviewer.md"));
+    ScriptedModel model = new ScriptedModel();
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            command(
+                project, model, VARIABLES, "recall", "--run", "--out", dir.resolve("o").toString()))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("is not a reviewer");
+    assertThat(model.users).isEmpty();
   }
 }

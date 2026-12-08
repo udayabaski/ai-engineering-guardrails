@@ -88,6 +88,8 @@ final class RoutingEvaluation {
     for (Suite suite : SUITES) {
       Path root = project.resolve(suite.project()).normalize();
       Path defects = root.resolve("examples/defects");
+      // The suite and its cases are reached without links, from the project down.
+      requireInside(project, defects);
       Path detectionFile = defects.resolve("results.json");
       if (!Files.isRegularFile(detectionFile)) {
         throw new IOException(
@@ -161,8 +163,9 @@ final class RoutingEvaluation {
   }
 
   /**
-   * Refuses an overlay reached through a link anywhere below its case directory ({@code fix} as a
-   * link to another directory with a {@code src}): it would bring in files from elsewhere.
+   * Refuses a path reached through a link anywhere below {@code dir}: an overlay below its case
+   * directory ({@code fix} as a link to another directory with a {@code src}), a base file below
+   * its project. Either would bring in files from elsewhere.
    */
   static void requireInside(Path caseDir, Path overlay) throws IOException {
     Path current = caseDir;
@@ -257,7 +260,11 @@ final class RoutingEvaluation {
       for (Path file : overlayFiles(overlay)) {
         String rel = "src/" + srcRoot.relativize(file).toString().replace('\\', '/');
         Path base = project.resolve(rel);
-        out.append(fileDiff(rel, Files.isRegularFile(base) ? base : null, file));
+        // The project's own file, reached without links: a linked directory in the project would
+        // otherwise put a file from outside it into the diff (and the recall run sends the diff).
+        requireInside(project, base);
+        boolean exists = Files.isRegularFile(base, LinkOption.NOFOLLOW_LINKS);
+        out.append(fileDiff(rel, exists ? base : null, file));
       }
     }
     return out.toString();
