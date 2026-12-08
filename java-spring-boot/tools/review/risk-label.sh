@@ -60,11 +60,13 @@ if [[ -n "$label" ]]; then
       note "Not labelled: a fork's pull request gets a read-only token. Tier: $label."
       exit 0
     fi
-    note "Not labelled ($label): $(head -c 200 <<< "$error" | tr -d '\r\n')"
+    note "Not labelled ($label): $(head -c 200 <<< "$error" | tr -d '\r\n'). Any older risk label is kept."
     label_failed=1
   fi
 fi
-if olds=$(gh api --paginate "repos/$REPO/issues/$PR/labels?per_page=100" \
+if [[ "$label_failed" == 1 ]]; then
+  : # the new label is not on: keep the old one (add before remove), the comment has the new tier
+elif olds=$(gh api --paginate "repos/$REPO/issues/$PR/labels?per_page=100" \
   | jq -r '.[].name | select(test("^risk:(very-low|low|medium|high|critical)$"))'); then
   for old in $olds; do
     if [[ "$old" != "$label" ]]; then

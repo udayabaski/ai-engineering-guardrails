@@ -412,6 +412,31 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         }
         for name, (old, new, problem) in structure.items():
             self.assertIn(problem, run(policy_job(old, new)), name)
+        node_properties = {
+            "tag on the key": "    !!str permissions: write-all\n",
+            "anchor on the key": "    &p permissions: write-all\n",
+            "tag on the value": "    permissions: !!str write-all\n",
+        }
+        for name, shape in node_properties.items():
+            out = run(policy_job("    permissions:\n      contents: read\n      pull-requests: read\n", shape))
+            self.assertTrue("not a plain `key: value`" in out or "YAML anchor" in out or "writes permissions inline" in out,
+                            f"{name}: {out}")
+        self.assertIn("not a plain `key: value`", run(policy_job("    permissions:\n      contents: read\n      pull-requests: read\n",
+                                                                "    !!str permissions: write-all\n")))
+        for value in ("    runs-on: !!str ubuntu-latest\n", "    runs-on: *runner\n", "    runs-on: &r ubuntu-latest\n"):
+            out = run(policy_job("    runs-on: ubuntu-latest\n", value))
+            self.assertIn("not a plain `key: value`", out, value)
+        self.assertIn("quotes a key", run(policy_job("      - uses: actions/checkout@",
+                                                     '      - "uses": actions/checkout@')))
+        self.assertIn("indents with a tab", run(policy_job("    runs-on: ubuntu-latest\n",
+                                                           "    runs-on: ubuntu-latest\n  \t  env:\n")))
+        # A brace inside a value is not a flow mapping: one-line scripts and quoted strings are fine.
+        fine = policy_job("      - run: mkdir -p \"$RUNNER_TEMP/review-report\"\n",
+                          "      - run: mkdir -p \"${RUNNER_TEMP}/review-report\"\n        env:\n          A: 'x{y'\n")
+        self.assertNotIn("flow mapping", run(fine))
+        self.assertNotIn("not a plain", run(fine))
+        self.assertIn("uses a flow mapping", run(policy_job("    runs-on: ubuntu-latest\n",
+                                                            "    runs-on: ubuntu-latest\n    needs: [{a: b}]\n")))
         self.assertIn("uses a flow mapping", run(policy_job("    runs-on: ubuntu-latest\n",
                       "    runs-on: ubuntu-latest\n    steps:\n      - with: {a: b}\n")))
         # Run scripts are shell, not YAML: braces there are fine.

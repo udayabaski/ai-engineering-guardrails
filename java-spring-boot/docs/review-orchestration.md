@@ -311,14 +311,15 @@ Only the five `risk:` tier labels are touched; a team's own `risk:...` labels ar
 script labels only the pull request's current head (a re-run of an older run changes nothing),
 adds the new label before removing the old one, keeps a single comment, and when classifying fails
 removes the stale label and says the tier is unavailable, so an old, lower tier never stays on the
-pull request. Its summary says what it did, or why it did not (a fork's read-only token, an API
+pull request. If adding the new label fails, the old one stays. Its summary says what it did, or why it did not (a fork's read-only token, an API
 error, an older base commit). If the job fails before labelling (the pull request cannot be read),
 the previous label stays; the comment names the commit it describes.
 
 The validator (rule 13) keeps it this way: only a job running `review.sh pr-status` from the base
 commit may hold the permission, with no cache, no token left in a checkout, no other write
 permission and no model key; every `permissions:` block must be plain `scope: read|write|none`
-lines; and the job is pinned by digest (`RISK_TIER_JOB_SHA256`), so any edit to it needs a reviewed
+lines, and every workflow line a plain `key: value` or `- item` (no tag, anchor, alias, flow
+mapping or one-line job that could hide a grant from the line checks); and the job is pinned by digest (`RISK_TIER_JOB_SHA256`), so any edit to it needs a reviewed
 update, as for the independent AI review.
 
 It explains and never decides, so it never fails the required check. Measured on GitHub (December

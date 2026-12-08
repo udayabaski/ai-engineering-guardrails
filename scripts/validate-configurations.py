@@ -41,8 +41,12 @@
      request's checkout as data (--project), with no cache, no token left in a checkout, no other
      write permission and no model key. ci.yml may grant the permission only to its call of review.yml,
      and that call no more than contents: read and pull-requests: write. Every permissions block is plain
-     `scope: read|write|none` lines (no inline value, flow style, quotes, anchors or aliases), so these
-     line checks see every grant. The job is pinned by digest (RISK_TIER_JOB_SHA256), like rule 11's.
+     `scope: read|write|none` lines, and outside block scalars every workflow line is a plain unquoted
+     `key: value` or `- item` with no tag, anchor, alias, flow mapping, tab or one-line job, so these
+     line checks see every job and every grant. The job never fails the check: it and every step
+     continue on error, and every step has its own time limit inside the job's (a job that hits its
+     own limit is cancelled, which fails the review.yml call). The job is pinned by digest
+     (RISK_TIER_JOB_SHA256), like rule 11's.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
@@ -268,26 +272,12 @@ PERMISSION_LINE = re.compile(r"^\s+[a-z-]+: (?:read|write|none)$")
 YAML_REFERENCE = re.compile(r"(?::|^\s*-)\s+[&*][\w-]+|<<\s*:")
 
 
-def without_run_blocks(text: str) -> str:
-    """Workflow text without the bodies of block run: scripts (shell, not YAML)."""
-    kept, skip = [], None
-    for line in text.splitlines():
-        indent = len(line) - len(line.lstrip())
-        if skip is not None and (not line.strip() or indent > skip):
-            continue
-        skip = None
-        kept.append(line)
-        if re.match(r"^\s*(?:- )?run:\s*[|>][-+]?\s*$", line):
-            skip = indent
-    return "\n".join(kept)
-
-
 def permissions_problems(text: str) -> "list[str]":
     """Rule 13: permissions are plain blocks the line checks can read: `permissions:` alone on its
     line, then one unquoted `scope: read|write|none` per line. An inline value (write-all, a flow
     mapping), a quoted key or value, or a YAML anchor or alias could grant write unseen."""
     problems = []
-    lines = without_run_blocks(without_comments(text)).splitlines()
+    lines = without_block_scalars(without_comments(text)).splitlines()
     if any(YAML_REFERENCE.search(line) for line in lines):
         problems.append("uses a YAML anchor, alias or merge key, which these checks cannot follow")
     for i, line in enumerate(lines):
@@ -307,30 +297,57 @@ def permissions_problems(text: str) -> "list[str]":
     return problems
 
 
+def without_block_scalars(text: str) -> str:
+    """Workflow text without the bodies of block scalars (run: | scripts and any other `key: |`)."""
+    kept, skip = [], None
+    for line in text.splitlines():
+        indent = len(line) - len(line.lstrip())
+        if skip is not None and (not line.strip() or indent > skip):
+            continue
+        skip = None
+        kept.append(line)
+        if re.match(r"^\s*(?:-\s+)?[\w.-]+:\s*[|>][-+0-9]*\s*$", line):
+            skip = indent
+    return "\n".join(kept)
+
+
+# A plain block-style line: an unquoted key (optionally as a list item) with a value that is not a
+# tag, anchor or alias, or a plain list item. Everything the line checks read is written this way.
+PLAIN_KEY = re.compile(r"^\s*(?:-\s+)?[A-Za-z_][\w.-]*:(?:\s+(?![!&*]).*)?$")
+PLAIN_ITEM = re.compile(r"^\s*-\s+(?![!&*{?:-])\S.*$")
+
+
 def structure_problems(text: str) -> "list[str]":
-    """Rule 13: the workflow is written in the plain block style the line checks read. Outside run:
-    scripts, no flow mapping ({...}, other than ${{ }}), no quoted or complex key, no tab
-    indentation, and every job under jobs: is `  <id>:` alone on its line. Any of these could hide a
-    job or a grant from the checks (a one-line job, "perm\x69ssions", `? permissions`)."""
+    """Rule 13: the workflow is written in the plain block style the line checks read. Outside block
+    scalars every line is an unquoted `key: value` or a `- item`; no value starts with a tag (!), an
+    anchor (&) or an alias (*); no value is a flow mapping (a brace outside ${{ }}); no tab
+    indentation; and every job under jobs: is `  <id>:` alone on its line. Anything else could hide a
+    job or a grant from the checks (a one-line job, "perm\x69ssions", `? permissions`,
+    `!!str permissions`, `&p permissions`)."""
     problems = []
-    lines = without_run_blocks(without_comments(text)).splitlines()
+    lines = without_block_scalars(without_comments(text)).splitlines()
     in_jobs = False
     for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
         if line.startswith("jobs:"):
             in_jobs = True
             continue
-        if line and not line[0].isspace():
+        if not line[0].isspace():
             in_jobs = False
+        shown = line.strip()[:60]
         if "\t" in line[: len(line) - len(line.lstrip(" \t"))]:
             problems.append(f"indents with a tab (line {n})")
-        if "{" in line.replace("${{", ""):
-            problems.append(f"uses a flow mapping (line {n}: {line.strip()[:60]})")
-        if re.match(r"^\s*(?:-\s+)?[\"']", line) and re.match(r"^\s*(?:-\s+)?[\"'][^\"']*[\"']\s*:", line):
-            problems.append(f"quotes a key (line {n}: {line.strip()[:60]})")
-        if re.match(r"^\s*[?:](?:\s|$)", line):
+        elif in_jobs and re.match(r"^  \S", line) and not re.match(r"^  [\w-]+:$", line.rstrip()):
+            problems.append(f"declares a job that is not `  <id>:` alone on its line (line {n}: {shown})")
+        elif re.match(r"^\s*(?:-\s+)?[\"']", line) and re.search(r"[\"']\s*:", line):
+            problems.append(f"quotes a key (line {n}: {shown})")
+        elif re.match(r"^\s*[?:](?:\s|$)", line):
             problems.append(f"uses a complex key (line {n})")
-        if in_jobs and re.match(r"^  \S", line) and not re.match(r"^  [\w-]+:$", line.rstrip()):
-            problems.append(f"declares a job that is not `  <id>:` alone on its line (line {n}: {line.strip()[:60]})")
+        elif re.search(r"(?::|^\s*-)\s+\[?\s*\{(?!\{)", line):
+            problems.append(f"uses a flow mapping, a brace outside ${{{{ }}}} (line {n}: {shown})")
+        elif not (PLAIN_KEY.match(line) or PLAIN_ITEM.match(line)):
+            problems.append(f"has a line that is not a plain `key: value` or `- item` (line {n}: {shown})")
     return problems
 
 

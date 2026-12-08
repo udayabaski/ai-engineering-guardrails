@@ -220,19 +220,55 @@ class RiskLabelScriptTest {
     Run unreadable = run();
     assertThat(unreadable.exit()).isZero();
     assertThat(unreadable.summary()).contains("Not commented: the comments could not be read.");
+    assertThat(unreadable.calls())
+        .as("no second comment when the first cannot be found")
+        .noneMatch(c -> c.startsWith("POST repos/o/r/issues/1/comments"));
   }
 
   @Test
-  void aWriteFailureOutsideAForkStillComments() throws Exception {
+  void aFailedUpdateIsReportedNotFailed() throws Exception {
+    classified("risk:low", MARKER + "\n");
+    respond("GET repos/o/r/issues/1/labels", "[]");
+    respond(
+        "GET repos/o/r/issues/1/comments",
+        "[{\"id\": 7, \"user\": {\"login\": \"github-actions[bot]\"}, \"body\": \""
+            + MARKER
+            + "\"}]");
+    fail("PATCH repos/o/r/issues/comments/7");
+
+    Run run = run();
+
+    assertThat(run.exit()).isZero();
+    assertThat(run.summary()).contains("Not commented: updating comment 7 failed.");
+  }
+
+  @Test
+  void anUnreadablePullRequestWritesNothing() throws Exception {
+    classified("risk:low", MARKER + "\n");
+    fail("GET repos/o/r/pulls/1");
+
+    Run run = run();
+
+    assertThat(run.exit()).isZero();
+    assertThat(run.calls()).containsExactly("GET repos/o/r/pulls/1");
+    assertThat(run.summary()).contains("Not labelled: the pull request could not be read.");
+  }
+
+  @Test
+  void aWriteFailureOutsideAForkStillCommentsAndKeepsTheOldLabel() throws Exception {
     classified("risk:high", MARKER + "\n");
     fail("POST repos/o/r/issues/1/labels");
-    respond("GET repos/o/r/issues/1/labels", "[]");
+    respond("GET repos/o/r/issues/1/labels", "[{\"name\": \"risk:low\"}]");
     respond("GET repos/o/r/issues/1/comments", "[]");
 
     Run run = run();
 
     assertThat(run.exit()).isZero();
-    assertThat(run.summary()).contains("Not labelled (risk:high):").doesNotContain("fork");
+    assertThat(run.summary())
+        .contains("Not labelled (risk:high):")
+        .contains("Any older risk label is kept.")
+        .doesNotContain("fork");
+    assertThat(run.calls()).noneMatch(c -> c.startsWith("DELETE"));
     assertThat(run.calls()).last().isEqualTo("POST repos/o/r/issues/1/comments");
   }
 
