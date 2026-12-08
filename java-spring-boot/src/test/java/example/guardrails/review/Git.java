@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 /** The change under review: git diff of this project between the merge base and HEAD. */
 final class Git {
@@ -43,8 +44,19 @@ final class Git {
     return run("merge-base", base, "HEAD").strip();
   }
 
-  /** The unified diff of this project (paths relative to it), without the review records. */
+  /** The unified diff of this project alone (paths relative to it), without the review records. */
   String diff(String mergeBase) throws IOException, InterruptedException {
+    return diff(mergeBase, name -> false);
+  }
+
+  /**
+   * The unified diff of this project (paths relative to it), without the review records, followed
+   * by the diff of each file outside the project that {@code outside} selects by its path from the
+   * repository root. Those are shown relative to the project ({@code ../.github/workflows/ci.yml}),
+   * so they are reviewed, and bound by the fingerprint, with the rest of the change.
+   */
+  String diff(String mergeBase, Predicate<String> outside)
+      throws IOException, InterruptedException {
     List<String> args =
         new ArrayList<>(
             // --no-renames: a moved file is a full delete plus a full add, so its content is
@@ -60,7 +72,80 @@ final class Git {
                 mergeBase,
                 "HEAD"));
     args.addAll(List.of(SCOPE));
-    return run(args.toArray(String[]::new));
+    String diff = run(args.toArray(String[]::new));
+    List<String> selected = outsideNames(mergeBase).stream().filter(outside).toList();
+    if (selected.isEmpty()) {
+      return diff;
+    }
+    String up = up();
+    List<String> more =
+        new ArrayList<>(
+            List.of(
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-renames",
+                "--text",
+                "--src-prefix=a/" + up,
+                "--dst-prefix=b/" + up,
+                mergeBase,
+                "HEAD",
+                "--"));
+    selected.forEach(name -> more.add(":(top,literal)" + name));
+    return diff + run(more.toArray(String[]::new));
+  }
+
+  /**
+   * The files the change touches outside this project, as paths relative to it ({@code
+   * ../go/main.go}); none when the project is the repository.
+   */
+  List<String> outside(String mergeBase) throws IOException, InterruptedException {
+    String up = up();
+    return outsideNames(mergeBase).stream().map(name -> up + name).toList();
+  }
+
+  /** The changed files outside this project, by their path from the repository root. */
+  private List<String> outsideNames(String mergeBase) throws IOException, InterruptedException {
+    String prefix = prefix();
+    if (prefix.isEmpty()) {
+      return List.of();
+    }
+    String names =
+        run(
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            mergeBase,
+            "HEAD",
+            "--",
+            ":(top)",
+            ":(top,exclude,literal)" + prefix);
+    return java.util.Arrays.stream(names.split("\0")).filter(n -> !n.isEmpty()).toList();
+  }
+
+  /** Where this project sits in its repository: "" at the root, "java-spring-boot/" below it. */
+  private String prefix() throws IOException, InterruptedException {
+    return run("rev-parse", "--show-prefix").strip();
+  }
+
+  /** From this project up to the repository root: "../" for each directory of the prefix. */
+  private String up() throws IOException, InterruptedException {
+    return "../".repeat((int) prefix().chars().filter(c -> c == '/').count());
+  }
+
+  /**
+   * The files the classifier sees: those in the diff, then each other file the change touches
+   * outside the project, by name only (its content is not reviewed, but it still counts).
+   */
+  static List<ChangedFile> withOutside(List<ChangedFile> files, List<String> outside) {
+    List<ChangedFile> all = new ArrayList<>(files);
+    for (String name : outside) {
+      if (files.stream().noneMatch(f -> f.path().equals(name))) {
+        all.add(new ChangedFile(name, List.of(), 0));
+      }
+    }
+    return all;
   }
 
   /** Uncommitted changes in this project, outside the review records. */

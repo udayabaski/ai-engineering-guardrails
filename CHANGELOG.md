@@ -55,6 +55,14 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 - `review.critical_paths` is now `review.high_risk_paths` (it always meant "at least high").
   Test-only changes are `low` (one human) instead of needing no review.
 
+### Fixed
+- Review classifier in a monorepo: a change to the repository's own gates (root
+  `.github/workflows/`, rulesets, `CODEOWNERS`, `dependabot.yml`, and `scripts/` in the framework) was
+  outside the project's diff and classified low; it is now critical, and those files are part of the
+  reviewed diff (`../.github/...`), so a review stops counting when one changes. Any other file
+  outside the project keeps the change from being very low. The capacity controller classifies pull
+  requests the same way.
+
 ## [0.1.0] - 2026-12-02
 
 First tagged release: the Java / Spring Boot stack (instructions, skills, reviewers, quality gates,

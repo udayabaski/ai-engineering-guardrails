@@ -457,7 +457,7 @@ class CapacityTest {
     }
 
     @Test
-    void onlyTheProjectsFilesCountInAMonorepo() {
+    void filesOutsideTheProjectSelectNoReviewerInAMonorepo() {
       List<Git.ChangedFile> files =
           Git.parse(
               """
@@ -472,11 +472,34 @@ class CapacityTest {
               @@ -1 +1,2 @@
               +x
               """);
-      List<Git.ChangedFile> inside = Capacity.within(files, "java-spring-boot/");
-      assertThat(inside)
+      List<Git.ChangedFile> seen = Capacity.within(files, "java-spring-boot/");
+      assertThat(seen)
           .extracting(Git.ChangedFile::path)
-          .containsExactly("src/main/java/a/Orders.java");
-      assertThat(new ReviewPlan(REGISTRY).classify(inside).risk()).isEqualTo(Risk.MEDIUM);
+          .containsExactly("src/main/java/a/Orders.java", "../go/main.go");
+      assertThat(new ReviewPlan(REGISTRY).classify(seen).risk()).isEqualTo(Risk.MEDIUM);
+    }
+
+    @Test
+    void theRepositorysWorkflowsAreAGateInAMonorepo() {
+      List<Git.ChangedFile> files =
+          Git.parse(
+              """
+              diff --git a/.github/workflows/review.yml b/.github/workflows/review.yml
+              --- a/.github/workflows/review.yml
+              +++ b/.github/workflows/review.yml
+              @@ -1 +1,2 @@
+              +    if: false
+              """);
+      assertThat(Capacity.within(files, "java-spring-boot"))
+          .singleElement()
+          .extracting(Git.ChangedFile::path)
+          .isEqualTo("../.github/workflows/review.yml");
+      assertThat(
+              new ReviewPlan(REGISTRY).classify(Capacity.within(files, "java-spring-boot")).risk())
+          .isEqualTo(Risk.CRITICAL);
+      assertThat(new ReviewPlan(REGISTRY).classify(Capacity.within(files, "a/b/")).risk())
+          .as("from a deeper project")
+          .isEqualTo(Risk.CRITICAL);
     }
   }
 
