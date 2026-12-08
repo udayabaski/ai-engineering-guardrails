@@ -497,8 +497,63 @@ class CapacityTest {
       assertThat(
               new ReviewPlan(REGISTRY).classify(Capacity.within(files, "java-spring-boot")).risk())
           .isEqualTo(Risk.CRITICAL);
-      assertThat(new ReviewPlan(REGISTRY).classify(Capacity.within(files, "a/b/")).risk())
+      assertThat(Capacity.within(files, "a/b/"))
+          .singleElement()
+          .extracting(Git.ChangedFile::path)
           .as("from a deeper project")
+          .isEqualTo("../../.github/workflows/review.yml");
+      assertThat(new ReviewPlan(REGISTRY).classify(Capacity.within(files, "a/b/")).risk())
+          .isEqualTo(Risk.CRITICAL);
+    }
+
+    @Test
+    void aFileRenamedAcrossTheProjectBoundaryKeepsItsInsideName() {
+      List<Git.ChangedFile> into =
+          Git.parse(
+              """
+              diff --git a/go/Orders.java b/java-spring-boot/src/main/java/a/api/Orders.java
+              similarity index 90%
+              rename from go/Orders.java
+              rename to java-spring-boot/src/main/java/a/api/Orders.java
+              --- a/go/Orders.java
+              +++ b/java-spring-boot/src/main/java/a/api/Orders.java
+              @@ -1 +1,2 @@
+              +  @Transactional
+              """);
+      ReviewPlan.Plan in =
+          new ReviewPlan(REGISTRY).classify(Capacity.within(into, "java-spring-boot/"));
+      assertThat(in.risk()).isEqualTo(Risk.HIGH);
+      assertThat(in.areas()).contains("spring_proxies");
+      List<Git.ChangedFile> out =
+          Git.parse(
+              """
+              diff --git a/java-spring-boot/src/main/resources/db/migration/V1__x.sql b/go/V1__x.sql
+              similarity index 90%
+              rename from java-spring-boot/src/main/resources/db/migration/V1__x.sql
+              rename to go/V1__x.sql
+              --- a/java-spring-boot/src/main/resources/db/migration/V1__x.sql
+              +++ b/go/V1__x.sql
+              @@ -1,2 +1 @@
+              -ALTER TABLE x DROP COLUMN y;
+              """);
+      ReviewPlan.Plan moved =
+          new ReviewPlan(REGISTRY).classify(Capacity.within(out, "java-spring-boot/"));
+      assertThat(moved.risk()).as("a migration moved out of the project").isEqualTo(Risk.CRITICAL);
+      assertThat(moved.reasons())
+          .contains(
+              "irreversible_data (critical): src/main/resources/db/migration/V1__x.sql removes"
+                  + " \"ALTER TABLE x DROP COLUMN y;\"");
+      List<Git.ChangedFile> gate =
+          Git.parse(
+              """
+              diff --git a/.github/workflows/review.yml b/java-spring-boot/notes/review.yml
+              similarity index 100%
+              rename from .github/workflows/review.yml
+              rename to java-spring-boot/notes/review.yml
+              """);
+      assertThat(
+              new ReviewPlan(REGISTRY).classify(Capacity.within(gate, "java-spring-boot/")).risk())
+          .as("a gate moved into the project is still a gate's change")
           .isEqualTo(Risk.CRITICAL);
     }
   }

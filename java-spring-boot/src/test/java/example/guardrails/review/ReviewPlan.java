@@ -92,10 +92,13 @@ final class ReviewPlan {
   /**
    * The tier, areas and reviewers of a change. Paths starting with {@code ../} are outside this
    * project (a monorepo): a gate there makes the change critical, and any other file keeps it from
-   * being very low; neither selects an area, since this project's triggers describe its own code.
+   * being very low; neither selects an area, since this project's triggers describe its own code. A
+   * file renamed across the boundary is judged by each name on its side: its inside name selects
+   * areas, and its outside name can be a gate.
    */
   Plan classify(List<ChangedFile> files) {
-    List<ChangedFile> inside = files.stream().filter(f -> !isOutside(f)).toList();
+    List<ChangedFile> inside =
+        files.stream().map(ReviewPlan::insideView).flatMap(java.util.Optional::stream).toList();
     Map<String, List<String>> areaReasons = new TreeMap<>();
     List<String> tierReasons = new ArrayList<>();
     Risk risk;
@@ -157,9 +160,7 @@ final class ReviewPlan {
     List<String> protectedChanges = new ArrayList<>();
     for (ChangedFile file : files) {
       for (String glob : protectedGlobs) {
-        if (isOutside(file)
-            ? file.paths().stream().anyMatch(p -> matches(glob, fromRoot(p)))
-            : matchesAny(glob, file)) {
+        if (file.paths().stream().anyMatch(p -> matches(glob, isOutside(p) ? fromRoot(p) : p))) {
           protectedChanges.add(file.path() + " is protected (changes the definition of success)");
           break;
         }
@@ -217,9 +218,10 @@ final class ReviewPlan {
   /** Allowlisted, and not under src/main (Markdown there can be a runtime resource or template). */
   private boolean isVeryLow(ChangedFile file) {
     return file.paths().stream()
-        .map(ReviewPlan::fromRoot)
         .allMatch(path -> {
-          if (path.contains("src/main/")) {
+          // Outside the project nothing is very low: another project's Markdown can be its agent
+          // instructions (AGENTS.md, CLAUDE.md), which this registry does not know as gates.
+          if (isOutside(path) || path.contains("src/main/")) {
             return false;
           }
           for (JsonNode glob : review.path("very_low_paths")) {
@@ -231,9 +233,27 @@ final class ReviewPlan {
         });
   }
 
-  /** A file outside this project: its path climbs out of it. */
-  private static boolean isOutside(ChangedFile file) {
-    return file.paths().stream().anyMatch(p -> p.startsWith("../"));
+  /** A path outside this project: it climbs out of it. */
+  private static boolean isOutside(String path) {
+    return path.startsWith("../");
+  }
+
+  /**
+   * The file as this project's triggers see it: by its names inside the project only (a file
+   * renamed across the boundary keeps its inside name), or nothing when both names are outside.
+   */
+  private static java.util.Optional<ChangedFile> insideView(ChangedFile file) {
+    boolean now = !isOutside(file.path());
+    boolean before = !isOutside(file.previousPath());
+    if (now && before) {
+      return java.util.Optional.of(file);
+    }
+    if (!now && !before) {
+      return java.util.Optional.empty();
+    }
+    String name = now ? file.path() : file.previousPath();
+    return java.util.Optional.of(
+        new ChangedFile(name, name, file.addedLines(), file.removedLines(), file.changedLines()));
   }
 
   /**

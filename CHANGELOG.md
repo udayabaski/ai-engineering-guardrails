@@ -60,8 +60,11 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   `.github/workflows/`, rulesets, `CODEOWNERS`, `dependabot.yml`, and `scripts/` in the framework) was
   outside the project's diff and classified low; it is now critical, and those files are part of the
   reviewed diff (`../.github/...`), so a review stops counting when one changes. Any other file
-  outside the project keeps the change from being very low. The capacity controller classifies pull
-  requests the same way.
+  outside the project keeps the change from being very low and is listed, with its blob ids, in the
+  fingerprinted diff. The capacity controller classifies pull requests the same way.
+- Review harness: git's warnings are no longer mixed into the diff it parses and fingerprints (a tag
+  named like the merge base could otherwise corrupt a file name), and quoted file names (spaces,
+  non-ASCII, escapes) are decoded.
 
 ## [0.1.0] - 2026-12-02
 

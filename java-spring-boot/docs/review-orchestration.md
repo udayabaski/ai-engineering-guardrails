@@ -54,10 +54,14 @@ root plays the part a generated project's root does, so its gates are this proje
 change to the root `.github/workflows/`, rulesets, `CODEOWNERS` or `dependabot.yml` (and, in the
 framework, `scripts/`) is critical. Those files are added to the reviewed diff as paths relative to
 the project (`../.github/workflows/review.yml`), so the reviewers see them and a review stops counting
-when one changes. Every other file outside the project is counted by name only: it keeps the change
-from being very low, but selects no area and no reviewer (this project's triggers describe its own
-code) and does not count towards `large_change_lines`. Another project's change is its own guardrails'
-to review.
+when one changes. Every other file outside the project is never very low (another project's Markdown
+can be its agent instructions), but selects no area and no reviewer (this project's triggers describe
+its own code) and does not count towards `large_change_lines`: another project's change is its own
+guardrails' to review. The reviewed diff starts with a list of every file changed outside the
+project, with its blob ids, so a review or a maintainer's approval stops counting when any of them
+changes. A file renamed across the boundary is judged by each name on its side: the inside name
+selects areas, and the outside name can be a gate. Git's warnings never enter the diff or a file
+name (they go to standard error, which is kept apart).
 
 Each matched trigger raises the tier to its level; the tier never goes down. A model may **suggest**
 a tier (`--suggest TIER`): a suggestion can raise it but never lower it, and an ignored lower
