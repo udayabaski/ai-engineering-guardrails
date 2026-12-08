@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -57,7 +58,8 @@ class ReviewHarnessTest {
         plan(
             file("src/main/java/a/service/OrderService.java", "  @Transactional", "  @Async"),
             file("pom.xml", "<dependency>"));
-    assertThat(plan.areas()).containsExactly("concurrency", "dependencies", "persistence");
+    assertThat(plan.areas())
+        .containsExactly("concurrency", "dependencies", "persistence", "spring_proxies");
     // pom.xml is also a gate (the build defines the quality checks): critical, so test-reviewer
     // too.
     assertThat(plan.reviewers())
@@ -91,6 +93,151 @@ class ReviewHarnessTest {
   }
 
   /** A change that only removes lines (or renames), as Git.parse reports it. */
+  private static final String SERVICE = "src/main/java/a/service/Orders.java";
+
+  /** The areas from docs/routing-evaluation.md, each pinned by a true and a false example. */
+  @Nested
+  class RoutingRules {
+    private Set<String> reviewersFor(ChangedFile file) {
+      return plan(file).reviewers().keySet();
+    }
+
+    @Test
+    void untrustedInputNeedsTheSecurityReviewer() {
+      for (String line :
+          List.of(
+              "    var in = new ObjectInputStream(stream);",
+              "    return (Order) in.readObject();",
+              "    var factory = DocumentBuilderFactory.newInstance();",
+              "    var sax = SAXParserFactory.newInstance();",
+              "    var stax = XMLInputFactory.newFactory();",
+              "    var xslt = TransformerFactory.newInstance();",
+              "    Runtime.getRuntime().exec(cmd);",
+              "    var rest = new RestTemplateBuilder().build();",
+              "    var target = URI.create(location);",
+              "    var connection = url.openConnection();",
+              "    var upload = new File(dir, name);",
+              "    var statement = connection.createStatement();",
+              "    var rows = statement.executeQuery(sql);",
+              "    new ProcessBuilder(\"convert\", name).start();",
+              "    var client = RestClient.create();",
+              "    var http = HttpClient.newHttpClient();",
+              "    var template = new RestTemplate();",
+              "    var url = new URL(target);",
+              "    Path file = Paths.get(base, name);",
+              "    jdbc.queryForList(\"SELECT * FROM orders WHERE name = '\" + name + \"'\");",
+              "    String q = \"update orders set status = '\" + status;")) {
+        Plan plan = plan(file(SERVICE, line));
+        assertThat(plan.areas()).as(line).contains("untrusted_input");
+        assertThat(plan.reviewers()).as(line).containsKey("security-reviewer");
+        assertThat(plan.risk()).as(line).isEqualTo(Risk.MEDIUM);
+      }
+    }
+
+    /** Words that only look like a sink: messages, exception types, parameterised queries. */
+    @Test
+    void messagesExceptionTypesAndBoundQueriesAreNotUntrustedInput() {
+      for (String line :
+          List.of(
+              "    log.info(\"Update failed for {}\", id);",
+              "    throw new IllegalStateException(\"Delete not allowed\");",
+              "    log.warn(\"Update failed for \" + id);",
+              "  @Query(\"select o from Order o where o.id = :id\")",
+              "  } catch (HttpClientErrorException e) {",
+              "    throw new RestClientException(\"x\");",
+              "    WebClientResponseException failure = null;")) {
+        assertThat(plan(file(SERVICE, line)).areas()).as(line).doesNotContain("untrusted_input");
+      }
+    }
+
+    @Test
+    void resilienceNeedsTheReliabilityReviewer() {
+      for (String line :
+          List.of(
+              "    } catch (IOException e) {",
+              "    int retries = 3;",
+              "    client.setReadTimeout(1000);",
+              "    Thread.sleep(backoff);",
+              "    try (var reader = new BufferedReader(new FileReader(path))) {",
+              "    Files.lines(path).count();",
+              "    var connection = dataSource.getConnection();")) {
+        Plan plan = plan(file(SERVICE, line));
+        assertThat(plan.areas()).as(line).contains("resilience");
+        assertThat(plan.reviewers()).as(line).containsKey("reliability-reviewer");
+      }
+    }
+
+    @Test
+    void springProxiesNeedTheSpringReviewer() {
+      for (String line :
+          List.of(
+              "  @Async",
+              "  @Cacheable(\"orders\")",
+              "  @CacheEvict(\"orders\")",
+              "  @CachePut(\"orders\")",
+              "  @Transactional",
+              "  @TransactionalEventListener",
+              "  @EventListener",
+              "  @Retryable")) {
+        Plan plan = plan(file(SERVICE, line));
+        assertThat(plan.areas()).as(line).contains("spring_proxies");
+        assertThat(plan.reviewers()).as(line).containsKey("spring-reviewer");
+      }
+    }
+
+    @Test
+    void aControllerAlsoNeedsTheSecurityReviewer() {
+      assertThat(reviewersFor(file("src/main/java/a/api/ReceiptController.java", "  int x;")))
+          .contains("security-reviewer", "architecture-reviewer");
+    }
+
+    @Test
+    void executorQueuesAndPoolsAreConcurrency() {
+      for (String line :
+          List.of(
+              "    executor.setCorePoolSize(4);",
+              "    executor.setMaxPoolSize(8);",
+              "spring.task.execution.pool.max-size=16",
+              "spring.task.execution.pool.queue-capacity=100",
+              "    BlockingQueue<Runnable> queue;",
+              "    TaskExecutor executor;")) {
+        String path =
+            line.startsWith("spring.") ? "src/main/resources/application.properties" : SERVICE;
+        assertThat(plan(file(path, line)).areas()).as(line).contains("concurrency");
+      }
+    }
+
+    @Test
+    void metricsAndMigrationsAreOperations() {
+      assertThat(plan(file(SERVICE, "    Counter.builder(\"orders.placed\")")).areas())
+          .contains("operations");
+      assertThat(reviewersFor(file("src/main/resources/db/migration/V7__orders.sql", "alter x;")))
+          .contains("operations-reviewer");
+    }
+
+    @Test
+    void pageRequestsArePerformance() {
+      for (String line :
+          List.of("    PageRequest.of(page, size)", "    int pageSize = request.size();")) {
+        assertThat(plan(file(SERVICE, line)).areas()).as(line).contains("performance");
+      }
+    }
+
+    /** Ordinary code still gets only the human approval of the low tier. */
+    @Test
+    void plainCodeIsStillLowWithNoReviewer() {
+      Plan plan =
+          plan(
+              file(
+                  SERVICE,
+                  "    Duration wait = Duration.ofSeconds(2);",
+                  "    builder.tag(\"region\", region);",
+                  "    return orders.stream().map(Order::total).toList();"));
+      assertThat(plan.risk()).isEqualTo(Risk.LOW);
+      assertThat(plan.reviewers()).isEmpty();
+    }
+  }
+
   private static ChangedFile removed(String path, String... lines) {
     return new ChangedFile(path, path, List.of(), List.of(lines), lines.length);
   }

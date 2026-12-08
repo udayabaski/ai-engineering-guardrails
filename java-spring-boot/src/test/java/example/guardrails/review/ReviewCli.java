@@ -138,6 +138,10 @@ public final class ReviewCli {
       // No diff of its own: it classifies the pull requests named in its input.
       return capacity(project, args, env);
     }
+    if ("route-eval".equals(command)) {
+      // No diff of its own: it classifies the seeded-defect cases as pull requests.
+      return routeEval(project, args);
+    }
     String base = option(args, "--base", "origin/main");
     Path target =
         Path.of(option(args, "--project", project.toString())).toAbsolutePath().normalize();
@@ -465,6 +469,73 @@ public final class ReviewCli {
       return Duration.ofMinutes(Math.clamp(minutes, 1, 20));
     } catch (NumberFormatException e) {
       return Duration.ofMinutes(20);
+    }
+  }
+
+  /** Where route-eval writes its results, relative to the project. */
+  static final String ROUTING_JSON = "examples/defects/routing.json";
+
+  static final String ROUTING_MD = "examples/defects/ROUTING.md";
+
+  /**
+   * Routing evaluation (docs/routing-evaluation.md): prints the summary; --write records it,
+   * --check fails when the recorded results differ from what the classifier does now.
+   */
+  private static int routeEval(Path project, String[] args)
+      throws IOException, InterruptedException {
+    List<String> flags = List.of(args);
+    if (!Files.isDirectory(project.resolve("examples/defects"))) {
+      System.err.println("route-eval needs examples/defects (only in the framework repository)");
+      return 2;
+    }
+    JsonNode registry =
+        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    RoutingEvaluation.Results results = RoutingEvaluation.run(project, new ReviewPlan(registry));
+    String json =
+        JSON.writerWithDefaultPrettyPrinter().writeValueAsString(RoutingEvaluation.json(results))
+            + "\n";
+    String markdown = RoutingEvaluation.markdown(results, reviewerCount(project));
+    if (flags.contains("--write")) {
+      Files.writeString(project.resolve(ROUTING_JSON), json);
+      Files.writeString(project.resolve(ROUTING_MD), markdown);
+      System.out.println("Wrote " + ROUTING_JSON + " and " + ROUTING_MD);
+      return 0;
+    }
+    if (flags.contains("--check")) {
+      if (routingStale(project, json, markdown)) {
+        System.err.println(
+            "Routing results are stale: the classifier or a case changed."
+                + " Run tools/review/review.sh route-eval --write and commit the result.");
+        return 1;
+      }
+      System.out.println("Routing results are current.");
+      return 0;
+    }
+    System.out.print(markdown);
+    return 0;
+  }
+
+  /**
+   * Whether the recorded routing results differ from the given ones: routing.json as a JSON tree
+   * (key order does not matter), ROUTING.md byte for byte; a missing file is stale.
+   */
+  static boolean routingStale(Path project, String json, String markdown) throws IOException {
+    Path recordedJson = project.resolve(ROUTING_JSON);
+    Path recordedMd = project.resolve(ROUTING_MD);
+    return !Files.isRegularFile(recordedJson)
+        || !JSON.readTree(Files.readString(recordedJson)).equals(JSON.readTree(json))
+        || !Files.isRegularFile(recordedMd)
+        || !Files.readString(recordedMd).equals(markdown);
+  }
+
+  /** The reviewers this project defines (.claude/agents/*-reviewer.md). */
+  static int reviewerCount(Path project) throws IOException {
+    Path agents = project.resolve(".claude/agents");
+    if (!Files.isDirectory(agents)) {
+      return 0;
+    }
+    try (var files = Files.list(agents)) {
+      return (int) files.filter(f -> f.getFileName().toString().endsWith("-reviewer.md")).count();
     }
   }
 

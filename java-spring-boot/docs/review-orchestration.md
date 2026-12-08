@@ -25,6 +25,7 @@ and tests alone need no AI reviewer). Removing a line is a change too: deleting 
 ownership check selects authorization just as adding one does. For example, an added or removed
 `@Transactional` selects persistence (spring-reviewer, reliability-reviewer), a change to
 `SecurityConfig` selects authorization (security-reviewer), a `pom.xml` change selects dependencies.
+How well these rules route real defects is measured, not assumed: [routing-evaluation.md](routing-evaluation.md).
 
 ### Risk tiers
 
@@ -35,7 +36,7 @@ offset setting outranks 3,000 lines of documentation.
 |---|---|---|
 | `very_low` | Every changed file is on `very_low_paths` (Markdown, images, `LICENSE`) and none is under `src/main/` (a Markdown template there is code). The large-change rule still applies | Checks only; eligible for auto-merge |
 | `low` | Anything else no trigger matches, including test-only changes and an empty diff (a change outside this project, in a monorepo). **An unknown change gets a human** | 1 approval |
-| `medium` | A medium trigger: persistence, concurrency, public API, dependencies, operations | 1 approval (plus the area's AI reviewers) |
+| `medium` | A medium trigger: persistence, concurrency, public API, dependencies, operations, untrusted input (deserialization, XML parsers, outbound HTTP, file paths, processes, SQL built from strings), resilience (retries, timeouts, exception handling, opened streams) or Spring proxies (`@Async`, caching, `@Transactional`, event listeners) | 1 approval (plus the area's AI reviewers) |
 | `high` | A high trigger (authentication, authorization, messaging such as `enable-auto-commit`), more than `large_change_lines`, or a `high_risk_paths` entry | 1 approval by a maintainer; test-reviewer |
 | `critical` | A critical trigger (irreversible data operations such as `DROP COLUMN`, financial calculations such as `RoundingMode`), or a change to a gate | 2 approvals, one by a maintainer; a design proposal; test-reviewer |
 

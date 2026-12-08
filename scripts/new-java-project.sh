@@ -95,7 +95,7 @@ cd "$dir"
 #      benchmarks/ the JMH benchmarks behind docs/performance.md (copy the module to add your own)
 #      .reviews/   this repository's recorded reviews, bound to its own diffs
 #    The project keeps every gate, test, agent, skill, hook and CI workflow.
-rm -rf examples scripts reference benchmarks docs/experiment.md .reviews
+rm -rf examples scripts reference benchmarks docs/experiment.md docs/routing-evaluation.md .reviews
 perl -0pi -e 's/\n\s*reference\/\*\/pom\.xml \| reference\/\*\/config\/\* \| reference\/\*\/src\/test\/\* \| \\//' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/\*\)/)/' .claude/hooks/protect-gates.sh
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS
