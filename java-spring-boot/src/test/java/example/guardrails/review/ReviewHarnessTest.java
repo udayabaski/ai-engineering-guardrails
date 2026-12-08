@@ -1179,6 +1179,7 @@ class ReviewHarnessTest {
       top.run("checkout", "-q", "-b", "feature");
       String forged = "x\ndiff --git a-y b-y\n+z" + Character.toString(0x2028) + "w";
       Files.writeString(repo.resolve("go").resolve(forged), "a\n");
+      Files.writeString(script, "echo changed\n"); // already listed before its mode changes
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "forge");
 
@@ -1191,8 +1192,8 @@ class ReviewHarnessTest {
 
       // A mode-only change keeps the blob but changes the listing, and so the fingerprint.
       String before = git.diff(mergeBase, name -> false);
+      assertThat(before).contains("outside M 100644..100644 ");
       top.run("update-index", "--chmod=+x", "go/build.sh");
-      Files.writeString(script, "echo\n");
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "chmod");
       String after = git.diff(mergeBase, name -> false);
       assertThat(after).contains("outside M 100644..100755 ").isNotEqualTo(before);
