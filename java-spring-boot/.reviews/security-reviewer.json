@@ -1,14 +1,70 @@
 {
   "reviewer" : "security-reviewer",
   "status" : "completed",
-  "summary" : "Round 5 (fb70cf9 on top of approved ad86431). `git diff --name-only ad86431 HEAD` lists only java-spring-boot/docs/reviewer-recall.md and java-spring-boot/src/test/java/example/guardrails/review/ReviewerRecallTest.java; no production code or main-path logic changed (ReviewerRecall.java, ReviewCli.java, RoutingEvaluation.java untouched). The new tests only add assertions and strengthen the safeguards reviewed earlier. (1) ReviewerRecallTest.java:996 theOrderServiceSuiteReachedThroughALinkIsRefused replaces reference/order-service with a symlink and asserts an IOException containing 'symbolic link' and that the scripted model received no user messages, so nothing is sent. (2) ReviewerRecallTest.java:1011 aProjectSrcThatIsALinkIsRefused links the project's src/ to an outside tree holding a 'secret' file and asserts the same refusal with no model calls. Both match the refusal paths in RoutingEvaluation.java:159/175/190. (3) ReviewerRecallTest.java:1027 theEstimateUsesTheConfiguredTemporaryRoot points review.recall.tmpdir at a regular file and asserts that the estimate fails. This proves ReviewCli.java:571-575 really uses the configured root, so the estimate writes nothing under --out. The finally block clears the property, so no state leaks into other tests. (4) ReviewerRecallTest.java:1041 printableKeepsExactlyPrintableAscii pins both edges of the range in ReviewerRecall.java:263-274 (c < 0x20 || c > 0x7e): 0x1f and 0x7f are escaped, and 0x20, 0x21 and 0x7e are kept. This catches an off-by-one that would let DEL or US through, or would escape space or tilde. The doc change at docs/reviewer-recall.md:41-46 only reflows the line breaks. Its wording is the same: non-printable ASCII in 'Sent to' is escaped; a checkout-set base_url/command refuses --run without --trust-endpoints; AI_REVIEW_BASE_URL needs no flag. Lines 47-50 still describe the symlink refusals, including the project path of changed files, and the new tests now cover that case. Offline run `./mvnw -B -q -o test -Dtest=ReviewerRecallTest`: Tests run: 39, Failures: 0, Errors: 0, Skipped: 0.",
-  "findings" : [ ],
-  "unverified_areas" : [ "recall --run against a real provider was not exercised (out of scope and prohibited); only the ScriptedModel path was tested", "Symlink races (TOCTOU) between the link checks and the file reads were not tested dynamically; this was assessed by reading the code in earlier rounds and is unchanged here" ],
+  "summary" : "Final review of the whole branch, origin/main...HEAD at 56cea64. Round 4 (de5f265..56cea64) changes only ReviewHarnessTest.java: go/build.sh's content is now changed in the 'forge' commit, so the file is already in the outside list before the chmod (line 1182), and the test asserts 'outside M 100644..100644' first. No production or harness code changed, so nothing security-relevant changed. ReviewHarnessTest passes offline from a full copy (step5-sec-review/proj4): 51 tests, no failures. Branch summary: in a monorepo, files outside the project that match the registry's hooked protected_paths by their path from the repository root are now CRITICAL, and their diff is appended to the reviewed, fingerprinted diff (Git.java diff/outsideChanges, ReviewPlan.isGate). The fingerprinted diff starts with a list of every outside file (status, modes, blob ids, JSON-quoted name) from `git diff --raw -z --no-abbrev`, so any change outside the project invalidates bound reviews and approvals. No ../ path is ever very low (ReviewPlan.isVeryLow), so an outside change always needs a human. A file renamed across the project boundary is judged by its name on each side (ReviewPlan.insideView), in the gate and in Capacity.within. Git.run keeps stderr out of parsed and fingerprinted output. Git.parse unquotes C-quoted names and strips git's trailing TAB. IndependentReview.changedFiles (IndependentReview.java:538) never reads ../ files. All four findings from rounds 1 and 2 are fixed, and each has a test in this repository.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Git.java",
+    "line" : 35,
+    "category" : "GATE_BYPASS_STDERR_MERGED_INTO_PATHS",
+    "description" : "Before the fix, Git.run merged git's stderr into its output. A tag named after the merge-base sha made git print an ambiguity warning, and that warning was glued onto the first outside file name. A root workflow change was then classified LOW and its diff was left out of the reviewed diff. Fixed: stderr is kept apart.",
+    "recommendation" : "None further.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "passed",
+      "evidence" : "ReviewHarnessTest$OutsideTheProject.aWarningFromGitIsNeverPartOfAName"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
+    "line" : 224,
+    "category" : "TIER_LOWERED_TO_AUTO_MERGE",
+    "description" : "Before the fix, a PR that changed only Markdown outside the project, including a sibling project's AGENTS.md or CLAUDE.md, was VERY_LOW and eligible for auto-merge. Fixed: no ../ path is very low.",
+    "recommendation" : "None further.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "ReviewHarnessTest$OutsideTheProject.anyOtherFileThereKeepsTheChangeFromBeingVeryLow"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
+    "line" : 245,
+    "category" : "CAPACITY_RISK_UNDERCOUNT",
+    "description" : "Before the fix, a file renamed into the project from outside lost its areas in the capacity controller's classification (for example, a rename into config/Security*.java was LOW instead of HIGH). Fixed by insideView.",
+    "recommendation" : "None further.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "passed",
+      "evidence" : "CapacityTest.aFileRenamedAcrossTheProjectBoundaryKeepsItsInsideName"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Git.java",
+    "line" : 182,
+    "category" : "STALE_REVIEW_BINDING",
+    "description" : "Before the fix, the fingerprint did not cover outside files that are not gates, and in the round-2 version it did not cover their modes. A review or approval therefore stayed valid after such a file changed. Fixed: the fingerprinted diff now starts with a listing of every outside file with status, modes and blob ids.",
+    "recommendation" : "None further.",
+    "verification" : {
+      "type" : "integration-test",
+      "status" : "passed",
+      "evidence" : "ReviewHarnessTest$OutsideTheProject.anOutsideNameCannotForgeALineOfTheDiff and aReviewStopsCountingWhenTheRepositorysWorkflowChanges"
+    }
+  } ],
+  "unverified_areas" : [ "Case-insensitive filesystems (CI runs on Linux).", "Submodule (gitlink, mode 160000) entries in the outside listing and at gate paths were not exercised by a test.", "textconv drivers selected by a root .gitattributes (the gate diff has no --no-textconv). I assumed they are not exploitable without git config on the runner.", "An outside listing padded past review.independent.max_input_chars was not run end to end; I assumed it fails closed in enforce mode.", "Git.run neither destroys a git process that times out nor makes its 60-second timeout effective (readAllBytes blocks before waitFor). This predates the branch and was not exploited.", "The auto-merge implementation does not exist yet, so its interaction with these tiers is unverified." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "db159edc622e4b0637591f20eacf19e013665d4f",
-    "base" : "457b8011257c539e4874851d313c0cbad5f3aede",
-    "diff_fingerprint" : "sha256:272b59fe89c9b864762c787d3ffed37f7796cc5aa6f21af8d48baf1bf37e22b4",
-    "recorded_at" : "2026-12-08T04:19:35.273081Z"
+    "commit" : "56cea64dc8d7b16c90ce14cbac86cdb4dc13237e",
+    "base" : "1e7b9c33311ba7e76fa31dc0c86cec213e6176cd",
+    "diff_fingerprint" : "sha256:e3d668f3fbff41573d52f952b6bf4a01530d690e69b89150152792c767343963",
+    "recorded_at" : "2026-12-08T16:35:38.760363Z"
   }
 }
