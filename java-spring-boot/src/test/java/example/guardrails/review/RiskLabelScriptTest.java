@@ -28,6 +28,7 @@ class RiskLabelScriptTest {
   private static final String STUB =
       """
       #!/usr/bin/env bash
+      printf '%s\n' "$*" >> "$STUB/args"
       shift
       method=""; path=""; fields=0
       while [[ $# -gt 0 ]]; do
@@ -75,9 +76,13 @@ class RiskLabelScriptTest {
     Files.writeString(out.resolve("comment.md"), comment);
   }
 
-  private record Run(int exit, List<String> calls, String bodies, String summary) {}
+  private record Run(int exit, List<String> calls, String bodies, String summary, String args) {}
 
   private Run run() throws Exception {
+    return run(Map.of());
+  }
+
+  private Run run(Map<String, String> overrides) throws Exception {
     Path summary = dir.resolve("summary.md");
     ProcessBuilder pb =
         new ProcessBuilder("bash", Path.of("tools/review/risk-label.sh").toString(), out.toString())
@@ -89,16 +94,19 @@ class RiskLabelScriptTest {
     env.put("PR", "1");
     env.put("HEAD_SHA", HEAD);
     env.put("GITHUB_STEP_SUMMARY", summary.toString());
+    env.putAll(overrides);
     Process p = pb.start();
     String log = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     assertThat(p.waitFor(60, TimeUnit.SECONDS)).as(log).isTrue();
     Path calls = stub.resolve("calls");
     Path bodies = stub.resolve("bodies");
+    Path args = stub.resolve("args");
     return new Run(
         p.exitValue(),
         Files.exists(calls) ? Files.readAllLines(calls) : List.of(),
         Files.exists(bodies) ? Files.readString(bodies) : "",
-        Files.exists(summary) ? Files.readString(summary) : "");
+        Files.exists(summary) ? Files.readString(summary) : "",
+        Files.exists(args) ? Files.readString(args) : "");
   }
 
   @Test
@@ -106,7 +114,8 @@ class RiskLabelScriptTest {
     classified("risk:low", MARKER + "\n### Risk tier: low\n");
     respond(
         "GET repos/o/r/issues/1/labels",
-        "[{\"name\": \"risk:high\"}, {\"name\": \"bug\"}, {\"name\": \"risk:low\"}]");
+        "[{\"name\": \"risk:high\"}, {\"name\": \"bug\"}, {\"name\": \"risk:low\"},"
+            + " {\"name\": \"risk:accepted\"}, {\"name\": \"risky\"}]");
     respond(
         "GET repos/o/r/issues/1/comments",
         "[{\"id\": 5, \"user\": {\"login\": \"someone\"}, \"body\": \""
@@ -118,7 +127,10 @@ class RiskLabelScriptTest {
             + " {\"id\": 9, \"user\": {\"login\": \"github-actions[bot]\"}, \"body\": \""
             + MARKER
             + "\\nduplicate\"},"
-            + " {\"id\": 11, \"user\": {\"login\": \"github-actions[bot]\"}, \"body\": \"other\"}]");
+            + " {\"id\": 11, \"user\": {\"login\": \"github-actions[bot]\"}, \"body\": \"other\"},"
+            + " {\"id\": 13, \"user\": {\"login\": \"github-actions[bot]\"}, \"body\": \"quoted:\\n"
+            + MARKER
+            + "\"}]");
 
     Run run = run();
 
@@ -136,6 +148,103 @@ class RiskLabelScriptTest {
     assertThat(run.bodies())
         .isEqualTo(MARKER + "\n### Risk tier: low\n\n<sub>For commit " + HEAD + ".</sub>\n");
     assertThat(run.summary()).contains("Updated the risk tier comment (7): risk:low.");
+    assertThat(run.args())
+        .as("coloured label, and both listings paginated")
+        .contains("api repos/o/r/labels -f name=risk:low -f color=c2e0c6")
+        .contains("api --paginate repos/o/r/issues/1/labels?per_page=100")
+        .contains("api --paginate repos/o/r/issues/1/comments?per_page=100");
+  }
+
+  @Test
+  void eachTierHasItsColour() throws Exception {
+    Map<String, String> colours =
+        Map.of(
+            "very-low", "0e8a16",
+            "low", "c2e0c6",
+            "medium", "fbca04",
+            "high", "d93f0b",
+            "critical", "b60205");
+    respond("GET repos/o/r/issues/1/labels", "[]");
+    respond("GET repos/o/r/issues/1/comments", "[]");
+    for (var tier : colours.entrySet()) {
+      Files.deleteIfExists(stub.resolve("args"));
+      classified("risk:" + tier.getKey(), MARKER + "\n");
+      assertThat(run().args())
+          .contains("-f name=risk:" + tier.getKey() + " -f color=" + tier.getValue() + " ");
+    }
+  }
+
+  @Test
+  void aLabelOrCommentAlreadyGoneIsNotAnError() throws Exception {
+    classified("risk:low", MARKER + "\n");
+    respond("GET repos/o/r/issues/1/labels", "[{\"name\": \"risk:high\"}]");
+    respond(
+        "GET repos/o/r/issues/1/comments",
+        "[{\"id\": 7, \"user\": {\"login\": \"github-actions[bot]\"}, \"body\": \""
+            + MARKER
+            + "\"}, {\"id\": 9, \"user\": {\"login\": \"github-actions[bot]\"}, \"body\": \""
+            + MARKER
+            + "\"}]");
+    fail("DELETE repos/o/r/issues/1/labels/risk:high");
+    fail("DELETE repos/o/r/issues/comments/9");
+
+    Run run = run();
+
+    assertThat(run.exit()).isZero();
+    assertThat(run.calls()).last().isEqualTo("PATCH repos/o/r/issues/comments/7");
+  }
+
+  @Test
+  void unreadableLabelsStillUpdateTheComment() throws Exception {
+    classified("risk:low", MARKER + "\n");
+    fail("GET repos/o/r/issues/1/labels");
+    respond("GET repos/o/r/issues/1/comments", "[]");
+
+    Run run = run();
+
+    assertThat(run.exit()).isZero();
+    assertThat(run.calls()).last().isEqualTo("POST repos/o/r/issues/1/comments");
+    assertThat(run.summary()).contains("Could not list the labels");
+  }
+
+  @Test
+  void aFailedCommentIsReportedNotFailed() throws Exception {
+    classified("risk:low", MARKER + "\n");
+    respond("GET repos/o/r/issues/1/labels", "[]");
+    respond("GET repos/o/r/issues/1/comments", "[]");
+    fail("POST repos/o/r/issues/1/comments");
+    assertThat(run().summary()).contains("Not commented: posting the comment failed.");
+
+    Files.delete(stub.resolve("calls"));
+    fail("GET repos/o/r/issues/1/comments");
+    Run unreadable = run();
+    assertThat(unreadable.exit()).isZero();
+    assertThat(unreadable.summary()).contains("Not commented: the comments could not be read.");
+  }
+
+  @Test
+  void aWriteFailureOutsideAForkStillComments() throws Exception {
+    classified("risk:high", MARKER + "\n");
+    fail("POST repos/o/r/issues/1/labels");
+    respond("GET repos/o/r/issues/1/labels", "[]");
+    respond("GET repos/o/r/issues/1/comments", "[]");
+
+    Run run = run();
+
+    assertThat(run.exit()).isZero();
+    assertThat(run.summary()).contains("Not labelled (risk:high):").doesNotContain("fork");
+    assertThat(run.calls()).last().isEqualTo("POST repos/o/r/issues/1/comments");
+  }
+
+  @Test
+  void badInputsWriteNothing() throws Exception {
+    classified("risk:low", MARKER + "\n");
+    for (var bad :
+        List.of(Map.of("HEAD_SHA", "x"), Map.of("PR", "1; rm -rf /"), Map.of("REPO", "o/r/../x"))) {
+      Run run = run(bad);
+      assertThat(run.exit()).as(bad.toString()).isEqualTo(2);
+      assertThat(run.calls()).as(bad.toString()).isEmpty();
+    }
   }
 
   @Test
@@ -183,25 +292,29 @@ class RiskLabelScriptTest {
   }
 
   @Test
-  void aReadOnlyTokenIsReportedNotFailed() throws Exception {
+  void aForksReadOnlyTokenIsReportedNotFailed() throws Exception {
     classified("risk:high", MARKER + "\n");
     fail("POST repos/o/r/issues/1/labels");
 
-    Run run = run();
+    Run run = run(Map.of("FORK", "true"));
 
     assertThat(run.exit()).isZero();
     assertThat(run.calls())
         .containsExactly(
             "GET repos/o/r/pulls/1", "POST repos/o/r/labels", "POST repos/o/r/issues/1/labels");
-    assertThat(run.summary()).contains("Not labelled: the token cannot write to this pull request");
+    assertThat(run.summary())
+        .contains("Not labelled: a fork's pull request gets a read-only token.");
   }
 
   @Test
   void anUnexpectedLabelOrCommentWritesNothing() throws Exception {
-    classified("risk:none", MARKER + "\n");
-    Run bad = run();
-    assertThat(bad.exit()).isEqualTo(1);
-    assertThat(bad.calls()).containsExactly("GET repos/o/r/pulls/1");
+    for (String label : List.of("risk:none", "risk:lowx", "xrisk:low")) {
+      Files.deleteIfExists(stub.resolve("calls"));
+      classified(label, MARKER + "\n");
+      Run bad = run();
+      assertThat(bad.exit()).as(label).isEqualTo(1);
+      assertThat(bad.calls()).as(label).containsExactly("GET repos/o/r/pulls/1");
+    }
 
     Files.delete(stub.resolve("calls"));
     classified("risk:low", "no marker\n");

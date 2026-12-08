@@ -261,8 +261,8 @@ def ai_review_problems(job: str) -> "list[str]":
 # every way to run pull request code (a variable that spells pr/, a checkout without path: pr), so it
 # is pinned by content as the independent AI review is: any edit needs a reviewed digest update.
 RISK_TIER_JOB_SHA256 = {
-    ".github/workflows/review.yml": "44aff7b980b147834f5b0a7d43c78be1114e715276fda48719cf43c1cc42be26",
-    "java-spring-boot/.github/workflows/review.yml": "89b70c45c12dd9bd8982f40346ef8fcd5d1802abac8fe4bc648723b836a05771",
+    ".github/workflows/review.yml": "af226a1353a1f828adf620510cc9807c3eb32e192a43628cc15a9d6e499aeb58",
+    "java-spring-boot/.github/workflows/review.yml": "abe67218202299c5125bedcf042aba65951d0658cccc37c4eeaa869f5709a07d",
 }
 PERMISSION_LINE = re.compile(r"^\s+[a-z-]+: (?:read|write|none)$")
 YAML_REFERENCE = re.compile(r"(?::|^\s*-)\s+[&*][\w-]+|<<\s*:")
@@ -307,6 +307,33 @@ def permissions_problems(text: str) -> "list[str]":
     return problems
 
 
+def structure_problems(text: str) -> "list[str]":
+    """Rule 13: the workflow is written in the plain block style the line checks read. Outside run:
+    scripts, no flow mapping ({...}, other than ${{ }}), no quoted or complex key, no tab
+    indentation, and every job under jobs: is `  <id>:` alone on its line. Any of these could hide a
+    job or a grant from the checks (a one-line job, "perm\x69ssions", `? permissions`)."""
+    problems = []
+    lines = without_run_blocks(without_comments(text)).splitlines()
+    in_jobs = False
+    for n, line in enumerate(lines, 1):
+        if line.startswith("jobs:"):
+            in_jobs = True
+            continue
+        if line and not line[0].isspace():
+            in_jobs = False
+        if "\t" in line[: len(line) - len(line.lstrip(" \t"))]:
+            problems.append(f"indents with a tab (line {n})")
+        if "{" in line.replace("${{", ""):
+            problems.append(f"uses a flow mapping (line {n}: {line.strip()[:60]})")
+        if re.match(r"^\s*(?:-\s+)?[\"']", line) and re.match(r"^\s*(?:-\s+)?[\"'][^\"']*[\"']\s*:", line):
+            problems.append(f"quotes a key (line {n}: {line.strip()[:60]})")
+        if re.match(r"^\s*[?:](?:\s|$)", line):
+            problems.append(f"uses a complex key (line {n})")
+        if in_jobs and re.match(r"^  \S", line) and not re.match(r"^  [\w-]+:$", line.rstrip()):
+            problems.append(f"declares a job that is not `  <id>:` alone on its line (line {n}: {line.strip()[:60]})")
+    return problems
+
+
 def permission_block(job: str) -> "set[str]":
     """The job's own permissions, as 'scope: level' strings."""
     m = re.search(r"(?m)^    permissions:\s*\n((?:      [^\n]*\n?)*)", without_comments(job))
@@ -338,6 +365,27 @@ def pr_write_problems(job: str) -> "list[str]":
         problems.append(f"has another write permission ({', '.join(sorted(set(others)))})")
     if MODEL_KEY.search(job) or EVERY_SECRET.search(job):
         problems.append("reads a model key or every secret")
+    # It must never fail the check: a failing job with continue-on-error leaves the review.yml call
+    # at success, but a job that hits its own time limit is cancelled, and the call with it. So the
+    # job and every step continue on error, every step has its own limit, and the limits add up to
+    # less than the job's (measured on GitHub, December 2026).
+    clean = without_comments(job)
+    if not re.search(r"(?m)^    continue-on-error: true$", clean):
+        problems.append("does not continue on error at job level, so its failure would fail the check")
+    job_limit = re.search(r"(?m)^    timeout-minutes: (\d+)$", clean)
+    step_limits = []
+    for st in steps(job):
+        st_clean = without_comments(st)
+        limit = re.search(r"(?m)^\s+timeout-minutes: (\d+)$", st_clean)
+        if not limit or not re.search(r"(?m)^\s+continue-on-error: true$", st_clean):
+            problems.append("has a step without its own timeout-minutes and continue-on-error: true "
+                            "(a job timeout cancels the review.yml call)")
+            break
+        step_limits.append(int(limit.group(1)))
+    else:
+        if not job_limit or sum(step_limits) >= int(job_limit.group(1)):
+            problems.append(f"has step limits ({sum(step_limits)} min) that do not fit inside the job's "
+                            f"timeout-minutes ({job_limit.group(1) if job_limit else 'none'})")
     return problems
 
 
@@ -485,6 +533,7 @@ def main() -> int:
             # reach the jobs that run pull request code. Declaring the optional secret is not reading it.
             header = text.split("\njobs:\n", 1)[0]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in permissions_problems(text)]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in structure_problems(text)]
             if re.search(r"(?m)^permissions:\s*write-all\b|^\s+(?:pull-requests|issues):\s*write\b", without_comments(header)):
                 problems.append(f"{wf.relative_to(ROOT)}: grants write to the pull request at workflow level, which "
                                 "reaches every job (grant it to the Risk tier job only)")

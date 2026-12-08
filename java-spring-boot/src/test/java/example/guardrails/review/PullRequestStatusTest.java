@@ -118,6 +118,11 @@ class PullRequestStatusTest {
         .doesNotContain(UNASSIGNED);
     assertThat(PullRequestStatus.code("")).as("never an empty span").isEqualTo("` `");
     assertThat(PullRequestStatus.code(" \t a \n\n b ")).isEqualTo("`a b`");
+    String nbsp = Character.toString(0x00A0);
+    String narrow = Character.toString(0x202F);
+    assertThat(PullRequestStatus.code("a" + nbsp + nbsp + narrow + "b" + nbsp))
+        .as("no-break spaces are spaces too")
+        .isEqualTo("`a b`");
   }
 
   @Test

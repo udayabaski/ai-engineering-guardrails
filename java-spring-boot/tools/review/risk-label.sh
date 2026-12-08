@@ -5,7 +5,9 @@
 # runs anything from the pull request.
 #   tools/review/risk-label.sh OUT_DIR
 # Environment: REPO (owner/name), PR (number), HEAD_SHA (the head the tier was computed for),
-# GH_TOKEN for gh, and optionally GITHUB_STEP_SUMMARY. Needs gh and jq.
+# GH_TOKEN for gh, and optionally FORK ("true" for a fork's pull request) and GITHUB_STEP_SUMMARY.
+# Needs gh and jq. It labels and comments as far as the token allows, says in the summary what it could
+# not do and why, and exits 0 unless its own input is wrong.
 # Without OUT_DIR/label the classification failed: the stale label is removed and the comment says
 # the tier is unavailable, so an old, lower tier never stays on the pull request.
 set -euo pipefail
@@ -34,6 +36,7 @@ fi
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 label=""
+label_failed=0
 if [[ -f "$out/label" ]]; then
   label=$(cat "$out/label")
   [[ "$label" =~ ^risk:(very-low|low|medium|high|critical)$ ]] || { echo "unexpected label: $label" >&2; exit 1; }
@@ -52,13 +55,17 @@ if [[ -n "$label" ]]; then
   gh api "repos/$REPO/labels" -f name="$label" -f color="$color" \
     -f description="Risk tier from guardrails.yaml (review.tiers)" >/dev/null 2>&1 || true
   # Add the new label before removing the old ones: a cancelled run never leaves none.
-  if ! gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" >/dev/null; then
-    note "Not labelled: the token cannot write to this pull request (a fork's or Dependabot's is read-only). Tier: $label."
-    exit 0
+  if ! error=$(gh api "repos/$REPO/issues/$PR/labels" -f "labels[]=$label" 2>&1 >/dev/null); then
+    if [[ "${FORK:-}" == true ]]; then
+      note "Not labelled: a fork's pull request gets a read-only token. Tier: $label."
+      exit 0
+    fi
+    note "Not labelled ($label): $(head -c 200 <<< "$error" | tr -d '\r\n')"
+    label_failed=1
   fi
 fi
 if olds=$(gh api --paginate "repos/$REPO/issues/$PR/labels?per_page=100" \
-  | jq -r '.[].name | select(test("^risk:[a-z-]+$"))'); then
+  | jq -r '.[].name | select(test("^risk:(very-low|low|medium|high|critical)$"))'); then
   for old in $olds; do
     if [[ "$old" != "$label" ]]; then
       gh api -X DELETE "repos/$REPO/issues/$PR/labels/$old" >/dev/null 2>&1 || true # gone already
@@ -70,8 +77,11 @@ fi
 
 # One comment: this workflow's own, found by its author and its first line. Extra ones (two runs
 # that both found none) are removed.
-ids=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
-  | jq -r --arg m "$marker" '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith($m))) | .id')
+if ! ids=$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" \
+  | jq -r --arg m "$marker" '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith($m))) | .id'); then
+  note "Not commented: the comments could not be read."
+  exit 0
+fi
 first=""
 for id in $ids; do
   [[ "$id" =~ ^[0-9]+$ ]] || continue
@@ -82,9 +92,13 @@ for id in $ids; do
   fi
 done
 if [[ -n "$first" ]]; then
-  gh api -X PATCH "repos/$REPO/issues/comments/$first" -F "body=@$body" >/dev/null
-  note "Updated the risk tier comment ($first): ${label:-tier unavailable}."
-else
-  gh api "repos/$REPO/issues/$PR/comments" -F "body=@$body" >/dev/null
+  if gh api -X PATCH "repos/$REPO/issues/comments/$first" -F "body=@$body" >/dev/null; then
+    note "Updated the risk tier comment ($first): ${label:-tier unavailable}."
+  else
+    note "Not commented: updating comment $first failed."
+  fi
+elif gh api "repos/$REPO/issues/$PR/comments" -F "body=@$body" >/dev/null; then
   note "Posted the risk tier comment: ${label:-tier unavailable}."
+else
+  note "Not commented: posting the comment failed."
 fi

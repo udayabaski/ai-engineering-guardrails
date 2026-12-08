@@ -395,6 +395,47 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             out = run(policy_job(old, new))
             self.assertTrue("writes permissions inline" in out or "is not `scope: read|write|none`" in out
                             or "YAML anchor" in out, f"{name}: {out}")
+        for quoted in ('    "permissions": write-all\n', "    'permissions': {pull-requests: write}\n"):
+            out = run(policy_job("    permissions:\n      contents: read\n      pull-requests: read\n", quoted))
+            self.assertIn("writes permissions inline", out, quoted)
+        # Structure a line check cannot read is refused, wherever it is.
+        structure = {
+            "one-line job": ("  risk-tier:\n", "  x: {runs-on: ubuntu-latest, permissions: write-all, steps: [{run: make}]}\n  risk-tier:\n",
+                             "declares a job that is not"),
+            "escaped key": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                            '    "perm\\x69ssions": write-all\n', "quotes a key"),
+            "complex key": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                            "    ? permissions\n    : write-all\n", "uses a complex key"),
+            "flow mapping": ("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    env: {A: b}\n",
+                             "uses a flow mapping"),
+            "tab": ("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n\t   env:\n", "indents with a tab"),
+        }
+        for name, (old, new, problem) in structure.items():
+            self.assertIn(problem, run(policy_job(old, new)), name)
+        self.assertIn("uses a flow mapping", run(policy_job("    runs-on: ubuntu-latest\n",
+                      "    runs-on: ubuntu-latest\n    steps:\n      - with: {a: b}\n")))
+        # Run scripts are shell, not YAML: braces there are fine.
+        self.assertNotIn("flow mapping", run(policy_job('          raw="$RUNNER_TEMP/reviews-raw.jsonl"\n',
+                                                         '          raw="$RUNNER_TEMP/reviews-raw.jsonl"; f() { :; }\n')))
+        # A copy of the job in a workflow the pin does not list is still pinned (as changed).
+        t, a = shipped.index("  risk-tier:\n"), shipped.index("  ai-review:\n")
+        label_wf = ("name: Label\non:\n  workflow_call:\npermissions:\n  contents: read\njobs:\n" + shipped[t:a])
+        ci_label = ci.replace("  report:\n", "  label:\n    uses: ./.github/workflows/label.yml\n    permissions:\n"
+                              "      contents: read\n      pull-requests: write\n  report:\n", 1)
+        self.assertIn("label.yml: job risk-tier (Risk tier) changed",
+                      self.run_main({".github/workflows/ci.yml": ci_label, ".github/workflows/review.yml": shipped,
+                                     ".github/workflows/label.yml": label_wf}))
+        # Never fail the check: every step has its own limit inside the job's.
+        self.assertIn("(Risk tier) has a step without its own timeout-minutes",
+                      run(tier_job("        timeout-minutes: 3\n        continue-on-error: true\n        with:\n",
+                                   "        continue-on-error: true\n        with:\n")))
+        self.assertIn("(Risk tier) has a step without its own timeout-minutes",
+                      run(tier_job("        timeout-minutes: 12\n        continue-on-error: true\n",
+                                   "        timeout-minutes: 12\n")))
+        self.assertIn("(Risk tier) has step limits (26 min) that do not fit inside the job's timeout-minutes (26)",
+                      run(tier_job("    timeout-minutes: 30\n", "    timeout-minutes: 26\n")))
+        self.assertIn("(Risk tier) does not continue on error at job level",
+                      run(tier_job("    continue-on-error: true\n    permissions:\n", "    permissions:\n")))
         anchored = tier_job("    permissions:\n", "    permissions: &prw\n")
         self.assertIn("YAML anchor", run(anchored))
         merged = policy_job("    permissions:\n      contents: read\n      pull-requests: read\n",

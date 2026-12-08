@@ -307,11 +307,13 @@ the classifier or the script. The reasons quote the pull request's paths and lin
 inline code span with control, format and private-use characters removed, cut at 200 characters:
 nothing in it renders (no mention, link, image or HTML).
 
-The script labels only the pull request's current head (a re-run of an older run changes nothing),
+Only the five `risk:` tier labels are touched; a team's own `risk:...` labels are left alone. The
+script labels only the pull request's current head (a re-run of an older run changes nothing),
 adds the new label before removing the old one, keeps a single comment, and when classifying fails
 removes the stale label and says the tier is unavailable, so an old, lower tier never stays on the
-pull request. Its summary says what it did, or why it did not (a fork's or Dependabot's read-only
-token, an older base commit).
+pull request. Its summary says what it did, or why it did not (a fork's read-only token, an API
+error, an older base commit). If the job fails before labelling (the pull request cannot be read),
+the previous label stays; the comment names the commit it describes.
 
 The validator (rule 13) keeps it this way: only a job running `review.sh pr-status` from the base
 commit may hold the permission, with no cache, no token left in a checkout, no other write
@@ -319,8 +321,12 @@ permission and no model key; every `permissions:` block must be plain `scope: re
 lines; and the job is pinned by digest (`RISK_TIER_JOB_SHA256`), so any edit to it needs a reviewed
 update, as for the independent AI review.
 
-It explains and never decides: every step, and the job, continue on error within their own time
-limits, and the Risk policy and Review coverage jobs still judge the change. It costs one more build
+It explains and never decides, so it never fails the required check. Measured on GitHub (December
+2026): inside a reusable workflow, a failing job with `continue-on-error: true` leaves the caller's
+result at success, and so does a step that hits its own `timeout-minutes` under `continue-on-error`;
+but a job that hits the job's limit is cancelled, and the caller sees `cancelled`. So every step has
+its own limit and continues on error, the limits add up to less than the job's, and the validator
+checks all three. The Risk policy and Review coverage jobs still judge the change. It costs one more build
 of the harness per push (no Maven cache, as in every job that judges a pull request). The label is
 advisory metadata: anyone with triage access can change it, and no check reads it.
 

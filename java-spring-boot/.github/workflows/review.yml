@@ -208,15 +208,19 @@ jobs:
       contents: read
       pull-requests: write
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Above the steps' limits (26 min): a job that hits its own limit is cancelled, and a cancelled
+    # job fails the review.yml call even with continue-on-error; a step's limit does not.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
         continue-on-error: true
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.base.sha }}
           path: trusted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 4
         continue-on-error: true
         with:
           persist-credentials: false
@@ -224,6 +228,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           path: pr
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        timeout-minutes: 4
         continue-on-error: true
         with:
           distribution: temurin
@@ -253,8 +258,9 @@ jobs:
           fi
           cat "$OUT/comment.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Label and comment
-        # Also after a failed classification: the script then removes the stale label.
-        if: always()
+        # Also after a failed classification (the script then removes the stale label), but not in a
+        # cancelled run: a newer push supersedes it.
+        if: ${{ !cancelled() }}
         working-directory: trusted
         timeout-minutes: 3
         continue-on-error: true
@@ -263,6 +269,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FORK: ${{ github.event.pull_request.head.repo.fork }}
           OUT: ${{ runner.temp }}/risk-tier
         run: |
           if [[ ! -f tools/review/risk-label.sh ]]; then
