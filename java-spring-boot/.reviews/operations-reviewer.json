@@ -1,42 +1,14 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Round 5 (final). The round-4 LOW is fixed. capacity.json now records last_complete_reading = decision.at() (ReviewCli.java:571), and the next run rebuilds Memory.lastReading from that field, falling back to generated_at for older state files (ReviewCli.java:545-550). generated_at is still `now`, so capacity-status.sh's staleness check is unchanged. CapacityTest.incompleteRunsDoNotBridgeTheGapAcrossRuns sends six command runs through the real state file; I re-ran CapacityTest and it passes. Earlier rounds closed the rest: the broken root workflow line, now guarded by validator rule 12; cancelled and skipped runs in the failure rate; weekend staleness; diffs only inside the window; status-script exit codes; pagination; default-branch-only state; recovery needing a minimum number of readings and restarting after a gap; degraded readings tighten but never relax; and the window read with the YAML parser. I have no open findings in the operations area.",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Capacity.java",
-    "line" : 307,
-    "category" : "RECOVERY_NOT_RESTARTED_ON_DEGRADED_READING",
-    "description" : "Fixed (round 3). Before the fix, a degraded reading at or above recovery_below while recovering kept the old recovery window open, because THROTTLE and RECOVERING have the same rank, so the next complete reading could resume normal concurrency. onIncompleteData now returns the restarting THROTTLE decision.",
-    "recommendation" : "None; keep the regression test.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "CapacityTest"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewCli.java",
-    "line" : 545,
-    "category" : "GAP_RULE_STATE_NOT_PERSISTED",
-    "description" : "Fixed (round 4). Before the fix, the next run took lastReading from generated_at (the run time), so hourly degraded readings bridged the 180-minute gap rule across runs. capacity.json now records last_complete_reading, and the next run reads it.",
-    "recommendation" : "None; keep the regression test.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "CapacityTest"
-    }
-  } ],
-  "unverified_areas" : [ "I did not see an actual GitHub-hosted run (capacity.yml is not on the default branch), so the runner's GNU date, artifact upload and download over 30 days and the job summary were not observed; the coordinator ran the workflow steps locally against the live repository.", "API cost under real load (hourly every day, about one call per PR in the window plus one per CI run in 24 hours, against GITHUB_TOKEN's 1000 per hour) was not measured.", "I did not rerun the generator end to end for each profile; it is unchanged since round 1, and I reviewed it by reading the code." ],
+  "summary" : "Confirmed: nothing operational changed in ff2bbcb. `git diff 708fd5b HEAD --stat` touches only WorkflowPermissionsTest.java, with 30 lines of test fixtures added. No workflow, risk-label.sh, validator or pom.xml change, so the risk-tier job, its digest, the step limits (26 min) inside the job limit (30 min), continue-on-error at job and step level, and the script are as approved in rounds 4 to 6. python3 -I scripts/validate-configurations.py passes (rc=0). For the whole label change (eb16886..HEAD), the verdict is unchanged. The job cannot fail the required Engineering Guardrails Gate (measured on PR #38: job and step failures and step timeouts are absorbed, and only a job timeout fails the call, which the step limits prevent). It runs no pull request code where it can write. It is idempotent across re-runs and pushes: it labels only the current head, adds before removing, keeps the old label when the add fails, keeps one comment and removes extras, and paginates its listings. Its summary states every outcome. The cost is one more uncached harness build per push, which is documented.",
+  "findings" : [ ],
+  "unverified_areas" : [ "Whether pull-requests: write is enough for POST /repos/{repo}/labels (coloured creation). A failure is reported and keeps the old label, and it cannot affect the gate. The first real same-repository run will settle it.", "The PR #38 continue-on-error and timeout results are as relayed by the coordinator. I did not see the run logs myself.", "Whether 4 minutes of headroom between the step limits (26) and the job limit (30) covers job setup, action download and post-step cleanup on a slow runner. I did not measure it.", "WorkflowPermissionsTest, RiskLabelScriptTest, PullRequestStatusTest and the Maven build were not run (Maven not run). risk-label.sh was exercised only with an ad hoc stub gh in earlier rounds.", "Runtime cost of the extra uncached harness build per push was not measured.", "I did not generate and validate a template project with scripts/new-java-project.sh --profile enterprise end to end." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "3cd05ac1dc85c7bf7d531effb89b35f8c123676f",
-    "base" : "65614efb2afdffcaea335806a19b4c8a800b79d0",
-    "diff_fingerprint" : "sha256:f950891a3f884e42802deeda167ed9777a83d3b34ba6443bb988c1e60bd671a9",
-    "recorded_at" : "2026-12-07T18:08:03.842516Z"
+    "commit" : "52cb72ef5825230ffc8d35fb47e1d6a0bbeeb179",
+    "base" : "a48c2194fcc4c27ae033c296c3c7e3206d5e069f",
+    "diff_fingerprint" : "sha256:52a3c38fb38595c4dcbe39415cb76705fb8fc028c9495b8396ad8ff97c999f61",
+    "recorded_at" : "2026-12-09T00:41:00.810802Z"
   }
 }
