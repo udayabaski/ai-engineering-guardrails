@@ -202,6 +202,90 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 7
+  risk-tier:
+    name: Risk tier
+    # Shows the change's tier on the pull request: a risk:<tier> label and one comment, updated on
+    # every push. The base commit's harness and guardrails.yaml classify the pull request's project as
+    # data, and the base commit's tools/review/risk-label.sh applies the result, so a pull request
+    # cannot pick its own label and no pull request code runs in the only job that can write to the
+    # pull request. It explains; the Risk policy and Review coverage jobs decide, so it never fails the
+    # check: every step and the job continue on error, with step limits inside the job's. A fork's
+    # pull request gets a read-only token: the tier is then only in this job's summary.
+    if: github.event_name == 'pull_request'
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    # Above the steps' limits (26 min): a job that hits its own limit is cancelled, and a cancelled
+    # job fails the review.yml call even with continue-on-error; a step's limit does not.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 4
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        timeout-minutes: 4
+        continue-on-error: true
+        with:
+          distribution: temurin
+          java-version: '25'
+          # No Maven cache: this job can write to the pull request and must not run anything a pull
+          # request job wrote.
+      - name: Classify
+        working-directory: trusted/java-spring-boot
+        timeout-minutes: 12
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          OUT: ${{ runner.temp }}/risk-tier
+        run: |
+          mkdir -p "$OUT"
+          # A base commit from before this job has no pr-status command.
+          if ! grep -q 'pr-status' tools/review/review.sh; then
+            echo "Not shown: the base commit predates the risk tier on pull requests." >> "$GITHUB_STEP_SUMMARY"
+            touch "$OUT/predates"
+            exit 0
+          fi
+          if ! { tools/review/review.sh build && tools/review/review.sh pr-status --base "origin/$BASE_REF" \
+                 --project "$GITHUB_WORKSPACE/pr/java-spring-boot" --out "$OUT"; }; then
+            rm -f "$OUT/label"
+            echo "Not classified: building the harness or classifying failed; see this step's log." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat "$OUT/comment.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Label and comment
+        # Also after a failed classification (the script then removes the stale label), but not in a
+        # cancelled run: a newer push supersedes it.
+        if: ${{ !cancelled() }}
+        working-directory: trusted/java-spring-boot
+        timeout-minutes: 3
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FORK: ${{ github.event.pull_request.head.repo.fork }}
+          OUT: ${{ runner.temp }}/risk-tier
+        run: |
+          if [[ ! -f tools/review/risk-label.sh ]]; then
+            echo "Not labelled: the base commit predates tools/review/risk-label.sh." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash tools/review/risk-label.sh "$OUT"
   ai-review:
     name: Independent AI review
     # Each reviewer the risk plan requires runs against the model in guardrails.yaml

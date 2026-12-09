@@ -1,70 +1,14 @@
 {
   "reviewer" : "security-reviewer",
   "status" : "completed",
-  "summary" : "Final review of the whole branch origin/main...HEAD at 9c3bf64. Round 5 (56cea64..HEAD) changes no harness code. 00373ee only re-records the test and security reviews in .reviews/. 9c3bf64 changes only ReviewHarnessTest.theRepositorysGatesAreCritical: ../scripts/new-java-project.sh is expected CRITICAL only when the registry has framework_protected_paths, and LOW otherwise. That LOW is the intended behaviour. The gates are exactly the registry's hooked paths, read from /protected_paths and /framework_protected_paths at ReviewPlan.java:68. scripts/new-java-project.sh:104 removes the framework section, so the framework's own scripts/ is no longer part of a generated project. A team's own root scripts/ is unknown to that registry, so it is still never very low (ReviewPlan.isVeryLow rejects every ../ path) and needs a human. Its blob and mode are in the fingerprinted outside listing, so it invalidates bound reviews. A team that wants it treated as a gate adds it to protected_paths. Verified offline: ReviewHarnessTest passes with the framework registry, from a full copy at step5-sec-review/proj5. With the framework section stripped exactly as the generator does, the 11 ReviewHarnessTest$OutsideTheProject tests pass. Branch summary (unchanged since round 4): in a monorepo, outside files that match the registry's hooked gates by their path from the repository root are CRITICAL, and their diff is reviewed and fingerprinted. Every outside file is listed with status, modes, blob ids and a JSON-quoted name, so a name cannot forge a diff line. No ../ path is ever very low. A file renamed across the project boundary is judged by its name on each side, in the gate and in Capacity.within. Git.run keeps stderr out of parsed output. IndependentReview never reads ../ files. All four findings from earlier rounds are fixed, and each has a test in this repository.",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Git.java",
-    "line" : 35,
-    "category" : "GATE_BYPASS_STDERR_MERGED_INTO_PATHS",
-    "description" : "Before the fix, Git.run merged git's stderr into its output. A tag named after the merge-base sha made git print an ambiguity warning, and that warning was glued onto the first outside file name. A root workflow change was then classified LOW and its diff was left out of the reviewed diff. Fixed: stderr is kept apart.",
-    "recommendation" : "None further.",
-    "verification" : {
-      "type" : "integration-test",
-      "status" : "passed",
-      "evidence" : "ReviewHarnessTest$OutsideTheProject.aWarningFromGitIsNeverPartOfAName"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "MEDIUM",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
-    "line" : 224,
-    "category" : "TIER_LOWERED_TO_AUTO_MERGE",
-    "description" : "Before the fix, a PR that changed only Markdown outside the project, including a sibling project's AGENTS.md or CLAUDE.md, was VERY_LOW and eligible for auto-merge. Fixed: no ../ path is very low.",
-    "recommendation" : "None further.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "ReviewHarnessTest$OutsideTheProject.anyOtherFileThereKeepsTheChangeFromBeingVeryLow"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
-    "line" : 245,
-    "category" : "CAPACITY_RISK_UNDERCOUNT",
-    "description" : "Before the fix, a file renamed into the project from outside lost its areas in the capacity controller's classification (for example, a rename into config/Security*.java was LOW instead of HIGH). Fixed by insideView.",
-    "recommendation" : "None further.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "passed",
-      "evidence" : "CapacityTest.aFileRenamedAcrossTheProjectBoundaryKeepsItsInsideName"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Git.java",
-    "line" : 182,
-    "category" : "STALE_REVIEW_BINDING",
-    "description" : "Before the fix, the fingerprint did not cover outside files that are not gates, nor their modes. A review or approval therefore stayed valid after such a file changed. Fixed: the fingerprinted diff starts with a listing of every outside file with status, modes and blob ids.",
-    "recommendation" : "None further.",
-    "verification" : {
-      "type" : "integration-test",
-      "status" : "passed",
-      "evidence" : "ReviewHarnessTest$OutsideTheProject.anOutsideNameCannotForgeALineOfTheDiff and aReviewStopsCountingWhenTheRepositorysWorkflowChanges"
-    }
-  } ],
-  "unverified_areas" : [ "Case-insensitive filesystems (CI runs on Linux).", "Submodule (gitlink, mode 160000) entries in the outside listing and at gate paths were not exercised by a test.", "textconv drivers selected by a root .gitattributes (the gate diff has no --no-textconv). I assumed they are not exploitable without git config on the runner.", "An outside listing padded past review.independent.max_input_chars was not run end to end; I assumed it fails closed in enforce mode.", "Git.run neither destroys a git process that times out nor makes its 60-second timeout effective. This predates the branch.", "The contents of the re-recorded .reviews/*.json bindings were not checked against a fresh fingerprint; the recorder owns that check.", "The full test suite of a project actually generated by scripts/new-java-project.sh was not run. Only ReviewHarnessTest$OutsideTheProject was run, with the framework section stripped from guardrails.yaml.", "The auto-merge implementation does not exist yet." ],
+  "summary" : "Round 7, whole label change (git diff eb16886 HEAD). Confirmed: ff2bbcb adds 30 lines to WorkflowPermissionsTest.everyGrantOutsideTheRiskTierJobIsReported and changes nothing else. The four new negative fixtures are: the review.yml call outside ci.yml, a call of not-review.yml, a remote org/repo review.yml@sha call, and 'review.sh pr-status' in the job name rather than its steps. Each is reported as expected. This pins the ci.yml-only exemption and the steps-only match in grantProblems. WorkflowPermissionsTest passes on a copy of HEAD (4 tests, mvnw -o). Earlier rounds' conclusions stand. The risk-tier job runs no pull request code: base harness and risk-label.sh from trusted/, pr/ read as data, no cache, persist-credentials false, GH_TOKEN only in the Label step. risk-label.sh validates its inputs, touches only the five tier labels and numeric bot-comment ids, and labels only the current head. Reasons are inert code spans. No gate reads risk:* labels or bot comments. PR write is limited to review.yml:risk-tier and ci.yml's allow-listed call, checked both by the line-based validator (digest-pinned job) and by a real-parser cross-check. No findings.",
+  "findings" : [ ],
+  "unverified_areas" : [ "GitHub's own workflow YAML parser was not exercised live: the cross-check assumes that whatever snakeyaml-engine and the line checks both accept, GitHub reads the same way", "The measured continue-on-error and timeout behaviour on GitHub (PR #38) was taken as reported, not reproduced" ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "9c3bf643299fa6f8d7dfb31fe5854f5d11774ff2",
-    "base" : "1e7b9c33311ba7e76fa31dc0c86cec213e6176cd",
-    "diff_fingerprint" : "sha256:5e79a11ccdf658834ff8365c7e8018572f6a844d3514723b7a478a162a083074",
-    "recorded_at" : "2026-12-08T16:58:13.493025Z"
+    "commit" : "52cb72ef5825230ffc8d35fb47e1d6a0bbeeb179",
+    "base" : "a48c2194fcc4c27ae033c296c3c7e3206d5e069f",
+    "diff_fingerprint" : "sha256:52a3c38fb38595c4dcbe39415cb76705fb8fc028c9495b8396ad8ff97c999f61",
+    "recorded_at" : "2026-12-09T00:41:00.113961Z"
   }
 }

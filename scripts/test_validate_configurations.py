@@ -239,7 +239,7 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("no longer runs the base commit's harness", out)
         self.assertIn("runs a step in the pull request's checkout", out)
         no_project = shipped[:ai] + shipped[ai:].replace("--project", "--repo", 1)
-        self.assertIn("reviews the pull request's project as data",
+        self.assertIn("reads the pull request's project as data",
                       self.run_main({".github/workflows/review.yml": no_project}))
         # A comment naming the base commit does not stand in for checking it out.
         commented = shipped[:ai] + shipped[ai:].replace(
@@ -316,6 +316,204 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         inherit = ci.replace("      AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}", "    secrets: inherit", 1)
         self.assertIn("exposes every secret",
                       self.run_main({".github/workflows/ci.yml": inherit, ".github/workflows/review.yml": review}))
+
+    def test_only_the_risk_tier_job_may_write_to_the_pull_request(self):
+        root = Path(__file__).resolve().parents[1]
+        ci = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        shipped = (root / ".github/workflows/review.yml").read_text(encoding="utf-8")
+
+        def run(review: str, ci_text: str = ci) -> str:
+            return self.run_main({".github/workflows/ci.yml": ci_text, ".github/workflows/review.yml": review})
+
+        def tier_job(old: str, new: str) -> str:
+            t, a = shipped.index("name: Risk tier"), shipped.index("name: Independent AI review")
+            self.assertIn(old, shipped[t:a])
+            return shipped[:t] + shipped[t:a].replace(old, new) + shipped[a:]
+
+        def policy_job(old: str, new: str) -> str:
+            p = shipped.index("name: Risk policy")
+            self.assertIn(old, shipped[p:])
+            return shipped[:p] + shipped[p:].replace(old, new, 1)
+
+        clean = run(shipped)
+        self.assertNotIn("Risk tier", clean)
+        self.assertNotIn("write to the pull request", clean)
+        self.assertNotIn("permissions", clean)
+        # The job is pinned: any edit, even one no pattern anticipates, needs a reviewed digest.
+        sneaky = tier_job('          bash tools/review/risk-label.sh "$OUT"\n',
+                          '          bash tools/review/risk-label.sh "$OUT"\n          D=p; bash "$GITHUB_WORKSPACE/${D}r/x.sh"\n')
+        self.assertIn("job risk-tier (Risk tier) changed; it can write to the pull request", run(sneaky))
+        unpathed = tier_job("          ref: ${{ github.event.pull_request.head.sha }}\n          path: pr\n",
+                            "          ref: ${{ github.event.pull_request.head.sha }}\n")
+        self.assertIn("(Risk tier) changed", run(unpathed))
+        # The pattern checks, each on its own.
+        self.assertIn("(Risk tier) no longer checks out the base commit",
+                      run(tier_job("github.event.pull_request.base.sha", "github.sha")))
+        in_pr = run(tier_job("working-directory: trusted", "working-directory: pr"))
+        self.assertIn("(Risk tier) no longer runs the base commit's harness", in_pr)
+        self.assertIn("(Risk tier) runs a step in the pull request's checkout", in_pr)
+        self.assertIn("(Risk tier) runs a step in the pull request's checkout",
+                      run(tier_job('          mkdir -p "$OUT"\n',
+                                   '          mkdir -p "$OUT"\n          (cd "$GITHUB_WORKSPACE/pr" && make)\n')))
+        self.assertIn("(Risk tier) no longer reads the pull request's project as data",
+                      run(tier_job("--project", "--repo")))
+        self.assertIn("(Risk tier) restores a cache",
+                      run(tier_job("java-version: '25'\n", "java-version: '25'\n          cache: maven\n")))
+        self.assertIn("(Risk tier) restores a cache",
+                      run(tier_job("      - name: Classify\n",
+                                   "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4\n"
+                                   "        with:\n          path: ~/.m2\n          key: m2\n      - name: Classify\n")))
+        self.assertIn("(Risk tier) leaves a token in a checkout",
+                      run(tier_job("          persist-credentials: false\n          fetch-depth: 0\n",
+                                   "          fetch-depth: 0\n")))
+        self.assertIn("(Risk tier) has another write permission (contents)",
+                      run(tier_job("      contents: read\n      pull-requests: write\n",
+                                   "      contents: write\n      pull-requests: write\n")))
+        self.assertIn("(Risk tier) reads a model key",
+                      run(tier_job("          GH_TOKEN: ${{ github.token }}\n",
+                                   "          GH_TOKEN: ${{ github.token }}\n          K: ${{ secrets.AI_REVIEW_API_KEY }}\n")))
+        # Any other job: the policy job runs the pull request's harness.
+        for grant in ("      pull-requests: write\n", "      issues: write\n", "        pull-requests: write\n"):
+            self.assertIn("job policy (Risk tier) can write to the pull request",
+                          run(policy_job("      pull-requests: read\n", grant)), grant)
+        self.assertIn("job policy (Risk tier) can write to the pull request",
+                      run(policy_job("      pull-requests: read\n", "      pull-requests: write  # review.sh pr-status\n")))
+        # Shapes a line check would miss are refused outright.
+        shapes = {
+            "flow mapping": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                             "    permissions: {contents: read, pull-requests: write}\n"),
+            "write-all": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                          "    permissions: write-all\n"),
+            "quoted write-all": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                                 '    permissions: "write-all"\n'),
+            "quoted value": ("      pull-requests: read\n", '      pull-requests: "write"\n'),
+            "quoted key": ("      pull-requests: read\n", '      "pull-requests": write\n'),
+            "alias": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                      "    permissions: *tier\n"),
+        }
+        for name, (old, new) in shapes.items():
+            out = run(policy_job(old, new))
+            self.assertTrue("writes permissions inline" in out or "is not `scope: read|write|none`" in out
+                            or "YAML anchor" in out, f"{name}: {out}")
+        for quoted in ('    "permissions": write-all\n', "    'permissions': {pull-requests: write}\n"):
+            out = run(policy_job("    permissions:\n      contents: read\n      pull-requests: read\n", quoted))
+            self.assertIn("writes permissions inline", out, quoted)
+        # Structure a line check cannot read is refused, wherever it is.
+        structure = {
+            "one-line job": ("  risk-tier:\n", "  x: {runs-on: ubuntu-latest, permissions: write-all, steps: [{run: make}]}\n  risk-tier:\n",
+                             "declares a job that is not"),
+            "escaped key": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                            '    "perm\\x69ssions": write-all\n', "quotes a key"),
+            "complex key": ("    permissions:\n      contents: read\n      pull-requests: read\n",
+                            "    ? permissions\n    : write-all\n", "uses a complex key"),
+            "flow mapping": ("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    env: {A: b}\n",
+                             "uses a flow mapping"),
+            "tab": ("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n\t   env:\n", "indents with a tab"),
+        }
+        for name, (old, new, problem) in structure.items():
+            self.assertIn(problem, run(policy_job(old, new)), name)
+        node_properties = {
+            "tag on the key": "    !!str permissions: write-all\n",
+            "anchor on the key": "    &p permissions: write-all\n",
+            "tag on the value": "    permissions: !!str write-all\n",
+        }
+        for name, shape in node_properties.items():
+            out = run(policy_job("    permissions:\n      contents: read\n      pull-requests: read\n", shape))
+            self.assertTrue("not a plain `key: value`" in out or "YAML anchor" in out or "writes permissions inline" in out,
+                            f"{name}: {out}")
+        self.assertIn("not a plain `key: value`", run(policy_job("    permissions:\n      contents: read\n      pull-requests: read\n",
+                                                                "    !!str permissions: write-all\n")))
+        for value in ("    runs-on: !!str ubuntu-latest\n", "    runs-on: *runner\n", "    runs-on: &r ubuntu-latest\n"):
+            out = run(policy_job("    runs-on: ubuntu-latest\n", value))
+            self.assertIn("not a plain `key: value`", out, value)
+        # A `key: |` inside a multi-line quoted string must not hide what follows it.
+        for key in ("    !!str permissions: write-all\n", "    &p permissions: write-all\n",
+                    '    "perm\\x69ssions": write-all\n'):
+            for opening in ('    environment: "x\n   foo: |\n     y"\n', "    environment: 'x\n   foo: |\n     y'\n",
+                            '    environment: "x\\"\n   foo: |\n     y"\n'):
+                hidden = policy_job("    permissions:\n      contents: read\n      pull-requests: read\n", opening + key)
+                self.assertIn("has a quoted value that does not end on its line", run(hidden), opening + key)
+        # A block scalar on a list item ends at its key's column: sibling keys are read.
+        sibling = policy_job("      - run: mkdir -p \"$RUNNER_TEMP/review-report\"\n",
+                             "      - run: |\n          echo\n        with: {a: b}\n        env: &e\n          A: !!str x\n")
+        out = run(sibling)
+        self.assertIn("uses a flow mapping", out)
+        self.assertIn("not a plain `key: value`", out)
+        # Flow sequences are read element by element.
+        for needs in ("    needs: [evidence, {a: b}]\n", "    needs: [!!str evidence]\n", "    needs: [evidence, *x]\n"):
+            self.assertIn("flow sequence element", run(policy_job("    runs-on: ubuntu-latest\n",
+                                                                  "    runs-on: ubuntu-latest\n" + needs)), needs)
+        for item in ("      - !!str evidence\n", "      - ? evidence\n", "      - &a evidence\n", "      - *a\n"):
+            self.assertIn("not a plain `key: value`", run(policy_job("    runs-on: ubuntu-latest\n",
+                          "    runs-on: ubuntu-latest\n    needs:\n" + item)), item)
+        self.assertNotIn("does not end on its line", run(policy_job("    runs-on: ubuntu-latest\n",
+                         "    runs-on: ubuntu-latest\n    env:\n      A: \"a \\\" b\"\n      B: 'it''s'\n")))
+        self.assertIn("quotes a key", run(policy_job("      - uses: actions/checkout@",
+                                                     '      - "uses": actions/checkout@')))
+        self.assertIn("indents with a tab", run(policy_job("    runs-on: ubuntu-latest\n",
+                                                           "    runs-on: ubuntu-latest\n  \t  env:\n")))
+        # A brace inside a value is not a flow mapping: one-line scripts and quoted strings are fine.
+        fine = policy_job("      - run: mkdir -p \"$RUNNER_TEMP/review-report\"\n",
+                          "      - run: mkdir -p \"${RUNNER_TEMP}/review-report\"\n        env:\n          A: 'x{y'\n")
+        self.assertNotIn("flow mapping", run(fine))
+        self.assertNotIn("not a plain", run(fine))
+        self.assertIn("uses a flow mapping", run(policy_job("    runs-on: ubuntu-latest\n",
+                                                            "    runs-on: ubuntu-latest\n    needs: [{a: b}]\n")))
+        self.assertIn("uses a flow mapping", run(policy_job("    runs-on: ubuntu-latest\n",
+                      "    runs-on: ubuntu-latest\n    steps:\n      - with: {a: b}\n")))
+        # Run scripts are shell, not YAML: braces there are fine.
+        self.assertNotIn("flow mapping", run(policy_job('          raw="$RUNNER_TEMP/reviews-raw.jsonl"\n',
+                                                         '          raw="$RUNNER_TEMP/reviews-raw.jsonl"; f() { :; }\n')))
+        # A copy of the job in a workflow the pin does not list is still pinned (as changed).
+        t, a = shipped.index("  risk-tier:\n"), shipped.index("  ai-review:\n")
+        label_wf = ("name: Label\non:\n  workflow_call:\npermissions:\n  contents: read\njobs:\n" + shipped[t:a])
+        ci_label = ci.replace("  report:\n", "  label:\n    uses: ./.github/workflows/label.yml\n    permissions:\n"
+                              "      contents: read\n      pull-requests: write\n  report:\n", 1)
+        self.assertIn("label.yml: job risk-tier (Risk tier) changed",
+                      self.run_main({".github/workflows/ci.yml": ci_label, ".github/workflows/review.yml": shipped,
+                                     ".github/workflows/label.yml": label_wf}))
+        # Never fail the check: every step has its own limit inside the job's.
+        self.assertIn("(Risk tier) has a step without its own timeout-minutes",
+                      run(tier_job("        timeout-minutes: 3\n        continue-on-error: true\n        with:\n",
+                                   "        continue-on-error: true\n        with:\n")))
+        self.assertIn("(Risk tier) has a step without its own timeout-minutes",
+                      run(tier_job("        timeout-minutes: 12\n        continue-on-error: true\n",
+                                   "        timeout-minutes: 12\n")))
+        self.assertIn("(Risk tier) has step limits (26 min) that do not fit inside the job's timeout-minutes (26)",
+                      run(tier_job("    timeout-minutes: 30\n", "    timeout-minutes: 26\n")))
+        self.assertIn("(Risk tier) does not continue on error at job level",
+                      run(tier_job("    continue-on-error: true\n    permissions:\n", "    permissions:\n")))
+        anchored = tier_job("    permissions:\n", "    permissions: &prw\n")
+        self.assertIn("YAML anchor", run(anchored))
+        merged = policy_job("    permissions:\n      contents: read\n      pull-requests: read\n",
+                            "    permissions:\n      <<: *prw\n")
+        self.assertIn("YAML anchor", run(merged))
+        # At workflow level, in any shape.
+        for top in ("permissions:\n  contents: read\n  pull-requests: write\n",
+                    "permissions:\n  contents: read\n  issues: write\n",
+                    "permissions:\n    contents: read\n    pull-requests: write\n",
+                    "permissions: write-all\n",
+                    "permissions: {contents: read, pull-requests: write}\n"):
+            edited = shipped.replace("permissions:\n  contents: read\njobs:\n", top + "jobs:\n", 1)
+            self.assertNotEqual(edited, shipped)
+            out = run(edited)
+            self.assertTrue("grants write to the pull request at workflow level" in out
+                            or "writes permissions inline" in out, f"{top!r}: {out}")
+        # ci.yml grants it only to its call of review.yml, and no more than that.
+        java = ci.replace("    uses: ./.github/workflows/java-spring-boot.yml\n",
+                          "    uses: ./.github/workflows/java-spring-boot.yml\n    permissions:\n"
+                          "      contents: read\n      pull-requests: write\n", 1)
+        self.assertIn("job java (Risk tier) can write to the pull request", run(shipped, java))
+        block = "      contents: read\n"
+        self.assertIn(block, ci)
+        wider = ci.replace("      pull-requests: write\n", "      pull-requests: write\n      issues: write\n", 1)
+        self.assertIn("job review grants review.yml more than", run(shipped, wider))
+        contents = ci.replace("    uses: ./.github/workflows/review.yml\n    permissions:\n      contents: read\n",
+                              "    uses: ./.github/workflows/review.yml\n    permissions:\n      contents: write\n", 1)
+        self.assertNotEqual(contents, ci)
+        self.assertIn("job review grants review.yml more than", run(shipped, contents))
+        self.assertIn("writes permissions inline", run(shipped, ci.replace(
+            "    uses: ./.github/workflows/review.yml\n    permissions:\n", "    uses: ./.github/workflows/review.yml\n    permissions: write-all\n", 1)))
 
     def test_run_scripts_must_parse_and_continue_their_commands(self):
         build = FIXTURE_BUILD.replace("      - run: echo build\n",

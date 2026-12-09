@@ -36,6 +36,17 @@
      No other job reads the AI_REVIEW_API_KEY secret (ci.yml may only pass it to review.yml in a
      secrets: block), no job exposes every secret, and comments never satisfy these checks. The job
      itself is pinned by digest (AI_REVIEW_JOB_SHA256): any edit needs a reviewed digest update.
+  13. Only the Risk tier job (review.sh pr-status) may write to a pull request (pull-requests or
+     issues: write), and it runs no pull request code: the base commit's harness reads the pull
+     request's checkout as data (--project), with no cache, no token left in a checkout, no other
+     write permission and no model key. ci.yml may grant the permission only to its call of review.yml,
+     and that call no more than contents: read and pull-requests: write. Every permissions block is plain
+     `scope: read|write|none` lines, and outside block scalars every workflow line is a plain unquoted
+     `key: value` or `- item` with no tag, anchor, alias, flow mapping, tab or one-line job, so these
+     line checks see every job and every grant. The job never fails the check: it and every step
+     continue on error, and every step has its own time limit inside the job's (a job that hits its
+     own limit is cancelled, which fails the review.yml call). The job is pinned by digest
+     (RISK_TIER_JOB_SHA256), like rule 11's.
 
 Usage: python3 -I scripts/validate-configurations.py      (exit 1 and a list of problems on failure)
 Standard library only: workflows are read with line patterns, not a YAML parser.
@@ -217,19 +228,19 @@ def job_digest(job: str) -> str:
     return hashlib.sha256(job.rstrip("\n").encode("utf-8")).hexdigest()
 
 
-def ai_review_problems(job: str) -> "list[str]":
-    """Rule 11: the job that holds the model key runs the base commit's harness on the pull request
-    as data, with no cache and no write permission."""
+def trusted_harness_problems(job: str, command: str) -> "list[str]":
+    """Rules 11 and 13: the job runs the base commit's harness (command) on the pull request's
+    checkout as data, and never a step in that checkout."""
     problems = []
     all_steps = steps(job)
     if not any("ref: ${{ github.event.pull_request.base.sha }}" in st and re.search(r"(?m)^\s+path: trusted\s*$", st)
                for st in all_steps):
         problems.append("no longer checks out the base commit into trusted/")
-    review = [st for st in all_steps if "review.sh ai-review" in st]
+    review = [st for st in all_steps if command in st]
     if not review or not all(re.search(r"(?m)^\s+working-directory: trusted(/|\s*$)", st) for st in review):
         problems.append("no longer runs the base commit's harness (working-directory: trusted)")
     if not review or not all("--project" in st for st in review):
-        problems.append("no longer reviews the pull request's project as data (--project)")
+        problems.append("no longer reads the pull request's project as data (--project)")
     # The pull request's checkout is data: no step may enter it or run anything from it. The only
     # reference allowed is the --project argument and the checkout's own path: pr.
     for st in all_steps:
@@ -238,8 +249,167 @@ def ai_review_problems(job: str) -> "list[str]":
         if re.search(r"(?m)^\s+working-directory: pr(/|\s*$)|(?<![\w.-])pr/|\bcd\s+\S*\bpr\b|/pr\b", rest):
             problems.append("runs a step in the pull request's checkout")
             break
+    return problems
+
+
+def ai_review_problems(job: str) -> "list[str]":
+    """Rule 11: the job that holds the model key runs the base commit's harness on the pull request
+    as data, with no cache and no write permission."""
+    problems = trusted_harness_problems(job, "review.sh ai-review")
     if re.search(r"(?m)^\s+[\w-]+:\s*write\b", without_comments(job)):
         problems.append("has a write permission; it needs contents: read only")
+    return problems
+
+
+# The Risk tier job holds a token that can write to the pull request. Pattern checks cannot foresee
+# every way to run pull request code (a variable that spells pr/, a checkout without path: pr), so it
+# is pinned by content as the independent AI review is: any edit needs a reviewed digest update.
+RISK_TIER_JOB_SHA256 = {
+    ".github/workflows/review.yml": "af226a1353a1f828adf620510cc9807c3eb32e192a43628cc15a9d6e499aeb58",
+    "java-spring-boot/.github/workflows/review.yml": "abe67218202299c5125bedcf042aba65951d0658cccc37c4eeaa869f5709a07d",
+}
+PERMISSION_LINE = re.compile(r"^\s+[a-z-]+: (?:read|write|none)$")
+YAML_REFERENCE = re.compile(r"(?::|^\s*-)\s+[&*][\w-]+|<<\s*:")
+
+
+def permissions_problems(text: str) -> "list[str]":
+    """Rule 13: permissions are plain blocks the line checks can read: `permissions:` alone on its
+    line, then one unquoted `scope: read|write|none` per line. An inline value (write-all, a flow
+    mapping), a quoted key or value, or a YAML anchor or alias could grant write unseen."""
+    problems = []
+    lines = without_block_scalars(without_comments(text)).splitlines()
+    if any(YAML_REFERENCE.search(line) for line in lines):
+        problems.append("uses a YAML anchor, alias or merge key, which these checks cannot follow")
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\s*)[\"']?permissions[\"']?\s*:(.*)$", line)
+        if not m:
+            continue
+        if m.group(2).strip():
+            problems.append(f"writes permissions inline ({m.group(2).strip()}); write a block of "
+                            "`scope: read|write|none` lines")
+            continue
+        indent = len(m.group(1))
+        for following in lines[i + 1:]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent:
+                break
+            if following.strip() and not PERMISSION_LINE.match(following.rstrip()):
+                problems.append(f"has a permissions line that is not `scope: read|write|none`: {following.strip()}")
+    return problems
+
+
+def without_block_scalars(text: str) -> str:
+    """Workflow text without the bodies of block scalars (run: | scripts and any other `key: |`)."""
+    kept, skip = [], None
+    for line in text.splitlines():
+        indent = len(line) - len(line.lstrip())
+        if skip is not None and (not line.strip() or indent > skip):
+            continue
+        skip = None
+        kept.append(line)
+        m = re.match(r"^(\s*(?:-\s+)?)[\w.-]+:\s*[|>][-+0-9]*\s*$", line)
+        if m:
+            # The scalar is what is indented beyond its key (for `- run: |`, the key's column, not
+            # the dash's): a sibling key at that column ends it.
+            skip = len(m.group(1))
+    return "\n".join(kept)
+
+
+# A plain block-style line: an unquoted key (optionally as a list item) with a value that is not a
+# tag, anchor or alias, or a plain list item. Everything the line checks read is written this way.
+PLAIN_KEY = re.compile(r"^\s*(?:-\s+)?[A-Za-z_][\w.-]*:(?:\s+(?![!&*]).*)?$")
+PLAIN_ITEM = re.compile(r"^\s*-\s+(?![!&*{?:-])\S.*$")
+
+
+def structure_problems(text: str) -> "list[str]":
+    """Rule 13: the workflow is written in the plain block style the line checks read. Outside block
+    scalars every line is an unquoted `key: value` or a `- item`; no value starts with a tag (!), an
+    anchor (&) or an alias (*); no value is a flow mapping (a brace outside ${{ }}); no tab
+    indentation; and every job under jobs: is `  <id>:` alone on its line. Anything else could hide a
+    job or a grant from the checks (a one-line job, "perm\x69ssions", `? permissions`,
+    `!!str permissions`, `&p permissions`)."""
+    problems = []
+    lines = without_block_scalars(without_comments(text)).splitlines()
+    in_jobs = False
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        if line.startswith("jobs:"):
+            in_jobs = True
+            continue
+        if not line[0].isspace():
+            in_jobs = False
+        shown = line.strip()[:60]
+        if "\t" in line[: len(line) - len(line.lstrip(" \t"))]:
+            problems.append(f"indents with a tab (line {n})")
+        elif in_jobs and re.match(r"^  \S", line) and not re.match(r"^  [\w-]+:$", line.rstrip()):
+            problems.append(f"declares a job that is not `  <id>:` alone on its line (line {n}: {shown})")
+        elif re.match(r"^\s*(?:-\s+)?[\"']", line) and re.search(r"[\"']\s*:", line):
+            problems.append(f"quotes a key (line {n}: {shown})")
+        elif re.match(r"^\s*[?:](?:\s|$)", line):
+            problems.append(f"uses a complex key (line {n})")
+        elif re.search(r"(?::|^\s*-)\s+\[?\s*\{(?!\{)", line):
+            problems.append(f"uses a flow mapping, a brace outside ${{{{ }}}} (line {n}: {shown})")
+        elif re.search(r"(?::|^\s*-)\s+\[", line) and re.search(r"[\[,]\s*[{!&*?]", line.replace("${{", "")):
+            problems.append(f"has a flow sequence element that is a mapping, tag, anchor or alias (line {n}: {shown})")
+        elif re.search(r"(?::|^\s*-)\s+([\"'])", line) and not re.search(r"""(?::|^\s*-)\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*$""", line):
+            problems.append(f"has a quoted value that does not end on its line (line {n}: {shown})")
+        elif not (PLAIN_KEY.match(line) or PLAIN_ITEM.match(line)):
+            problems.append(f"has a line that is not a plain `key: value` or `- item` (line {n}: {shown})")
+    return problems
+
+
+def permission_block(job: str) -> "set[str]":
+    """The job's own permissions, as 'scope: level' strings."""
+    m = re.search(r"(?m)^    permissions:\s*\n((?:      [^\n]*\n?)*)", without_comments(job))
+    return {line.strip() for line in m.group(1).splitlines() if line.strip()} if m else set()
+
+
+PR_WRITE = re.compile(r"(?m)^\s+(?:(?:pull-requests|issues):\s*write\b|permissions:\s*write-all\b)")
+
+
+def pr_write_problems(job: str) -> "list[str]":
+    """Rule 13: a job that can write to the pull request (labels, comments) runs no pull request
+    code: it is the Risk tier job, running the base commit's harness (review.sh pr-status) on the pull
+    request as data, with no cache and no other write permission. Only ci.yml's call of review.yml
+    may grant the permission on, for that job."""
+    if "review.sh pr-status" not in without_comments(job):  # a comment does not make it the Risk tier job
+        return ["can write to the pull request (pull-requests or issues: write); only the Risk tier job "
+                "(review.sh pr-status, from the base commit) may"]
+    problems = trusted_harness_problems(job, "review.sh pr-status")
+    if re.search(r"(?m)^\s*cache:|actions/cache", job):
+        problems.append("restores a cache, which jobs running pull request code can write")
+    checkouts = [st for st in steps(job) if "actions/checkout@" in st]
+    if any("persist-credentials: false" not in st for st in checkouts):
+        problems.append("leaves a token in a checkout (persist-credentials: false)")
+    if re.search(r"(?m)^\s+permissions:\s*write-all\b", without_comments(job)):
+        problems.append("has every write permission (write-all)")
+    others = [m for m in re.findall(r"(?m)^\s+([\w-]+):\s*write\b", without_comments(job))
+              if m not in ("pull-requests", "issues")]
+    if others:
+        problems.append(f"has another write permission ({', '.join(sorted(set(others)))})")
+    if MODEL_KEY.search(job) or EVERY_SECRET.search(job):
+        problems.append("reads a model key or every secret")
+    # It must never fail the check: a failing job with continue-on-error leaves the review.yml call
+    # at success, but a job that hits its own time limit is cancelled, and the call with it. So the
+    # job and every step continue on error, every step has its own limit, and the limits add up to
+    # less than the job's (measured on GitHub, December 2026).
+    clean = without_comments(job)
+    if not re.search(r"(?m)^    continue-on-error: true$", clean):
+        problems.append("does not continue on error at job level, so its failure would fail the check")
+    job_limit = re.search(r"(?m)^    timeout-minutes: (\d+)$", clean)
+    step_limits = []
+    for st in steps(job):
+        st_clean = without_comments(st)
+        limit = re.search(r"(?m)^\s+timeout-minutes: (\d+)$", st_clean)
+        if not limit or not re.search(r"(?m)^\s+continue-on-error: true$", st_clean):
+            problems.append("has a step without its own timeout-minutes and continue-on-error: true "
+                            "(a job timeout cancels the review.yml call)")
+            break
+        step_limits.append(int(limit.group(1)))
+    else:
+        if not job_limit or sum(step_limits) >= int(job_limit.group(1)):
+            problems.append(f"has step limits ({sum(step_limits)} min) that do not fit inside the job's "
+                            f"timeout-minutes ({job_limit.group(1) if job_limit else 'none'})")
     return problems
 
 
@@ -386,6 +556,11 @@ def main() -> int:
             # Above jobs: (on:, env:, defaults:) applies to every job: a model key read there would
             # reach the jobs that run pull request code. Declaring the optional secret is not reading it.
             header = text.split("\njobs:\n", 1)[0]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in permissions_problems(text)]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in structure_problems(text)]
+            if re.search(r"(?m)^permissions:\s*write-all\b|^\s+(?:pull-requests|issues):\s*write\b", without_comments(header)):
+                problems.append(f"{wf.relative_to(ROOT)}: grants write to the pull request at workflow level, which "
+                                "reaches every job (grant it to the Risk tier job only)")
             declared = re.sub(r"(?m)^      [A-Z][A-Z0-9_]*_KEY:\s*\n        required: false\s*$", "", header)
             if MODEL_KEY.search(declared) or EVERY_SECRET.search(declared) or re.search(r"secrets\s*\[", declared, re.I):
                 problems.append(f"{wf.relative_to(ROOT)}: reads a model key or every secret outside a job "
@@ -401,6 +576,20 @@ def main() -> int:
                                         "holds the model key, so review the change, then set its entry in "
                                         f"AI_REVIEW_JOB_SHA256 to {job_digest(job)}")
                 problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in secret_problems(job, wf.name)]
+                calls_review = wf.name == "ci.yml" and re.search(r"(?m)^    uses: \./\.github/workflows/review\.yml\s*$", job)
+                if calls_review:
+                    # Passed on to review.yml, where only the Risk tier job takes the write.
+                    if permission_block(job) - {"contents: read", "pull-requests: read", "pull-requests: write"}:
+                        problems.append(f"{wf.relative_to(ROOT)}: job {job_id} grants review.yml more than contents: "
+                                        "read and pull-requests: write")
+                elif PR_WRITE.search(without_comments(job)):
+                    problems += [f"{wf.relative_to(ROOT)}: job {job_id} (Risk tier) {p}" for p in pr_write_problems(job)]
+                if "review.sh pr-status" in without_comments(job):
+                    pinned = RISK_TIER_JOB_SHA256.get(str(wf.relative_to(ROOT)))
+                    if pinned != job_digest(job):
+                        problems.append(f"{wf.relative_to(ROOT)}: job {job_id} (Risk tier) changed; it can write to "
+                                        "the pull request, so review the change, then set its entry in "
+                                        f"RISK_TIER_JOB_SHA256 to {job_digest(job)}")
                 if any(marker in job for marker in VERDICT_MARKERS) and re.search(r"(?m)^\s*cache:|actions/cache", job):
                     name = re.match(r"[\w-]+", job)
                     problems.append(f"{wf.relative_to(ROOT)}: job {name.group(0) if name else '?'} restores a cache, "
@@ -442,7 +631,7 @@ def main() -> int:
     root_owners = codeowners_entries((ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8"))
     # The digest pin is only as strong as the review of its update: the validator and every pinned
     # workflow must be code-owned.
-    for path in ["scripts/validate-configurations.py", *AI_REVIEW_JOB_SHA256]:
+    for path in ["scripts/validate-configurations.py", *AI_REVIEW_JOB_SHA256, *RISK_TIER_JOB_SHA256]:
         if (ROOT / path).is_file() and not owned(root_owners, path):
             problems.append(f"{path} pins or holds the model key but is not owned in .github/CODEOWNERS")
     registry = ROOT / "java-spring-boot/guardrails.yaml"
