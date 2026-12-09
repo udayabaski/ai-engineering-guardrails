@@ -62,9 +62,11 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   Test-only changes are `low` (one human) instead of needing no review.
 
 ### Fixed
-- CodeQL and the Trivy SBOM job try the Maven download three times. They run without a Maven cache,
-  so one failed download from Maven Central failed the required gate. Every download is still
-  checked against `distributionSha256Sum` before it is installed.
+- Jobs that judge a pull request without a Maven cache (CodeQL, the SBOM scan, review coverage and
+  policy, the AI review's harness build) install Maven with `tools/fetch-maven.sh`: up to three
+  tries of 60 seconds each, the later ones verbose. One failed download from Maven Central used to
+  fail the required gate. Every download is still checked against `distributionSha256Sum` before it
+  is installed, and the configuration check requires the script before any uncached `mvnw`.
 - Review classifier in a monorepo: a change to the repository's own gates (root
   `.github/workflows/`, rulesets, `CODEOWNERS`, `dependabot.yml`, and `scripts/` in the framework) was
   outside the project's diff and classified low; it is now critical, and those files are part of the
