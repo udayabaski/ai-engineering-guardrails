@@ -279,7 +279,7 @@ class PullRequestStatusTest {
           .contains(
               workflow.startsWith("..")
                   ? "export PATH=\"$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH\""
-                  : "working-directory: trusted/java-spring-boot")
+                  : "working-directory: trusted\n")
           .contains("--project \"$GITHUB_WORKSPACE/pr")
           .contains("bash tools/review/risk-label.sh \"$OUT\"")
           .contains("HEAD_SHA: ${{ github.event.pull_request.head.sha }}")
