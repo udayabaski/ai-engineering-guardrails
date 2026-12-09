@@ -18,11 +18,15 @@ import org.junit.jupiter.api.io.TempDir;
  * timeout commands that record what they were asked to do.
  */
 class FetchMavenScriptTest {
-  /** Fails while the failures file still has lines left, recording each call and MVNW_VERBOSE. */
+  /**
+   * Prints a version to stdout as the real one does, and fails while the failures file still has
+   * lines left, recording each call and MVNW_VERBOSE.
+   */
   private static final String MVNW =
       """
       #!/bin/bash
       echo "mvnw $* verbose=${MVNW_VERBOSE-}" >> "$STUB/calls"
+      echo "Apache Maven (stub)"
       if [[ -s "$STUB/failures" ]]; then
         sed -i.bak 1d "$STUB/failures"
         exit 1
@@ -70,17 +74,23 @@ class FetchMavenScriptTest {
     if (withTimeout) {
       executable(bin.resolve("timeout"), TIMEOUT);
     }
+    // stdout and stderr apart: review.sh's stdout is read by callers (capacity --print-window), so
+    // everything the script and mvnw print must go to stderr.
+    Path stdout = dir.resolve("stdout");
+    Path stderr = dir.resolve("stderr");
     ProcessBuilder pb =
         new ProcessBuilder(which("bash").toString(), "tools/fetch-maven.sh")
             .directory(project.toFile())
-            .redirectErrorStream(true);
+            .redirectOutput(stdout.toFile())
+            .redirectError(stderr.toFile());
     // Only the stubs and the two tools the script needs: no real sleep or timeout can be reached.
     pb.environment().put("PATH", bin.toString());
     pb.environment().put("STUB", stub.toString());
     pb.environment().remove("MVNW_VERBOSE");
     Process p = pb.start();
-    String log = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    assertThat(p.waitFor(30, TimeUnit.SECONDS)).as(log).isTrue();
+    assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
+    String log = Files.readString(stderr);
+    assertThat(Files.readString(stdout)).as("stdout").isEmpty();
     Path calls = stub.resolve("calls");
     return new Run(p.exitValue(), Files.exists(calls) ? Files.readAllLines(calls) : List.of(), log);
   }

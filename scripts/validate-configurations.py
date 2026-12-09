@@ -219,24 +219,31 @@ MVNW = re.compile(r"(?<![\w-])mvnw\b")
 FETCH_MAVEN = "tools/fetch-maven.sh"
 
 
+FETCH_STEP = re.compile(r"(?m)^\s*run: tools/fetch-maven\.sh\s*$")
+SKIPPABLE = re.compile(r"(?m)^\s*(?:-\s+)?(?:if|continue-on-error):")
+
+
 def maven_fetch_problems(job: str) -> "list[str]":
-    """A verdict job builds without a cache, so it must install Maven with retries before it runs it."""
+    """A verdict job builds without a cache, so it must install Maven with retries before it runs it:
+    a step whose run is exactly the script, which cannot be skipped or have its failure ignored."""
     fetched = False
     for step in steps(job):
-        if FETCH_MAVEN in step:
+        if MVNW.search(step) and not fetched:
+            return [f"runs mvnw without a cache before a step that runs only {FETCH_MAVEN}, with no if: or "
+                    "continue-on-error: (one failed download of Maven would fail the check)"]
+        if FETCH_STEP.search(step) and not SKIPPABLE.search(step):
             fetched = True
-        elif MVNW.search(step) and not fetched:
-            return [f"runs mvnw without a cache before {FETCH_MAVEN} (one failed download of Maven would fail "
-                    "the check; run that script in a step before it)"]
     return []
 
 
 def review_script_problems(text: str) -> "list[str]":
-    """review.sh builds the harness in uncached CI jobs: it must install Maven with retries first."""
+    """review.sh builds the harness in uncached CI jobs: the line right before its first mvnw must be
+    the script, unconditionally."""
     lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
     first = next((i for i, line in enumerate(lines) if MVNW.search(line)), None)
-    if first is not None and not any(line.startswith(FETCH_MAVEN) for line in lines[:first]):
-        return [f"runs mvnw before {FETCH_MAVEN} (the CI jobs that build the harness have no Maven cache)"]
+    if first is not None and (first == 0 or lines[first - 1] != FETCH_MAVEN):
+        return [f"runs mvnw without {FETCH_MAVEN} on the line before it (the CI jobs that build the "
+                "harness have no Maven cache)"]
     return []
 
 

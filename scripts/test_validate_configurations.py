@@ -527,18 +527,25 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
 
     def test_uncached_verdict_jobs_install_maven_with_retries_first(self):
         repo = Path(__file__).resolve().parents[1]
+        fetch = "run: tools/fetch-maven.sh"
         for name in ("codeql.yml", "security.yml"):
             shipped = (repo / ".github/workflows" / name).read_text(encoding="utf-8")
             job = next(j for j in vc.workflow_jobs(shipped) if any(m in j for m in vc.VERDICT_MARKERS))
             self.assertEqual([], vc.maven_fetch_problems(job), name)
-            dropped = job.replace("run: tools/fetch-maven.sh", "run: echo skipped")
-            self.assertIn("runs mvnw without a cache", " ".join(vc.maven_fetch_problems(dropped)), name)
-        late = ("analyze:\n    steps:\n      - run: ./mvnw -B -q compile\n      - run: tools/fetch-maven.sh\n"
-                "      - uses: github/codeql-action/analyze@x\n")
-        self.assertIn("runs mvnw without a cache", " ".join(vc.maven_fetch_problems(late)))
-        commented = ("analyze:\n    steps:\n      # tools/fetch-maven.sh\n      - run: ./mvnw -B -q compile\n"
-                     "      - uses: github/codeql-action/analyze@x\n")
-        self.assertIn("runs mvnw without a cache", " ".join(vc.maven_fetch_problems(commented)))
+            for weakened in (job.replace(fetch, "run: echo skipped"),
+                             job.replace(fetch, "run: echo tools/fetch-maven.sh"),
+                             job.replace(fetch, "run: tools/fetch-maven.sh || true"),
+                             job.replace(fetch, fetch + "\n        continue-on-error: true"),
+                             job.replace(fetch, fetch + "\n        if: false"),
+                             job.replace("- name: Download Maven", "- if: false\n        name: Download Maven")):
+                self.assertIn("runs mvnw without a cache", " ".join(vc.maven_fetch_problems(weakened)), name)
+        steps = "analyze:\n    steps:\n%s      - uses: github/codeql-action/analyze@x\n"
+        for weakened in ("      - run: ./mvnw -B -q compile\n      - run: tools/fetch-maven.sh\n",
+                         "      # - run: tools/fetch-maven.sh\n      - run: ./mvnw -B -q compile\n",
+                         "      - run: |\n          ./mvnw -B -q compile\n          tools/fetch-maven.sh\n"):
+            self.assertIn("runs mvnw without a cache", " ".join(vc.maven_fetch_problems(steps % weakened)))
+        self.assertEqual([], vc.maven_fetch_problems(
+            steps % "      - run: tools/fetch-maven.sh\n      - run: ./mvnw -B -q compile\n"))
         checkout = FIXTURE_BUILD.replace("      - run: echo build\n", "      - run: ./mvnw -B -q compile\n"
                                          "      - uses: github/codeql-action/analyze@" + "0" * 40 + "\n")
         self.assertIn("job compile runs mvnw without a cache",
@@ -547,11 +554,17 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
     def test_review_script_installs_maven_with_retries_before_building(self):
         shipped = (Path(__file__).resolve().parents[1] / "java-spring-boot/tools/review/review.sh").read_text(encoding="utf-8")
         self.assertEqual([], vc.review_script_problems(shipped))
-        for weakened in (shipped.replace("  tools/fetch-maven.sh\n", ""),
-                         shipped.replace("  tools/fetch-maven.sh\n", "  # tools/fetch-maven.sh\n")):
-            self.assertIn("runs mvnw before", " ".join(vc.review_script_problems(weakened)))
+        fetch = "  tools/fetch-maven.sh\n"
+        build = next(line for line in shipped.splitlines(keepends=True) if "./mvnw" in line)
+        for weakened in (shipped.replace(fetch, ""),
+                         shipped.replace(fetch, "  # tools/fetch-maven.sh\n"),
+                         shipped.replace(fetch, "").replace(build, build + fetch),
+                         shipped.replace(fetch, "  tools/fetch-maven.sh || true\n"),
+                         shipped.replace(fetch, "  if false; then\n  tools/fetch-maven.sh\n  fi\n"),
+                         shipped.replace(fetch, "  echo tools/fetch-maven.sh\n")):
+            self.assertIn("runs mvnw without", " ".join(vc.review_script_problems(weakened)))
         out = self.run_main({"java-spring-boot/tools/review/review.sh": "#!/bin/bash\n./mvnw -B -q test-compile\n"})
-        self.assertIn("review.sh: runs mvnw before tools/fetch-maven.sh", out)
+        self.assertIn("review.sh: runs mvnw without tools/fetch-maven.sh", out)
 
     def test_required_check_naming_a_reusable_caller(self):
         self.assertIn("required check 'Build' matches no job", self.run_main({}, ruleset_check="Build"))
