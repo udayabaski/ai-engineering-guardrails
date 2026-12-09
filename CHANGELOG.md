@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ## Unreleased
 
 ### Added
+- Platform workflows ([platform-workflows.md](java-spring-boot/docs/platform-workflows.md)):
+  `quality.yml`, `security.yml`, `codeql.yml`, `review.yml` and `report.yml` take `project-path` and
+  `java-version`, and another repository can call them at a pinned commit. Called that way, the review
+  harness, `risk-label.sh` and the report script come from this repository at that commit
+  (`job.workflow_sha`), so a pull request there cannot change the gates that judge it; its project
+  supplies only its policy, reviews and tests. `review.sh` runs against another project with
+  `GUARDRAILS_PROJECT`. This repository's CI calls the same files. The plain `./mvnw verify` moved from
+  `java-spring-boot.yml` to `quality.yml`, and the consolidated report from `ci.yml` to `report.yml`.
 - Risk tier on the pull request ([review-orchestration.md](java-spring-boot/docs/review-orchestration.md#the-tier-on-the-pull-request);
   `review.sh pr-status`, `tools/review/risk-label.sh`, the `Risk tier` job): a `risk:<tier>` label
   and one comment with the route, the AI reviewers and the reasons, updated on every push. The base

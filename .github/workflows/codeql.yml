@@ -1,7 +1,16 @@
 name: CodeQL
 on:
   # Called by ci.yml (the single required check, Engineering Guardrails Gate).
+  # Also a platform workflow (java-spring-boot/docs/platform-workflows.md), called by other repositories at a pinned commit.
   workflow_call:
+    inputs:
+      project-path:
+        description: The project's directory in the calling repository ('.' for a whole repository).
+        type: string
+        default: java-spring-boot
+      java-version:
+        type: string
+        default: '25'
   schedule:
     - cron: '41 5 * * 1'
 permissions:
@@ -20,7 +29,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ inputs.java-version || '25' }}
           # No Maven cache: pull request jobs can save one, and this job's verdict must not run what they wrote.
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -30,10 +39,10 @@ jobs:
       # No cache to fall back on (above): install Maven with retries (tools/fetch-maven.sh says why it is safe).
       - name: Download Maven
         timeout-minutes: 5
-        working-directory: java-spring-boot
+        working-directory: ${{ inputs.project-path || 'java-spring-boot' }}
         run: tools/fetch-maven.sh
       - run: ./mvnw -B -q compile
-        working-directory: java-spring-boot
+        working-directory: ${{ inputs.project-path || 'java-spring-boot' }}
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:java-kotlin

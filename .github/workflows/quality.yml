@@ -1,0 +1,46 @@
+name: Quality gates
+# Enforcer, Error Prone/NullAway, tests, ArchUnit, Spotless, PMD, SpotBugs/FindSecBugs, JaCoCo gate and
+# CycloneDX SBOM: everything ./mvnw verify runs in the project.
+on:
+  # Called by ci.yml (the single required check, Engineering Guardrails Gate).
+  # Also a platform workflow (java-spring-boot/docs/platform-workflows.md), called by other repositories at a pinned commit.
+  workflow_call:
+    inputs:
+      project-path:
+        description: The project's directory in the calling repository ('.' for a whole repository).
+        type: string
+        default: java-spring-boot
+      java-version:
+        type: string
+        default: '25'
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Quality gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.project-path }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+          cache: maven
+      - run: ./mvnw -B clean verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: quality-reports
+          path: |
+            ${{ inputs.project-path }}/target/surefire-reports/
+            ${{ inputs.project-path }}/target/site/
+            ${{ inputs.project-path }}/target/spotbugsXml.xml
+            ${{ inputs.project-path }}/target/pmd.xml
+            ${{ inputs.project-path }}/target/classes/META-INF/sbom/application.cdx.json
+          if-no-files-found: warn

@@ -1,7 +1,16 @@
 name: Security scans
 on:
   # Called by ci.yml (the single required check, Engineering Guardrails Gate).
+  # Also a platform workflow (java-spring-boot/docs/platform-workflows.md), called by other repositories at a pinned commit.
   workflow_call:
+    inputs:
+      project-path:
+        description: The project's directory in the calling repository ('.' for a whole repository).
+        type: string
+        default: java-spring-boot
+      java-version:
+        type: string
+        default: '25'
   schedule:
     # Daily, so newly published CVEs fail the scan even without a code change.
     - cron: '17 4 * * *'
@@ -41,7 +50,8 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: java-spring-boot
+        # A scheduled run has no inputs: hence the fallback.
+        working-directory: ${{ inputs.project-path || 'java-spring-boot' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,7 +59,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ inputs.java-version || '25' }}
           # No Maven cache: pull request jobs can save one, and this job's verdict must not run what they wrote.
       # No cache to fall back on (above): install Maven with retries (tools/fetch-maven.sh says why it is safe).
       - name: Download Maven
@@ -77,7 +87,7 @@ jobs:
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          sarif_file: java-spring-boot/trivy.sarif
+          sarif_file: ${{ inputs.project-path || 'java-spring-boot' }}/trivy.sarif
           category: trivy-dependencies
       # 2. Gate: fail on HIGH/CRITICAL that have a fix. Unfixed ones follow the vulnerability policy
       #    (docs/policy.md): mitigate, accept with an expiring entry in .trivyignore.yaml, or block

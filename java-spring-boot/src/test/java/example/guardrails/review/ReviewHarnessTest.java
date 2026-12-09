@@ -925,14 +925,15 @@ class ReviewHarnessTest {
 
   @Test
   void theGateRunsWithoutThePullRequestsProductionClasses() throws IOException {
-    String launch =
-        Files.readString(Path.of("tools/review/review.sh"))
-            .lines()
-            .filter(l -> l.startsWith("exec java"))
-            .findFirst()
-            .orElseThrow();
-    assertThat(launch).doesNotContain("target/classes").contains("target/test-classes");
     String script = Files.readString(Path.of("tools/review/review.sh"));
+    List<String> launches = script.lines().filter(l -> l.startsWith("exec java")).toList();
+    assertThat(launches).containsExactly("exec java -cp \"$classpath\" \"${main//\\//.}\" \"$@\"");
+    List<String> classpath = script.lines().filter(l -> l.startsWith("classpath=")).toList();
+    assertThat(classpath)
+        .singleElement()
+        .asString()
+        .doesNotContain("target/classes")
+        .contains("$harness/target/test-classes");
     assertThat(script)
         .as("refuses committed build output and rebuilds the gate from source")
         .contains("git ls-files -- target")

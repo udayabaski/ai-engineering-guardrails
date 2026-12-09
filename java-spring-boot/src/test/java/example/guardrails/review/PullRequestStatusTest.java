@@ -270,7 +270,7 @@ class PullRequestStatusTest {
           .as(workflow.toString())
           .contains("pull-requests: write")
           .contains("ref: ${{ github.event.pull_request.base.sha }}")
-          .contains("tools/review/review.sh pr-status")
+          .contains("review.sh pr-status")
           .contains("--project \"$GITHUB_WORKSPACE/pr")
           .contains("bash tools/review/risk-label.sh \"$OUT\"")
           .contains("HEAD_SHA: ${{ github.event.pull_request.head.sha }}")

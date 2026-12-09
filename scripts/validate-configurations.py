@@ -247,11 +247,46 @@ def review_script_problems(text: str) -> "list[str]":
     return []
 
 
+# Platform workflows (docs/platform-workflows.md): called from another repository, a job takes the
+# harness from this repository at the commit the caller pinned. That checkout is the trust anchor, so
+# it is written one way only: only from another repository, at job.workflow_sha, and failing (never
+# falling back to the default branch) when GitHub does not provide it.
+HARNESS_CHECKOUT = (
+    "        if: job.workflow_repository != github.repository",
+    "          persist-credentials: false",
+    "          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}",
+    "          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}",
+    "          path: harness",
+)
+HARNESS_ENV = re.compile(r"(?m)^\s+HARNESS:\s*(.*)$")
+HARNESS_VALUES = {
+    "${{ job.workflow_repository == github.repository && '%s/java-spring-boot' || 'harness/java-spring-boot' }}" % checkout
+    for checkout in ("project", "trusted")
+}
+
+
+def harness_problems(text: str) -> "list[str]":
+    """A checkout into harness/ is exactly HARNESS_CHECKOUT, and HARNESS names only the caller's own
+    checkout (called from this repository) or that one."""
+    problems = []
+    for st in steps(text):
+        if re.search(r"(?m)^\s+path:\s*['\"]?harness\b", st):
+            lines = {line.rstrip() for line in st.splitlines()}
+            missing = [line.strip() for line in HARNESS_CHECKOUT if line not in lines]
+            if missing or "actions/checkout@" not in st:
+                problems.append("checks out harness/ other than at the caller-pinned commit of this repository "
+                                f"(needs: {'; '.join(missing) or 'actions/checkout'})")
+    for value in HARNESS_ENV.findall(without_comments(text)):
+        if value.strip() not in HARNESS_VALUES:
+            problems.append(f"sets HARNESS to something other than this repository's harness: {value.strip()[:80]}")
+    return problems
+
+
 # The job that holds the model key, pinned by content. Pattern checks cannot foresee every way to run
 # pull request code (a shell glob, an expression in a path), so any edit to this job, in either copy,
 # fails here until a maintainer reviews it and records the new digest (printed in the problem).
 AI_REVIEW_JOB_SHA256 = {
-    ".github/workflows/review.yml": "06ddfed9a91e26ba60378715af2842bf97f51b0a44f45cb66107021e1b3a2137",
+    ".github/workflows/review.yml": "a403d2fc1d6f282c1babf3bc2e9f7080360ed1ae610f917e68aa9d1d04dec3db",
     "java-spring-boot/.github/workflows/review.yml": "871518488ff48551e03399a257ff391fb32c75bb76d4966a69db6f04499ed22e",
 }
 
@@ -297,7 +332,7 @@ def ai_review_problems(job: str) -> "list[str]":
 # every way to run pull request code (a variable that spells pr/, a checkout without path: pr), so it
 # is pinned by content as the independent AI review is: any edit needs a reviewed digest update.
 RISK_TIER_JOB_SHA256 = {
-    ".github/workflows/review.yml": "af226a1353a1f828adf620510cc9807c3eb32e192a43628cc15a9d6e499aeb58",
+    ".github/workflows/review.yml": "9eecbd92b08f1601d63e0e6fa18ccb094454cbec59d852894035d70ebc4389af",
     "java-spring-boot/.github/workflows/review.yml": "abe67218202299c5125bedcf042aba65951d0658cccc37c4eeaa869f5709a07d",
 }
 PERMISSION_LINE = re.compile(r"^\s+[a-z-]+: (?:read|write|none)$")
@@ -629,6 +664,7 @@ def main() -> int:
                                     "pull request (review gate, SBOM scan, CodeQL) must build from fresh downloads")
                 if any(marker in job for marker in VERDICT_MARKERS):
                     problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in maven_fetch_problems(job)]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in harness_problems(text)]
             for line, script in run_scripts(text):
                 problems += [f"{wf.relative_to(ROOT)}:{line}: run script {p}" for p in script_problems(script)]
             if "pull_request" in events:

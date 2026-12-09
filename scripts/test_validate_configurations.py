@@ -217,11 +217,12 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("the gate must read reports from a separate evidence job",
                       self.run_main({".github/workflows/review.yml": one_job}))
         gate_job = shipped.index("Review coverage")
-        cached = shipped[:gate_job] + shipped[gate_job:].replace("java-version: '25'\n",
-                                                                 "java-version: '25'\n          cache: maven\n", 1)
+        java = "java-version: ${{ inputs.java-version }}\n"
+        cached = shipped[:gate_job] + shipped[gate_job:].replace(java, java + "          cache: maven\n", 1)
         self.assertIn("job review restores a cache", self.run_main({".github/workflows/review.yml": cached}))
         security = (Path(__file__).resolve().parents[1] / ".github/workflows/security.yml").read_text(encoding="utf-8")
-        cached_sbom = security.replace("java-version: '25'\n", "java-version: '25'\n          cache: maven\n", 1)
+        sbom_java = "java-version: ${{ inputs.java-version || '25' }}\n"
+        cached_sbom = security.replace(sbom_java, sbom_java + "          cache: maven\n", 1)
         self.assertIn("restores a cache", self.run_main({".github/workflows/security.yml": cached_sbom}))
         no_evidence = shipped.replace("review.sh evidence", "echo skipped")
         self.assertIn("no job runs review.sh evidence", self.run_main({".github/workflows/review.yml": no_evidence}))
@@ -230,7 +231,7 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("no longer checks out the base commit", self.run_main({".github/workflows/review.yml": from_head}))
         writer = shipped[:ai] + shipped[ai:].replace("      contents: read\n", "      contents: write\n", 1)
         self.assertIn("has a write permission", self.run_main({".github/workflows/review.yml": writer}))
-        ai_cache = shipped[:ai] + shipped[ai:].replace("java-version: '25'\n", "java-version: '25'\n          cache: maven\n", 1)
+        ai_cache = shipped[:ai] + shipped[ai:].replace(java, java + "          cache: maven\n", 1)
         self.assertIn("job ai-review restores a cache", self.run_main({".github/workflows/review.yml": ai_cache}))
         leak = shipped.replace("          RISK_HEAD_SHA:", "          LEAK: ${{ secrets.AI_REVIEW_API_KEY }}\n          RISK_HEAD_SHA:", 1)
         self.assertIn("job policy reads a model key", self.run_main({".github/workflows/review.yml": leak}))
@@ -358,7 +359,7 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("(Risk tier) no longer reads the pull request's project as data",
                       run(tier_job("--project", "--repo")))
         self.assertIn("(Risk tier) restores a cache",
-                      run(tier_job("java-version: '25'\n", "java-version: '25'\n          cache: maven\n")))
+                      run(tier_job("java-version: ${{ inputs.java-version }}\n", "java-version: ${{ inputs.java-version }}\n          cache: maven\n")))
         self.assertIn("(Risk tier) restores a cache",
                       run(tier_job("      - name: Classify\n",
                                    "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4\n"
@@ -479,8 +480,8 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("(Risk tier) has a step without its own timeout-minutes",
                       run(tier_job("        timeout-minutes: 12\n        continue-on-error: true\n",
                                    "        timeout-minutes: 12\n")))
-        self.assertIn("(Risk tier) has step limits (26 min) that do not fit inside the job's timeout-minutes (26)",
-                      run(tier_job("    timeout-minutes: 30\n", "    timeout-minutes: 26\n")))
+        self.assertIn("(Risk tier) has step limits (29 min) that do not fit inside the job's timeout-minutes (29)",
+                      run(tier_job("    timeout-minutes: 33\n", "    timeout-minutes: 29\n")))
         self.assertIn("(Risk tier) does not continue on error at job level",
                       run(tier_job("    continue-on-error: true\n    permissions:\n", "    permissions:\n")))
         anchored = tier_job("    permissions:\n", "    permissions: &prw\n")
@@ -524,6 +525,29 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertNotIn("run script", self.run_main({".github/workflows/build.yml": fine}))
         broken = FIXTURE_BUILD.replace("      - run: echo build\n", "      - run: |\n          if true; then echo x\n")
         self.assertIn("does not parse", self.run_main({".github/workflows/build.yml": broken}))
+
+    def test_the_harness_comes_only_from_this_repository_at_the_pinned_commit(self):
+        shipped = (Path(__file__).resolve().parents[1] / ".github/workflows/review.yml").read_text(encoding="utf-8")
+        self.assertEqual([], vc.harness_problems(shipped))
+        self.assertEqual(5, shipped.count("          path: harness\n"))
+        ref = "          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}\n"
+        repo = "          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}\n"
+        only_called = "        if: job.workflow_repository != github.repository\n"
+        for weakened in (shipped.replace(ref, "          ref: ${{ job.workflow_sha }}\n", 1),
+                         shipped.replace(ref, "          ref: main\n", 1),
+                         shipped.replace(repo, "          repository: someone/else\n", 1),
+                         shipped.replace(only_called, "", 1),
+                         shipped.replace("          repository: ${{ job.workflow_repository", "          # ${{ job.workflow_repository", 1),
+                         shipped.replace("          persist-credentials: false\n          repository:", "          repository:", 1)):
+            self.assertIn("checks out harness/ other than", " ".join(vc.harness_problems(weakened)))
+        for value in ("pr/java-spring-boot", "${{ job.workflow_repository == github.repository && 'pr/java-spring-boot' || 'harness/java-spring-boot' }}"):
+            swapped = shipped.replace("          HARNESS: ${{ job.workflow_repository == github.repository && 'project/java-spring-boot' || 'harness/java-spring-boot' }}",
+                                      "          HARNESS: " + value, 1)
+            self.assertIn("sets HARNESS to something other", " ".join(vc.harness_problems(swapped)))
+        out = self.run_main({".github/workflows/review.yml": shipped.replace(ref, "          ref: main\n", 1),
+                             ".github/workflows/ci.yml": FIXTURE_CI.replace("./.github/workflows/build.yml",
+                                                                             "./.github/workflows/review.yml")})
+        self.assertIn("review.yml: checks out harness/ other than", out)
 
     def test_uncached_verdict_jobs_install_maven_with_retries_first(self):
         repo = Path(__file__).resolve().parents[1]
