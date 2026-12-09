@@ -101,6 +101,10 @@ perl -0pi -e 's/ \| \\\n\s*scripts\/\* \| examples\/\*\)/)/' .claude/hooks/prote
 perl -0pi -e 's/# What "caught" means:[^\n]*\n[^\n]*\n[^\n]*\n\n//' .github/CODEOWNERS
 perl -pi -e 's/, plus `scripts\/` and `examples\/` \(seeded defects and candidate rules\)\././' docs/policy.md
 perl -0pi -e 's/## Adding a static-analysis rule\n.*?(?=## Merge policy)//s' docs/policy.md
+# The platform workflows are this repository's root workflows, called from other repositories; a
+# generated project has its own copies.
+rm -f docs/platform-workflows.md
+perl -0pi -e 's/## From another repository\n.*?(?=## Limits)//s' docs/review-orchestration.md
 perl -0pi -e 's/\n# Present only in the framework repository.*?\n(?=\n# Policies\.)//s' guardrails.yaml
 
 # 2b. Adoption profile (docs/adoption.md). Lower profiles drop the blocks marked for higher ones
