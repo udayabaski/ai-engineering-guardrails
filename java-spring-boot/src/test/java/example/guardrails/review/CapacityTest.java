@@ -457,7 +457,7 @@ class CapacityTest {
     }
 
     @Test
-    void onlyTheProjectsFilesCountInAMonorepo() {
+    void filesOutsideTheProjectSelectNoReviewerInAMonorepo() {
       List<Git.ChangedFile> files =
           Git.parse(
               """
@@ -472,11 +472,89 @@ class CapacityTest {
               @@ -1 +1,2 @@
               +x
               """);
-      List<Git.ChangedFile> inside = Capacity.within(files, "java-spring-boot/");
-      assertThat(inside)
+      List<Git.ChangedFile> seen = Capacity.within(files, "java-spring-boot/");
+      assertThat(seen)
           .extracting(Git.ChangedFile::path)
-          .containsExactly("src/main/java/a/Orders.java");
-      assertThat(new ReviewPlan(REGISTRY).classify(inside).risk()).isEqualTo(Risk.MEDIUM);
+          .containsExactly("src/main/java/a/Orders.java", "../go/main.go");
+      assertThat(new ReviewPlan(REGISTRY).classify(seen).risk()).isEqualTo(Risk.MEDIUM);
+    }
+
+    @Test
+    void theRepositorysWorkflowsAreAGateInAMonorepo() {
+      List<Git.ChangedFile> files =
+          Git.parse(
+              """
+              diff --git a/.github/workflows/review.yml b/.github/workflows/review.yml
+              --- a/.github/workflows/review.yml
+              +++ b/.github/workflows/review.yml
+              @@ -1 +1,2 @@
+              +    if: false
+              """);
+      assertThat(Capacity.within(files, "java-spring-boot"))
+          .singleElement()
+          .extracting(Git.ChangedFile::path)
+          .isEqualTo("../.github/workflows/review.yml");
+      assertThat(
+              new ReviewPlan(REGISTRY).classify(Capacity.within(files, "java-spring-boot")).risk())
+          .isEqualTo(Risk.CRITICAL);
+      assertThat(Capacity.within(files, "a/b/"))
+          .singleElement()
+          .extracting(Git.ChangedFile::path)
+          .as("from a deeper project")
+          .isEqualTo("../../.github/workflows/review.yml");
+      assertThat(new ReviewPlan(REGISTRY).classify(Capacity.within(files, "a/b/")).risk())
+          .isEqualTo(Risk.CRITICAL);
+    }
+
+    @Test
+    void aFileRenamedAcrossTheProjectBoundaryKeepsItsInsideName() {
+      List<Git.ChangedFile> into =
+          Git.parse(
+              """
+              diff --git a/go/Orders.java b/java-spring-boot/src/main/java/a/api/Orders.java
+              similarity index 90%
+              rename from go/Orders.java
+              rename to java-spring-boot/src/main/java/a/api/Orders.java
+              --- a/go/Orders.java
+              +++ b/java-spring-boot/src/main/java/a/api/Orders.java
+              @@ -1 +1,2 @@
+              +  @Transactional
+              """);
+      ReviewPlan.Plan in =
+          new ReviewPlan(REGISTRY).classify(Capacity.within(into, "java-spring-boot/"));
+      assertThat(in.risk()).isEqualTo(Risk.HIGH);
+      assertThat(in.areas()).contains("spring_proxies");
+      List<Git.ChangedFile> out =
+          Git.parse(
+              """
+              diff --git a/java-spring-boot/src/main/resources/db/migration/V1__x.sql b/go/V1__x.sql
+              similarity index 90%
+              rename from java-spring-boot/src/main/resources/db/migration/V1__x.sql
+              rename to go/V1__x.sql
+              --- a/java-spring-boot/src/main/resources/db/migration/V1__x.sql
+              +++ b/go/V1__x.sql
+              @@ -1,2 +1 @@
+              -ALTER TABLE x DROP COLUMN y;
+              """);
+      ReviewPlan.Plan moved =
+          new ReviewPlan(REGISTRY).classify(Capacity.within(out, "java-spring-boot/"));
+      assertThat(moved.risk()).as("a migration moved out of the project").isEqualTo(Risk.CRITICAL);
+      assertThat(moved.reasons())
+          .contains(
+              "irreversible_data (critical): src/main/resources/db/migration/V1__x.sql removes"
+                  + " \"ALTER TABLE x DROP COLUMN y;\"");
+      List<Git.ChangedFile> gate =
+          Git.parse(
+              """
+              diff --git a/.github/workflows/review.yml b/java-spring-boot/notes/review.yml
+              similarity index 100%
+              rename from .github/workflows/review.yml
+              rename to java-spring-boot/notes/review.yml
+              """);
+      assertThat(
+              new ReviewPlan(REGISTRY).classify(Capacity.within(gate, "java-spring-boot/")).risk())
+          .as("a gate moved into the project is still a gate's change")
+          .isEqualTo(Risk.CRITICAL);
     }
   }
 

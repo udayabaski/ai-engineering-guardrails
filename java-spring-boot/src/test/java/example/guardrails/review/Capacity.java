@@ -483,28 +483,31 @@ final class Capacity {
     return d.toMinutes() + " min";
   }
 
-  /** A changed file inside {@code prefix} (a project in a monorepo), with the prefix removed. */
+  /**
+   * The changed files as the project at {@code prefix} (in a monorepo) sees them: its own with the
+   * prefix removed, every other one climbing out of it ({@code ../go/main.go}), as the review
+   * command names them, so a gate outside the project is still critical.
+   */
   static List<ChangedFile> within(List<ChangedFile> files, String prefix) {
     if (prefix.isEmpty()) {
       return files;
     }
     String p = prefix.endsWith("/") ? prefix : prefix + "/";
-    List<ChangedFile> inside = new ArrayList<>();
+    String up = "../".repeat((int) p.chars().filter(c -> c == '/').count());
+    List<ChangedFile> seen = new ArrayList<>();
     for (ChangedFile f : files) {
-      if (f.path().startsWith(p) || f.previousPath().startsWith(p)) {
-        inside.add(
-            new ChangedFile(
-                strip(f.path(), p),
-                strip(f.previousPath(), p),
-                f.addedLines(),
-                f.removedLines(),
-                f.changedLines()));
-      }
+      seen.add(
+          new ChangedFile(
+              relative(f.path(), p, up),
+              relative(f.previousPath(), p, up),
+              f.addedLines(),
+              f.removedLines(),
+              f.changedLines()));
     }
-    return inside;
+    return seen;
   }
 
-  private static String strip(String path, String prefix) {
-    return path.startsWith(prefix) ? path.substring(prefix.length()) : path;
+  private static String relative(String path, String prefix, String up) {
+    return path.startsWith(prefix) ? path.substring(prefix.length()) : up + path;
   }
 }

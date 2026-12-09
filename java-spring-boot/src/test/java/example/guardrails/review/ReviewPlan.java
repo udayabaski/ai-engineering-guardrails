@@ -79,13 +79,31 @@ final class ReviewPlan {
     }
   }
 
+  /**
+   * Whether a file outside this project, by its path from the repository root, is one of the gates:
+   * the repository root plays the part a generated project's root does, so its {@code
+   * .github/workflows/}, rulesets and CODEOWNERS (and, in the framework, {@code scripts/}) are
+   * protected like the project's own.
+   */
+  boolean isGate(String pathFromRoot) {
+    return protectedGlobs.stream().anyMatch(glob -> matches(glob, pathFromRoot));
+  }
+
+  /**
+   * The tier, areas and reviewers of a change. Paths starting with {@code ../} are outside this
+   * project (a monorepo): a gate there makes the change critical, and any other file keeps it from
+   * being very low; neither selects an area, since this project's triggers describe its own code. A
+   * file renamed across the boundary is judged by each name on its side: its inside name selects
+   * areas, and its outside name can be a gate.
+   */
   Plan classify(List<ChangedFile> files) {
+    List<ChangedFile> inside =
+        files.stream().map(ReviewPlan::insideView).flatMap(java.util.Optional::stream).toList();
     Map<String, List<String>> areaReasons = new TreeMap<>();
     List<String> tierReasons = new ArrayList<>();
     Risk risk;
     if (files.isEmpty()) {
-      // Nothing in this project changed, as far as the diff shows: a change outside it (in a
-      // monorepo), or only review records. Fail safe: a human looks.
+      // Nothing changed, as far as the diff shows, but review records. Fail safe: a human looks.
       risk = Risk.LOW;
       tierReasons.add("no change in this project's diff (default: low)");
     } else if (files.stream().allMatch(this::isVeryLow)) {
@@ -102,7 +120,7 @@ final class ReviewPlan {
     for (JsonNode trigger : review.get("triggers")) {
       String area = trigger.get("area").asString();
       List<String> reasons = new ArrayList<>();
-      for (ChangedFile file : files) {
+      for (ChangedFile file : inside) {
         for (JsonNode glob : trigger.path("paths")) {
           if (matchesAny(glob.asString(), file)) {
             reasons.add(file.path() + " matches " + glob.asString());
@@ -127,12 +145,12 @@ final class ReviewPlan {
         risk = max(risk, level);
       }
     }
-    int changedLines = files.stream().mapToInt(ChangedFile::changedLines).sum();
+    int changedLines = inside.stream().mapToInt(ChangedFile::changedLines).sum();
     List<String> escalation = new ArrayList<>();
     if (changedLines > review.get("large_change_lines").asInt()) {
       escalation.add(changedLines + " changed lines (large change)");
     }
-    for (ChangedFile file : files) {
+    for (ChangedFile file : inside) {
       for (JsonNode glob : review.path("high_risk_paths")) {
         if (matchesAny(glob.asString(), file)) {
           escalation.add(file.path() + " is a high-risk path");
@@ -142,7 +160,7 @@ final class ReviewPlan {
     List<String> protectedChanges = new ArrayList<>();
     for (ChangedFile file : files) {
       for (String glob : protectedGlobs) {
-        if (matchesAny(glob, file)) {
+        if (file.paths().stream().anyMatch(p -> matches(glob, isOutside(p) ? fromRoot(p) : p))) {
           protectedChanges.add(file.path() + " is protected (changes the definition of success)");
           break;
         }
@@ -201,7 +219,9 @@ final class ReviewPlan {
   private boolean isVeryLow(ChangedFile file) {
     return file.paths().stream()
         .allMatch(path -> {
-          if (path.contains("src/main/")) {
+          // Outside the project nothing is very low: another project's Markdown can be its agent
+          // instructions (AGENTS.md, CLAUDE.md), which this registry does not know as gates.
+          if (isOutside(path) || path.contains("src/main/")) {
             return false;
           }
           for (JsonNode glob : review.path("very_low_paths")) {
@@ -211,6 +231,41 @@ final class ReviewPlan {
           }
           return false;
         });
+  }
+
+  /** A path outside this project: it climbs out of it. */
+  private static boolean isOutside(String path) {
+    return path.startsWith("../");
+  }
+
+  /**
+   * The file as this project's triggers see it: by its names inside the project only (a file
+   * renamed across the boundary keeps its inside name), or nothing when both names are outside.
+   */
+  private static java.util.Optional<ChangedFile> insideView(ChangedFile file) {
+    boolean now = !isOutside(file.path());
+    boolean before = !isOutside(file.previousPath());
+    if (now && before) {
+      return java.util.Optional.of(file);
+    }
+    if (!now && !before) {
+      return java.util.Optional.empty();
+    }
+    String name = now ? file.path() : file.previousPath();
+    return java.util.Optional.of(
+        new ChangedFile(name, name, file.addedLines(), file.removedLines(), file.changedLines()));
+  }
+
+  /**
+   * An outside path from the repository root. Git never names a file with a ".." component, so the
+   * leading ones are exactly the climb from the project to the root.
+   */
+  private static String fromRoot(String path) {
+    String p = path;
+    while (p.startsWith("../")) {
+      p = p.substring(3);
+    }
+    return p;
   }
 
   private static boolean isProductionSource(String path) {

@@ -159,8 +159,11 @@ public final class ReviewCli {
     JsonNode registry =
         YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
     String mergeBase = git.mergeBase(base);
-    String diff = git.diff(mergeBase);
-    Plan plan = new ReviewPlan(registry).classify(Git.parse(diff));
+    ReviewPlan classifier = new ReviewPlan(registry);
+    // In a monorepo, the repository's own gates (its .github/workflows/, ...) are reviewed with the
+    // project's change; every other file outside the project counts for the tier by name.
+    String diff = git.diff(mergeBase, classifier::isGate);
+    Plan plan = classifier.classify(Git.withOutside(Git.parse(diff), git.outside(mergeBase)));
     String suggested = option(args, "--suggest", "");
     if (!suggested.isBlank()) {
       ReviewPlan.Risk tier;

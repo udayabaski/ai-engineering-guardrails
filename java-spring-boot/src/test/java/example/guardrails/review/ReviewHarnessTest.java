@@ -433,7 +433,9 @@ class ReviewHarnessTest {
     assertThat(files.getFirst().removedLines())
         .containsExactly("-- tenant isolation: keep the row filter");
     assertThat(files.getFirst().addedLines()).containsExactly("++ counter");
-    assertThat(files.get(1).path()).isEqualTo("src/main/java/a/config/z b/Security\\tConfig.java");
+    assertThat(files.get(1).path())
+        .as("git's quoting undone: \\t in the quoted name is a TAB in the file's name")
+        .isEqualTo("src/main/java/a/config/z b/Security\tConfig.java");
     assertThat(files.get(1).changedLines()).isEqualTo(2);
   }
 
@@ -959,6 +961,362 @@ class ReviewHarnessTest {
       assertThat(jobs)
           .as(workflow + ": another job runs the cited tests")
           .anyMatch(j -> j.contains("review.sh evidence") && !j.contains("review.sh gate"));
+    }
+  }
+
+  /**
+   * A project inside a larger repository (this one in the framework, or a team's monorepo): the
+   * repository's own gates sit outside the project's diff and must still count.
+   */
+  @Nested
+  class OutsideTheProject {
+    @Test
+    void theRepositorysGatesAreCritical() {
+      List<String> gates =
+          new java.util.ArrayList<>(
+              List.of(
+                  "../.github/workflows/review.yml",
+                  "../.github/rulesets/main-required-checks.json",
+                  "../.github/CODEOWNERS",
+                  "../.github/dependabot.yml",
+                  "../../.github/workflows/ci.yml"));
+      // scripts/ is a gate only in the framework repository: a generated project has no
+      // framework_protected_paths, and there a change to ../scripts/ is an ordinary outside file.
+      boolean framework = REGISTRY.has("framework_protected_paths");
+      if (framework) {
+        gates.add("../scripts/new-java-project.sh");
+      } else {
+        assertThat(plan(file("../scripts/new-java-project.sh", "x")).risk()).isEqualTo(Risk.LOW);
+      }
+      for (String gate : gates) {
+        Plan plan = plan(file(gate, "x"));
+        assertThat(plan.risk()).as(gate).isEqualTo(Risk.CRITICAL);
+        assertThat(plan.reasons())
+            .as(gate)
+            .contains(gate + " is protected (changes the definition of success)");
+        assertThat(plan.reviewers()).as(gate).containsKey("test-reviewer");
+      }
+    }
+
+    @Test
+    void anyOtherFileThereKeepsTheChangeFromBeingVeryLow() {
+      assertThat(plan(file("README.md"), file("LICENSE")).risk()).isEqualTo(Risk.VERY_LOW);
+      for (String outside :
+          List.of("../README.md", "../LICENSE", "../go/AGENTS.md", "../a/CLAUDE.md")) {
+        assertThat(plan(file("README.md"), file(outside)).risk())
+            .as(outside + ": another project's Markdown can be its agent instructions")
+            .isEqualTo(Risk.LOW);
+      }
+      Plan plan = plan(file("README.md"), file("../go/main.go", "x"));
+      assertThat(plan.risk()).isEqualTo(Risk.LOW);
+      assertThat(plan.reasons())
+          .contains("../go/main.go is not on the very-low allowlist (default: low)");
+    }
+
+    @Test
+    void itSelectsNoAreaAndNoEscalation() {
+      String[] lines = new String[500];
+      java.util.Arrays.fill(lines, "  @Transactional");
+      Plan plan =
+          plan(
+              file("../python-fastapi/src/main/java/a/api/Orders.java", lines),
+              file("../python-fastapi/src/main/resources/db/migration/V1__x.sql", "DROP TABLE x;"));
+      assertThat(plan.risk()).isEqualTo(Risk.LOW);
+      assertThat(plan.areas()).isEmpty();
+      assertThat(plan.reviewers()).isEmpty();
+    }
+
+    @Test
+    void theProjectsOwnFilesAreUnchanged() {
+      assertThat(plan(file(".github/workflows/ci.yml", "x")).risk()).isEqualTo(Risk.CRITICAL);
+      assertThat(plan(file("go/main.go", "x")).risk()).isEqualTo(Risk.LOW);
+    }
+
+    @Test
+    void gitReviewsTheGatesAndListsTheRest(@TempDir Path repo) throws Exception {
+      Git top = new Git(repo);
+      assumeTrue(gitAvailable(top), "git is required");
+      Path project = repo.resolve("svc");
+      Path workflow = repo.resolve(".github/workflows/ci.yml");
+      Files.createDirectories(workflow.getParent());
+      Files.createDirectories(project);
+      Files.createDirectories(repo.resolve("go"));
+      Files.writeString(workflow, "on: push\n");
+      Files.writeString(repo.resolve("go/main.go"), "package main\n");
+      Files.writeString(project.resolve("README.md"), "svc\n");
+      top.run("init", "-q", "-b", "main");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+      top.run("checkout", "-q", "-b", "feature");
+      Files.writeString(workflow, "on: push\njobs: {}\n");
+      Files.writeString(repo.resolve("go/main.go"), "package main\n// x\n");
+      commit(top, project.resolve("README.md"), "svc, changed\n");
+
+      Git git = new Git(project);
+      ReviewPlan classifier = new ReviewPlan(REGISTRY);
+      String mergeBase = git.mergeBase("main");
+      String diff = git.diff(mergeBase, classifier::isGate);
+      assertThat(diff)
+          .startsWith("Changed outside this project (by name; the gates are shown in full):\n")
+          .containsPattern(
+              "(?m)^outside M 100644\\.\\.100644 [0-9a-f]{40,64}\\.\\.[0-9a-f]{40,64} \"\\.\\./go/main\\.go\"$")
+          .containsPattern(
+              "(?m)^outside M 100644\\.\\.100644 [0-9a-f]{40,64}\\.\\.[0-9a-f]{40,64}"
+                  + " \"\\.\\./\\.github/workflows/ci\\.yml\"$")
+          .contains("diff --git a/README.md b/README.md")
+          .contains("diff --git a/../.github/workflows/ci.yml b/../.github/workflows/ci.yml")
+          .contains("+jobs: {}")
+          .doesNotContain("diff --git a/../go/main.go");
+      assertThat(git.outside(mergeBase))
+          .containsExactlyInAnyOrder("../.github/workflows/ci.yml", "../go/main.go");
+      List<ChangedFile> files = Git.withOutside(Git.parse(diff), git.outside(mergeBase));
+      assertThat(files)
+          .extracting(ChangedFile::path)
+          .containsExactlyInAnyOrder("README.md", "../.github/workflows/ci.yml", "../go/main.go");
+      assertThat(files)
+          .filteredOn(f -> f.path().equals("../.github/workflows/ci.yml"))
+          .singleElement()
+          .satisfies(f -> assertThat(f.addedLines()).containsExactly("jobs: {}"));
+      assertThat(classifier.classify(files).risk()).isEqualTo(Risk.CRITICAL);
+
+      assertThat(top.diff(top.mergeBase("main"), classifier::isGate))
+          .as("at the repository root nothing is outside")
+          .contains("diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml")
+          .contains("go/main.go");
+      assertThat(top.outside(top.mergeBase("main"))).isEmpty();
+
+      Path deeper = repo.resolve("a/svc");
+      Files.createDirectories(deeper);
+      Files.writeString(deeper.resolve("README.md"), "deeper\n");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "deeper");
+      Git nested = new Git(deeper);
+      assertThat(nested.diff(nested.mergeBase("main"), classifier::isGate))
+          .contains("diff --git a/../../.github/workflows/ci.yml b/../../.github/workflows/ci.yml");
+      assertThat(nested.outside(nested.mergeBase("main")))
+          .contains("../../go/main.go", "../../svc/README.md");
+    }
+
+    @Test
+    void aWarningFromGitIsNeverPartOfAName(@TempDir Path repo) throws Exception {
+      Git top = new Git(repo);
+      assumeTrue(gitAvailable(top), "git is required");
+      Path workflow = repo.resolve(".github/workflows/ci.yml");
+      Files.createDirectories(workflow.getParent());
+      Files.createDirectories(repo.resolve("svc"));
+      Files.writeString(workflow, "on: push\n");
+      Files.writeString(repo.resolve("svc/README.md"), "svc\n");
+      top.run("init", "-q", "-b", "main");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+      // A tag named after the merge base makes every "git diff <sha>" warn that it is ambiguous.
+      String base = top.head();
+      top.run("tag", base);
+      top.run("checkout", "-q", "-b", "feature");
+      commit(top, workflow, "on: push\njobs: {}\n");
+
+      Git git = new Git(repo.resolve("svc"));
+      ReviewPlan classifier = new ReviewPlan(REGISTRY);
+      String mergeBase = git.mergeBase("main");
+      assertThat(mergeBase).isEqualTo(base);
+      String diff = git.diff(mergeBase, classifier::isGate);
+      assertThat(diff).doesNotContain("warning").contains("+jobs: {}");
+      assertThat(git.outside(mergeBase)).containsExactly("../.github/workflows/ci.yml");
+      assertThat(
+              classifier.classify(Git.withOutside(Git.parse(diff), git.outside(mergeBase))).risk())
+          .isEqualTo(Risk.CRITICAL);
+    }
+
+    @Test
+    void unusualNamesAreEachOneFileAndStillGates(@TempDir Path repo) throws Exception {
+      Git top = new Git(repo);
+      assumeTrue(gitAvailable(top), "git is required");
+      Path workflows = Files.createDirectories(repo.resolve(".github/workflows"));
+      Files.createDirectories(repo.resolve("svc"));
+      Files.writeString(workflows.resolve("old.yml"), "on: push\n");
+      Files.writeString(repo.resolve("svc/README.md"), "svc\n");
+      top.run("init", "-q", "-b", "main");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+      top.run("checkout", "-q", "-b", "feature");
+      List<String> names = List.of("a b.yml", "q\"x.yml", "[ab].yml", "é.yml", "tab\there.yml");
+      for (String name : names) {
+        Files.writeString(workflows.resolve(name), "on: push\n");
+      }
+      Files.delete(workflows.resolve("old.yml"));
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "names");
+
+      Git git = new Git(repo.resolve("svc"));
+      ReviewPlan classifier = new ReviewPlan(REGISTRY);
+      String mergeBase = git.mergeBase("main");
+      List<ChangedFile> files =
+          Git.withOutside(
+              Git.parse(git.diff(mergeBase, classifier::isGate)), git.outside(mergeBase));
+      List<String> expected = new java.util.ArrayList<>();
+      names.forEach(n -> expected.add("../.github/workflows/" + n));
+      expected.add("../.github/workflows/old.yml");
+      assertThat(files).extracting(ChangedFile::path).containsExactlyInAnyOrderElementsOf(expected);
+      assertThat(files)
+          .as("each added gate's content is in the reviewed diff")
+          .filteredOn(f -> !f.path().endsWith("old.yml"))
+          .allSatisfy(f -> assertThat(f.addedLines()).containsExactly("on: push"));
+      assertThat(files)
+          .filteredOn(f -> f.path().endsWith("old.yml"))
+          .singleElement()
+          .satisfies(f -> assertThat(f.removedLines()).containsExactly("on: push"));
+      Plan plan = classifier.classify(files);
+      assertThat(plan.risk()).isEqualTo(Risk.CRITICAL);
+      for (String path : expected) {
+        assertThat(plan.reasons())
+            .contains(path + " is protected (changes the definition of success)");
+      }
+    }
+
+    @Test
+    void anOutsideNameCannotForgeALineOfTheDiff(@TempDir Path repo) throws Exception {
+      Git top = new Git(repo);
+      assumeTrue(gitAvailable(top), "git is required");
+      Files.createDirectories(repo.resolve("svc"));
+      Files.createDirectories(repo.resolve("go"));
+      Files.writeString(repo.resolve("svc/README.md"), "svc\n");
+      Path script = repo.resolve("go/build.sh");
+      Files.writeString(script, "echo\n");
+      top.run("init", "-q", "-b", "main");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+      top.run("checkout", "-q", "-b", "feature");
+      String forged = "x\ndiff --git a-y b-y\n+z" + Character.toString(0x2028) + "w";
+      Files.writeString(repo.resolve("go").resolve(forged), "a\n");
+      Files.writeString(script, "echo changed\n"); // already listed before its mode changes
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "forge");
+
+      Git git = new Git(repo.resolve("svc"));
+      String mergeBase = git.mergeBase("main");
+      String diff = git.diff(mergeBase, name -> false);
+      assertThat(diff.lines().filter(l -> l.startsWith("diff --git"))).isEmpty();
+      assertThat(diff).contains("\"../go/x\\u000adiff --git a-y b-y\\u000a+z\\u2028w\"");
+      assertThat(Git.parse(diff)).isEmpty();
+
+      // A mode-only change keeps the blob but changes the listing, and so the fingerprint.
+      String before = git.diff(mergeBase, name -> false);
+      assertThat(before).contains("outside M 100644..100644 ");
+      top.run("update-index", "--chmod=+x", "go/build.sh");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "chmod");
+      String after = git.diff(mergeBase, name -> false);
+      assertThat(after).contains("outside M 100644..100755 ").isNotEqualTo(before);
+      assertThat(Git.fingerprint(after)).isNotEqualTo(Git.fingerprint(before));
+    }
+
+    @Test
+    void gitNamesAreUnquoted() {
+      assertThat(Git.unquote("\"\\303\\251.yml\"")).isEqualTo("é.yml");
+      assertThat(Git.unquote("\"a\\tb\\n\\\"c\\\\\"")).isEqualTo("a\tb\n\"c\\");
+      assertThat(Git.unquote("plain name")).isEqualTo("plain name");
+      List<ChangedFile> files =
+          Git.parse(
+              "diff --git a/a b.txt b/a b.txt\n--- a/a b.txt\t\n+++ b/a b.txt\t\n@@ -1 +1 @@\n+x\n");
+      assertThat(files).extracting(ChangedFile::path).containsExactly("a b.txt");
+    }
+
+    @Test
+    void thePlanCommandCountsEveryFileOutsideTheProject(@TempDir Path repo) throws Exception {
+      Git top = new Git(repo);
+      assumeTrue(gitAvailable(top), "git is required");
+      Path project = repo.resolve("svc");
+      Files.createDirectories(project);
+      Files.copy(Path.of("guardrails.yaml"), project.resolve("guardrails.yaml"));
+      Files.writeString(project.resolve("README.md"), "svc\n");
+      Path other = repo.resolve("go/main.go");
+      Files.createDirectories(other.getParent());
+      Files.writeString(other, "package main\n");
+      top.run("init", "-q", "-b", "main");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+      top.run("checkout", "-q", "-b", "feature");
+      Files.writeString(other, "package main\n// x\n");
+      commit(top, project.resolve("README.md"), "svc, changed\n");
+
+      var out = new java.io.ByteArrayOutputStream();
+      var saved = System.out;
+      System.setOut(new java.io.PrintStream(out, true, StandardCharsets.UTF_8));
+      try {
+        assertThat(
+                ReviewCli.run(
+                    project,
+                    new String[] {"plan", "--base", "main"},
+                    empty(),
+                    env(project, (p, tests, reports, log, timeout) -> {}, "")))
+            .isZero();
+      } finally {
+        System.setOut(saved);
+      }
+      assertThat(out.toString(StandardCharsets.UTF_8))
+          .as("Markdown in the project, Go outside it: not very low")
+          .contains("Risk: LOW")
+          .contains("../go/main.go is not on the very-low allowlist")
+          .doesNotContain("eligible for auto-merge");
+    }
+
+    @Test
+    void aReviewStopsCountingWhenTheRepositorysWorkflowChanges(@TempDir Path repo)
+        throws Exception {
+      Git top = new Git(repo);
+      assumeTrue(gitAvailable(top), "git is required");
+      Path project = repo.resolve("svc");
+      Files.createDirectories(project.resolve("docs"));
+      Files.copy(Path.of("guardrails.yaml"), project.resolve("guardrails.yaml"));
+      Files.copy(
+          Path.of("docs/review-result.schema.json"),
+          project.resolve("docs/review-result.schema.json"));
+      Path workflow = repo.resolve(".github/workflows/ci.yml");
+      Files.createDirectories(workflow.getParent());
+      Files.writeString(workflow, "on: push\n");
+      Path other = repo.resolve("go/main.go");
+      Files.createDirectories(other.getParent());
+      Files.writeString(other, "package main\n");
+      top.run("init", "-q", "-b", "main");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+      top.run("checkout", "-q", "-b", "feature");
+      commit(top, workflow, "on: push\njobs: {}\n");
+
+      String[] gate = {"gate", "--base", "main"};
+      ReviewCli.Env env = env(project, (p, tests, reports, log, timeout) -> {}, "");
+      assertThat(ReviewCli.run(project, gate, empty(), env))
+          .as("a workflow change needs the test reviewer")
+          .isEqualTo(1);
+      assertThat(
+              ReviewCli.run(
+                  project,
+                  new String[] {"record", "--reviewer", "test-reviewer", "--base", "main"},
+                  json(review("test-reviewer", "APPROVED")),
+                  env))
+          .isZero();
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "review");
+      assertThat(ReviewCli.run(project, gate, empty(), env)).as("reviewed").isZero();
+
+      commit(top, other, "package main\n// x\n");
+      assertThat(ReviewCli.run(project, gate, empty(), env))
+          .as("a file outside the project that is not a gate is still in the fingerprint")
+          .isEqualTo(1);
+      assertThat(
+              ReviewCli.run(
+                  project,
+                  new String[] {"record", "--reviewer", "test-reviewer", "--base", "main"},
+                  json(review("test-reviewer", "APPROVED")),
+                  env))
+          .isZero();
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+      top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "again");
+      assertThat(ReviewCli.run(project, gate, empty(), env)).as("reviewed again").isZero();
+
+      commit(top, workflow, "on: push\njobs: {build: {}}\n");
+      assertThat(ReviewCli.run(project, gate, empty(), env))
+          .as("the workflow changed after review")
+          .isEqualTo(1);
     }
   }
 
