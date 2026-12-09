@@ -27,6 +27,17 @@ jobs:
           languages: java-kotlin
           build-mode: manual
           queries: security-extended
+      # No cache to fall back on (above), so a failed Maven download fails the check. Try it three times;
+      # the wrapper checks every download against distributionSha256Sum and installs it only if it matches.
+      - name: Download Maven
+        timeout-minutes: 5
+        working-directory: java-spring-boot
+        run: |
+          for try in 1 2 3; do
+            ./mvnw -B -q --version > /dev/null && exit 0
+            [ "$try" = 3 ] || sleep $((try * 20))
+          done
+          exit 1
       - run: ./mvnw -B -q compile
         working-directory: java-spring-boot
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

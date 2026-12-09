@@ -49,6 +49,16 @@ jobs:
           distribution: temurin
           java-version: '25'
           # No Maven cache: pull request jobs can save one, and this job's verdict must not run what they wrote.
+      # No cache to fall back on (above), so a failed Maven download fails the check. Try it three times;
+      # the wrapper checks every download against distributionSha256Sum and installs it only if it matches.
+      - name: Download Maven
+        timeout-minutes: 5
+        run: |
+          for try in 1 2 3; do
+            ./mvnw -B -q --version > /dev/null && exit 0
+            [ "$try" = 3 ] || sleep $((try * 20))
+          done
+          exit 1
       # CycloneDX owns the dependency inventory; Trivy owns vulnerability matching against it.
       - name: Generate SBOM
         run: ./mvnw -B -q generate-resources
