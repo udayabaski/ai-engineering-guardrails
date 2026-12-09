@@ -49,6 +49,10 @@ jobs:
           distribution: temurin
           java-version: '25'
           # No Maven cache: pull request jobs can save one, and this job's verdict must not run what they wrote.
+      # No cache to fall back on (above): install Maven with retries (tools/fetch-maven.sh says why it is safe).
+      - name: Download Maven
+        timeout-minutes: 5
+        run: tools/fetch-maven.sh
       # CycloneDX owns the dependency inventory; Trivy owns vulnerability matching against it.
       - name: Generate SBOM
         run: ./mvnw -B -q generate-resources

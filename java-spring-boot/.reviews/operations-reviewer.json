@@ -1,14 +1,53 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Confirmed: nothing operational changed in ff2bbcb. `git diff 708fd5b HEAD --stat` touches only WorkflowPermissionsTest.java, with 30 lines of test fixtures added. No workflow, risk-label.sh, validator or pom.xml change, so the risk-tier job, its digest, the step limits (26 min) inside the job limit (30 min), continue-on-error at job and step level, and the script are as approved in rounds 4 to 6. python3 -I scripts/validate-configurations.py passes (rc=0). For the whole label change (eb16886..HEAD), the verdict is unchanged. The job cannot fail the required Engineering Guardrails Gate (measured on PR #38: job and step failures and step timeouts are absorbed, and only a job timeout fails the call, which the step limits prevent). It runs no pull request code where it can write. It is idempotent across re-runs and pushes: it labels only the current head, adds before removing, keeps the old label when the add fails, keeps one comment and removes extras, and paginates its listings. Its summary states every outcome. The cost is one more uncached harness build per push, which is documented.",
-  "findings" : [ ],
-  "unverified_areas" : [ "Whether pull-requests: write is enough for POST /repos/{repo}/labels (coloured creation). A failure is reported and keeps the old label, and it cannot affect the gate. The first real same-repository run will settle it.", "The PR #38 continue-on-error and timeout results are as relayed by the coordinator. I did not see the run logs myself.", "Whether 4 minutes of headroom between the step limits (26) and the job limit (30) covers job setup, action download and post-step cleanup on a slow runner. I did not measure it.", "WorkflowPermissionsTest, RiskLabelScriptTest, PullRequestStatusTest and the Maven build were not run (Maven not run). risk-label.sh was exercised only with an ad hoc stub gh in earlier rounds.", "Runtime cost of the extra uncached harness build per push was not measured.", "I did not generate and validate a template project with scripts/new-java-project.sh --profile enterprise end to end." ],
+  "summary" : "Round 3 (eb37289) only touches tests and the validator: scripts/validate-configurations.py, scripts/test_validate_configurations.py and FetchMavenScriptTest.java. It does not change any workflow, review.sh or fetch-maven.sh, so the timing and trust analysis from round 2 still holds. The maven_fetch_problems rule is now stricter in four ways. (1) It checks for mvnw before it counts a fetch step, so a step that runs both is rejected. (2) The fetch step must be exactly `run: tools/fetch-maven.sh`. (3) That step must not carry `if:` or `continue-on-error:`. Comments are already stripped by steps() and without_comments(), so a comment cannot satisfy the rule. (4) `timeout-minutes:` is still allowed, which is correct. In review.sh, the non-comment line immediately before the first mvnw line must be exactly `tools/fetch-maven.sh`. review.sh sets -euo pipefail, so that line cannot fail silently. The four shipped workflow steps and review.sh line 38 meet the stricter rules. `python3 -I scripts/validate-configurations.py` exits 0, and `python3 -I -m unittest discover -s scripts -p 'test_validate*.py'` passes. My three round-2 findings remain open as accepted risks, to be stated in the PR description, and are listed again below for the record.",
+  "findings" : [ {
+    "policy_id" : "REL-009",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : ".github/workflows/review.yml",
+    "line" : 325,
+    "category" : "TIMEOUT_BUDGET_SQUEEZE",
+    "description" : "Accepted risk, to be documented in the PR description. In the AI review's 8-minute 'Build the base commit's harness' step, a degraded Maven Central can make fetch-maven.sh take about 4 minutes. That leaves about 4 minutes for the uncached test-compile. If the step times out, rc is 99, which blocks the pull request in enforce mode.",
+    "recommendation" : "Document it, as agreed. Raise the step limit the next time the AI review job's digest is re-pinned.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/tools/review/review.sh",
+    "line" : 38,
+    "category" : "TRUST_STATEMENT_PRECISION",
+    "description" : "Accepted, to be documented in the PR description. Review coverage and Risk policy run the pull request head's copies of review.sh and fetch-maven.sh, which are protected only by code ownership of tools/ and its critical tier. AI review and Risk tier run the base commit's copies.",
+    "recommendation" : "State this in the PR description, as agreed. Optionally, have the validator check that tools/fetch-maven.sh stays code-owned and protected.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/tools/fetch-maven.sh",
+    "line" : 25,
+    "category" : "RETRY_ON_NON_TRANSIENT_FAILURE",
+    "description" : "Accepted, to be documented in the PR description. The script also retries failures that are not download failures, such as a missing JAVA_HOME or a checksum mismatch. That adds up to about 60 s of sleep before review.sh reports an error the first try already showed.",
+    "recommendation" : "Document it, as agreed. Optionally, stop retrying on a checksum mismatch.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "I did not run FetchMavenScriptTest, which now checks that stdout stays empty, or the full verify of 349 tests and the generated projects. The coordinator reports them passing.", "The per-try `timeout 60` was not exercised on Linux with wget. This host has neither timeout(1) nor wget, so the process-group kill is reasoned from GNU coreutils behaviour, not observed.", "Whether the wrapper's final mv from mktemp to ~/.m2 is atomic on ubuntu-latest, which depends on both being on the same filesystem.", "Maven's own plugin and dependency downloads in the uncached jobs are not retried by this script.", "No CI run of this branch was observed." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "52cb72ef5825230ffc8d35fb47e1d6a0bbeeb179",
-    "base" : "a48c2194fcc4c27ae033c296c3c7e3206d5e069f",
-    "diff_fingerprint" : "sha256:52a3c38fb38595c4dcbe39415cb76705fb8fc028c9495b8396ad8ff97c999f61",
-    "recorded_at" : "2026-12-09T00:41:00.810802Z"
+    "commit" : "eb37289b31906c87bc375ec4e67fcc19b05aad44",
+    "base" : "f102c4e753b755111dbb2b934af86e75f5f5c93d",
+    "diff_fingerprint" : "sha256:7abf2091f6be55c137c708644d6a4297c0fdb5279f320b74a999c227fafe6790",
+    "recorded_at" : "2026-12-09T01:40:53.826682Z"
   }
 }

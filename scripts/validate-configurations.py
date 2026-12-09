@@ -215,6 +215,38 @@ def steps(job: str) -> "list[str]":
     return re.split(r"(?m)^      - ", without_comments(job))[1:]
 
 
+MVNW = re.compile(r"(?<![\w-])mvnw\b")
+FETCH_MAVEN = "tools/fetch-maven.sh"
+
+
+FETCH_STEP = re.compile(r"(?m)^\s*run: tools/fetch-maven\.sh\s*$")
+SKIPPABLE = re.compile(r"(?m)^\s*(?:-\s+)?(?:if|continue-on-error):")
+
+
+def maven_fetch_problems(job: str) -> "list[str]":
+    """A verdict job builds without a cache, so it must install Maven with retries before it runs it:
+    a step whose run is exactly the script, which cannot be skipped or have its failure ignored."""
+    fetched = False
+    for step in steps(job):
+        if MVNW.search(step) and not fetched:
+            return [f"runs mvnw without a cache before a step that runs only {FETCH_MAVEN}, with no if: or "
+                    "continue-on-error: (one failed download of Maven would fail the check)"]
+        if FETCH_STEP.search(step) and not SKIPPABLE.search(step):
+            fetched = True
+    return []
+
+
+def review_script_problems(text: str) -> "list[str]":
+    """review.sh builds the harness in uncached CI jobs: the line right before its first mvnw must be
+    the script, unconditionally."""
+    lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+    first = next((i for i, line in enumerate(lines) if MVNW.search(line)), None)
+    if first is not None and (first == 0 or lines[first - 1] != FETCH_MAVEN):
+        return [f"runs mvnw without {FETCH_MAVEN} on the line before it (the CI jobs that build the "
+                "harness have no Maven cache)"]
+    return []
+
+
 # The job that holds the model key, pinned by content. Pattern checks cannot foresee every way to run
 # pull request code (a shell glob, an expression in a path), so any edit to this job, in either copy,
 # fails here until a maintainer reviews it and records the new digest (printed in the problem).
@@ -595,6 +627,8 @@ def main() -> int:
                     problems.append(f"{wf.relative_to(ROOT)}: job {name.group(0) if name else '?'} restores a cache, "
                                     "which jobs running pull request code can write; a job whose verdict judges the "
                                     "pull request (review gate, SBOM scan, CodeQL) must build from fresh downloads")
+                if any(marker in job for marker in VERDICT_MARKERS):
+                    problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in maven_fetch_problems(job)]
             for line, script in run_scripts(text):
                 problems += [f"{wf.relative_to(ROOT)}:{line}: run script {p}" for p in script_problems(script)]
             if "pull_request" in events:
@@ -645,6 +679,10 @@ def main() -> int:
             copy = ROOT / directory / name
             if copy.is_file() and copy.read_bytes() != (shared / name).read_bytes():
                 problems.append(f"{directory}/{name} differs from shared-engineering-policies/schemas/{name}")
+    review_sh = ROOT / "java-spring-boot/tools/review/review.sh"
+    if review_sh.is_file():
+        problems += [f"java-spring-boot/tools/review/review.sh: {p}"
+                     for p in review_script_problems(review_sh.read_text(encoding="utf-8"))]
     problems += committed_build_output(ROOT)
     if problems:
         print("Configuration problems:\n  " + "\n  ".join(problems))

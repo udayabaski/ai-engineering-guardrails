@@ -27,6 +27,10 @@ jobs:
           languages: java-kotlin
           build-mode: manual
           queries: security-extended
+      # No cache to fall back on (above): install Maven with retries (tools/fetch-maven.sh says why it is safe).
+      - name: Download Maven
+        timeout-minutes: 5
+        run: tools/fetch-maven.sh
       - run: ./mvnw -B -q compile
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:

@@ -34,6 +34,8 @@ fi
 # A fresh checkout has no target/ yet: find fails, which must not end the script (set -e, pipefail).
 cli=$(find target/test-classes -name ReviewCli.class 2>/dev/null | head -1 || true)
 if [[ -z "$cli" || ! -f $cp_file ]]; then
+  # CI runs this without a Maven cache; a failed download of Maven itself is retried.
+  tools/fetch-maven.sh
   ./mvnw -B -q test-compile dependency:build-classpath -Dmdep.outputFile="$cp_file" -Dmdep.includeScope=test >&2
   cli=$(find target/test-classes -name ReviewCli.class | head -1)
 fi
