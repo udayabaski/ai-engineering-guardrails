@@ -82,8 +82,7 @@ class FetchMavenScriptTest {
     String log = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     assertThat(p.waitFor(30, TimeUnit.SECONDS)).as(log).isTrue();
     Path calls = stub.resolve("calls");
-    return new Run(
-        p.exitValue(), Files.exists(calls) ? Files.readAllLines(calls) : List.of(), log);
+    return new Run(p.exitValue(), Files.exists(calls) ? Files.readAllLines(calls) : List.of(), log);
   }
 
   @Test
