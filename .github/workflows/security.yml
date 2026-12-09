@@ -46,6 +46,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      actions: read # a private calling repository needs it to upload the SARIF
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

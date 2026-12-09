@@ -217,7 +217,7 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("the gate must read reports from a separate evidence job",
                       self.run_main({".github/workflows/review.yml": one_job}))
         gate_job = shipped.index("Review coverage")
-        java = "java-version: ${{ inputs.java-version }}\n"
+        java = "java-version: '25'  # the harness's; a project on 21 builds with it at release 21\n"
         cached = shipped[:gate_job] + shipped[gate_job:].replace(java, java + "          cache: maven\n", 1)
         self.assertIn("job review restores a cache", self.run_main({".github/workflows/review.yml": cached}))
         security = (Path(__file__).resolve().parents[1] / ".github/workflows/security.yml").read_text(encoding="utf-8")
@@ -359,7 +359,7 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("(Risk tier) no longer reads the pull request's project as data",
                       run(tier_job("--project", "--repo")))
         self.assertIn("(Risk tier) restores a cache",
-                      run(tier_job("java-version: ${{ inputs.java-version }}\n", "java-version: ${{ inputs.java-version }}\n          cache: maven\n")))
+                      run(tier_job("java-version: '25'  # the harness's; a project on 21 builds with it at release 21\n", "java-version: '25'  # the harness's; a project on 21 builds with it at release 21\n          cache: maven\n")))
         self.assertIn("(Risk tier) restores a cache",
                       run(tier_job("      - name: Classify\n",
                                    "      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4\n"
@@ -527,27 +527,88 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("does not parse", self.run_main({".github/workflows/build.yml": broken}))
 
     def test_the_harness_comes_only_from_this_repository_at_the_pinned_commit(self):
-        shipped = (Path(__file__).resolve().parents[1] / ".github/workflows/review.yml").read_text(encoding="utf-8")
+        repo = Path(__file__).resolve().parents[1]
+        shipped = (repo / ".github/workflows/review.yml").read_text(encoding="utf-8")
+        report = (repo / ".github/workflows/report.yml").read_text(encoding="utf-8")
         self.assertEqual([], vc.harness_problems(shipped))
+        self.assertEqual([], vc.harness_problems(report))
         self.assertEqual(5, shipped.count("          path: harness\n"))
-        ref = "          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}\n"
-        repo = "          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}\n"
-        only_called = "        if: job.workflow_repository != github.repository\n"
+        fw = vc.FRAMEWORK_REPOSITORY
+        ref = f"          ref: ${{{{ job.workflow_repository == '{fw}' && job.workflow_sha || 'unexpected-job-workflow' }}}}\n"
+        only_called = f"        if: github.repository != '{fw}'\n"
+        checkout = "harness/ other than at the caller-pinned commit"
         for weakened in (shipped.replace(ref, "          ref: ${{ job.workflow_sha }}\n", 1),
+                         shipped.replace(ref, "          ref: ${{ job.workflow_sha || 'x' }}\n", 1),
                          shipped.replace(ref, "          ref: main\n", 1),
-                         shipped.replace(repo, "          repository: someone/else\n", 1),
+                         shipped.replace(f"          repository: {fw}\n", "          repository: ${{ job.workflow_repository }}\n", 1),
+                         shipped.replace(only_called, "        if: job.workflow_repository != github.repository\n", 1),
                          shipped.replace(only_called, "", 1),
-                         shipped.replace("          repository: ${{ job.workflow_repository", "          # ${{ job.workflow_repository", 1),
-                         shipped.replace("          persist-credentials: false\n          repository:", "          repository:", 1)):
-            self.assertIn("checks out harness/ other than", " ".join(vc.harness_problems(weakened)))
-        for value in ("pr/java-spring-boot", "${{ job.workflow_repository == github.repository && 'pr/java-spring-boot' || 'harness/java-spring-boot' }}"):
-            swapped = shipped.replace("          HARNESS: ${{ job.workflow_repository == github.repository && 'project/java-spring-boot' || 'harness/java-spring-boot' }}",
-                                      "          HARNESS: " + value, 1)
+                         shipped.replace("          persist-credentials: false\n          repository:", "          repository:", 1),
+                         # Same directory, other spellings: quoted, ./ and a trailing slash.
+                         shipped.replace(ref, "          ref: main\n", 1).replace("          path: harness\n", "          path: './harness/'\n", 1),
+                         shipped.replace(ref, "          ref: main\n", 1).replace("          path: harness\n", '          path: "harness"\n', 1)):
+            self.assertIn(checkout, " ".join(vc.harness_problems(weakened)))
+        # Another step writing into harness/, or another checkout of this repository.
+        planted = shipped.replace("      - uses: actions/setup-java@", "      - uses: actions/download-artifact@x\n"
+                                  "        with:\n          path: harness\n      - uses: actions/setup-java@", 1)
+        self.assertIn("writes into harness/ with a step that is not the harness checkout",
+                      " ".join(vc.harness_problems(planted)))
+        second = shipped.replace("          path: harness\n", "          path: framework\n", 1)
+        self.assertIn("checks out this repository or job.workflow_* into framework", " ".join(vc.harness_problems(second)))
+        for weakened_report in (report.replace("github.event.pull_request.base.sha", "github.event.pull_request.head.sha"),
+                                report.replace("job.workflow_sha || 'unexpected-job-workflow'", "job.workflow_sha")):
+            self.assertIn("only the harness/ checkout and the report's may", " ".join(vc.harness_problems(weakened_report)))
+        harness_env = f"          HARNESS: ${{{{ github.repository == '{fw}' && 'project/java-spring-boot' || 'harness/java-spring-boot' }}}}"
+        for value in ("pr/java-spring-boot",
+                      "${{ job.workflow_repository == github.repository && 'project/java-spring-boot' || 'harness/java-spring-boot' }}",
+                      f"${{{{ github.repository == '{fw}' && 'pr/java-spring-boot' || 'harness/java-spring-boot' }}}}"):
+            swapped = shipped.replace(harness_env, "          HARNESS: " + value, 1)
             self.assertIn("sets HARNESS to something other", " ".join(vc.harness_problems(swapped)))
+        self.assertEqual([], vc.harness_problems(shipped.replace(harness_env, harness_env + "\n          # HARNESS: pr/x", 1)))
         out = self.run_main({".github/workflows/review.yml": shipped.replace(ref, "          ref: main\n", 1),
                              ".github/workflows/ci.yml": FIXTURE_CI.replace("./.github/workflows/build.yml",
                                                                              "./.github/workflows/review.yml")})
-        self.assertIn("review.yml: checks out harness/ other than", out)
+        self.assertIn("review.yml: checks out " + checkout, out)
+
+    def test_jobs_that_run_the_harness_for_other_repositories_are_pinned(self):
+        repo = Path(__file__).resolve().parents[1]
+        shipped = (repo / ".github/workflows/review.yml").read_text(encoding="utf-8")
+        report = (repo / ".github/workflows/report.yml").read_text(encoding="utf-8")
+        self.assertEqual([], vc.platform_job_problems(".github/workflows/review.yml", shipped))
+        self.assertEqual([], vc.platform_job_problems(".github/workflows/report.yml", report))
+        # The bypasses a pattern rule misses: the caller's own review.sh first on PATH, or the harness
+        # run against itself instead of the caller's project.
+        gate = 'PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh gate'
+        self.assertEqual(1, shipped.count(gate))
+        for edited, job in ((shipped.replace(gate, 'PATH="$GITHUB_WORKSPACE/project/java-spring-boot/tools/review:$PATH" '
+                                                   'GUARDRAILS_PROJECT=. review.sh gate'), "review"),
+                            (shipped.replace(gate, 'PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH" review.sh gate'), "review"),
+                            (shipped.replace("review.sh evidence", "review.sh  evidence"), "evidence"),
+                            (shipped.replace("review.sh policy", "review.sh  policy"), "policy")):
+            self.assertIn(f"job {job} changed", " ".join(vc.platform_job_problems(".github/workflows/review.yml", edited)))
+        self.assertIn("job report changed", " ".join(vc.platform_job_problems(
+            ".github/workflows/report.yml", report.replace("base.sha", "head.sha"))))
+        self.assertIn("job policy is missing", " ".join(vc.platform_job_problems(
+            ".github/workflows/review.yml", shipped.replace("\n  policy:\n", "\n  policy-renamed:\n"))))
+        out = self.run_main({".github/workflows/report.yml": report.replace("base.sha", "head.sha"),
+                             ".github/workflows/ci.yml": FIXTURE_CI.replace("./.github/workflows/build.yml",
+                                                                             "./.github/workflows/report.yml")})
+        self.assertIn("report.yml: job report changed", out)
+
+    def test_scheduled_workflows_give_every_input_a_fallback(self):
+        repo = Path(__file__).resolve().parents[1]
+        for name in ("security.yml", "codeql.yml"):
+            text = (repo / ".github/workflows" / name).read_text(encoding="utf-8")
+            events = vc.triggers(text)
+            self.assertIn("schedule", events, name)
+            self.assertEqual([], vc.schedule_input_problems(text, events), name)
+            bare = text.replace("${{ inputs.project-path || 'java-spring-boot' }}", "${{ inputs.project-path }}", 1)
+            self.assertIn("uses inputs.project-path without a fallback", " ".join(vc.schedule_input_problems(bare, events)), name)
+        quality = (repo / ".github/workflows/quality.yml").read_text(encoding="utf-8")
+        self.assertEqual([], vc.schedule_input_problems(quality, vc.triggers(quality)))
+        self.assertIn("uses inputs.java-version without a fallback",
+                      " ".join(vc.schedule_input_problems(quality, vc.triggers(quality) | {"schedule"})))
+        self.assertEqual([], vc.schedule_input_problems("x: ${{ inputs.a || 'b' }}\n# ${{ inputs.c }}\n", {"schedule"}))
 
     def test_uncached_verdict_jobs_install_maven_with_retries_first(self):
         repo = Path(__file__).resolve().parents[1]

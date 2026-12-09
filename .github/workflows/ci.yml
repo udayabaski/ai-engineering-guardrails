@@ -27,12 +27,14 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      actions: read
   codeql:
     name: CodeQL
     uses: ./.github/workflows/codeql.yml
     permissions:
       contents: read
       security-events: write
+      actions: read
   repository:
     name: Repository
     uses: ./.github/workflows/repository.yml

@@ -247,46 +247,111 @@ def review_script_problems(text: str) -> "list[str]":
     return []
 
 
-# Platform workflows (docs/platform-workflows.md): called from another repository, a job takes the
-# harness from this repository at the commit the caller pinned. That checkout is the trust anchor, so
-# it is written one way only: only from another repository, at job.workflow_sha, and failing (never
-# falling back to the default branch) when GitHub does not provide it.
+# Platform workflows (java-spring-boot/docs/platform-workflows.md): called from another repository, a
+# job takes the harness from this repository at the commit the caller pinned. That checkout is the
+# trust anchor, so it is written one way only. Whether the caller is this repository is decided by
+# its literal name, never by job.* contexts alone: if GitHub filled job.workflow_repository with the
+# caller, the checkout below would fail instead of quietly running the caller's own harness.
+FRAMEWORK_REPOSITORY = "udayabaski/ai-engineering-guardrails"
 HARNESS_CHECKOUT = (
-    "        if: job.workflow_repository != github.repository",
+    f"        if: github.repository != '{FRAMEWORK_REPOSITORY}'",
     "          persist-credentials: false",
-    "          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}",
-    "          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}",
+    f"          repository: {FRAMEWORK_REPOSITORY}",
+    f"          ref: ${{{{ job.workflow_repository == '{FRAMEWORK_REPOSITORY}' && job.workflow_sha || 'unexpected-job-workflow' }}}}",
     "          path: harness",
+)
+# The consolidated report's script: the base commit here, the pinned commit from another repository.
+REPORT_CHECKOUT = (
+    "          persist-credentials: false",
+    f"          repository: {FRAMEWORK_REPOSITORY}",
+    f"          ref: ${{{{ github.repository == '{FRAMEWORK_REPOSITORY}' && (github.event.pull_request.base.sha || github.sha)"
+    f" || (job.workflow_repository == '{FRAMEWORK_REPOSITORY}' && job.workflow_sha || 'unexpected-job-workflow') }}}}",
+    "          sparse-checkout: java-spring-boot/tools/review",
 )
 HARNESS_ENV = re.compile(r"(?m)^\s+HARNESS:\s*(.*)$")
 HARNESS_VALUES = {
-    "${{ job.workflow_repository == github.repository && '%s/java-spring-boot' || 'harness/java-spring-boot' }}" % checkout
+    f"${{{{ github.repository == '{FRAMEWORK_REPOSITORY}' && '{checkout}/java-spring-boot' || 'harness/java-spring-boot' }}}}"
     for checkout in ("project", "trusted")
 }
+CHECKOUT_PATH = re.compile(r"(?m)^\s+path:\s*(.*?)\s*$")
+
+
+def checkout_path(step: str) -> str:
+    """A checkout's path as the runner resolves it: quotes, ./ and trailing slashes do not matter."""
+    m = CHECKOUT_PATH.search(step)
+    path = m.group(1).strip("'\"") if m else ""
+    while path.startswith("./"):
+        path = path[2:]
+    return path.rstrip("/")
 
 
 def harness_problems(text: str) -> "list[str]":
-    """A checkout into harness/ is exactly HARNESS_CHECKOUT, and HARNESS names only the caller's own
-    checkout (called from this repository) or that one."""
+    """A checkout into harness/ is exactly HARNESS_CHECKOUT, no other checkout names this repository
+    or job.workflow_*, and HARNESS names only the caller's own checkout (when this repository is the
+    caller) or that one."""
     problems = []
     for st in steps(text):
-        if re.search(r"(?m)^\s+path:\s*['\"]?harness\b", st):
-            lines = {line.rstrip() for line in st.splitlines()}
+        lines = {line.rstrip() for line in st.splitlines()}
+        if "actions/checkout@" not in st:
+            if checkout_path(st) == "harness":
+                problems.append("writes into harness/ with a step that is not the harness checkout")
+            continue
+        if checkout_path(st) == "harness":
             missing = [line.strip() for line in HARNESS_CHECKOUT if line not in lines]
-            if missing or "actions/checkout@" not in st:
+            if missing:
                 problems.append("checks out harness/ other than at the caller-pinned commit of this repository "
-                                f"(needs: {'; '.join(missing) or 'actions/checkout'})")
+                                f"(needs: {'; '.join(missing)})")
+        elif FRAMEWORK_REPOSITORY in st or "job.workflow_" in st:
+            if checkout_path(st) or any(line not in lines for line in REPORT_CHECKOUT):
+                problems.append(f"checks out this repository or job.workflow_* into {checkout_path(st) or 'the workspace'}; "
+                                "only the harness/ checkout and the report's may")
     for value in HARNESS_ENV.findall(without_comments(text)):
         if value.strip() not in HARNESS_VALUES:
             problems.append(f"sets HARNESS to something other than this repository's harness: {value.strip()[:80]}")
     return problems
 
 
+# The other jobs that run the harness (or the report script) from another repository, pinned by
+# content like the AI review and Risk tier jobs: pattern checks cannot foresee every way to point a
+# job at the caller's own copy (a PATH or HARNESS reassigned in a script, a direct call), so any edit
+# needs a reviewed digest update.
+PLATFORM_JOB_SHA256 = {
+    (".github/workflows/review.yml", "evidence"): "3e288f1d698f06b7eae51c3062f029331b9c7b6525614c5a8de9993593469825",
+    (".github/workflows/review.yml", "review"): "4d9b7129dda8719576591e9f32b571e3a21e0248fa86fbc7942bff0181510480",
+    (".github/workflows/review.yml", "policy"): "d946817ad20a293c05382238b1d8b06fe9ed35eda5d976abea3a682cad1dbe06",
+    (".github/workflows/report.yml", "report"): "faebca0eb29e372dde8d1c6697e4186fa2a211579fa86c06e1e84727cb7b791a",
+}
+
+
+def platform_job_problems(rel: str, text: str) -> "list[str]":
+    problems = []
+    jobs = {(re.match(r"[\w-]+", job) or [""])[0]: job for job in workflow_jobs(text)}
+    for (path, job_id), pinned in PLATFORM_JOB_SHA256.items():
+        if path != rel:
+            continue
+        job = jobs.get(job_id)
+        if job is None:
+            problems.append(f"job {job_id} is missing; it runs this repository's harness for other repositories")
+        elif job_digest(job) != pinned:
+            problems.append(f"job {job_id} changed; it runs this repository's harness for other repositories, so "
+                            f"review the change, then set its entry in PLATFORM_JOB_SHA256 to {job_digest(job)}")
+    return problems
+
+
+def schedule_input_problems(text: str, events: "set[str]") -> "list[str]":
+    """A scheduled run has no inputs: in a workflow that also runs on a schedule, every inputs.x
+    needs a fallback (inputs.x || 'default'), or the scheduled scan breaks unnoticed."""
+    if "schedule" not in events:
+        return []
+    bare = [m.group(1) for m in re.finditer(r"\binputs\.([\w-]+)(?![\w-])(?!\s*\|\|)", without_comments(text))]
+    return [f"uses inputs.{name} without a fallback, but a scheduled run has no inputs" for name in sorted(set(bare))]
+
+
 # The job that holds the model key, pinned by content. Pattern checks cannot foresee every way to run
 # pull request code (a shell glob, an expression in a path), so any edit to this job, in either copy,
 # fails here until a maintainer reviews it and records the new digest (printed in the problem).
 AI_REVIEW_JOB_SHA256 = {
-    ".github/workflows/review.yml": "a403d2fc1d6f282c1babf3bc2e9f7080360ed1ae610f917e68aa9d1d04dec3db",
+    ".github/workflows/review.yml": "9753130b76d6a2a8550b528524e42448eff3758e4b9f8e41e4aac909472c67ac",
     "java-spring-boot/.github/workflows/review.yml": "871518488ff48551e03399a257ff391fb32c75bb76d4966a69db6f04499ed22e",
 }
 
@@ -332,7 +397,7 @@ def ai_review_problems(job: str) -> "list[str]":
 # every way to run pull request code (a variable that spells pr/, a checkout without path: pr), so it
 # is pinned by content as the independent AI review is: any edit needs a reviewed digest update.
 RISK_TIER_JOB_SHA256 = {
-    ".github/workflows/review.yml": "9eecbd92b08f1601d63e0e6fa18ccb094454cbec59d852894035d70ebc4389af",
+    ".github/workflows/review.yml": "65f58329c5916528901ae33ea6c72a58af073b5fc6c7eacd2b6a650cd9baf4ce",
     "java-spring-boot/.github/workflows/review.yml": "abe67218202299c5125bedcf042aba65951d0658cccc37c4eeaa869f5709a07d",
 }
 PERMISSION_LINE = re.compile(r"^\s+[a-z-]+: (?:read|write|none)$")
@@ -665,6 +730,8 @@ def main() -> int:
                 if any(marker in job for marker in VERDICT_MARKERS):
                     problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in maven_fetch_problems(job)]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in harness_problems(text)]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in schedule_input_problems(text, events)]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in platform_job_problems(str(wf.relative_to(ROOT)), text)]
             for line, script in run_scripts(text):
                 problems += [f"{wf.relative_to(ROOT)}:{line}: run script {p}" for p in script_problems(script)]
             if "pull_request" in events:
@@ -701,7 +768,8 @@ def main() -> int:
     root_owners = codeowners_entries((ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8"))
     # The digest pin is only as strong as the review of its update: the validator and every pinned
     # workflow must be code-owned.
-    for path in ["scripts/validate-configurations.py", *AI_REVIEW_JOB_SHA256, *RISK_TIER_JOB_SHA256]:
+    for path in ["scripts/validate-configurations.py", *AI_REVIEW_JOB_SHA256, *RISK_TIER_JOB_SHA256,
+                 *{path for path, _ in PLATFORM_JOB_SHA256}]:
         if (ROOT / path).is_file() and not owned(root_owners, path):
             problems.append(f"{path} pins or holds the model key but is not owned in .github/CODEOWNERS")
     registry = ROOT / "java-spring-boot/guardrails.yaml"

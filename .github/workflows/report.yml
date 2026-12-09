@@ -22,8 +22,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}
-          ref: ${{ job.workflow_repository == github.repository && (github.event.pull_request.base.sha || github.sha) || job.workflow_sha || 'missing-job-workflow-sha' }}
+          repository: udayabaski/ai-engineering-guardrails
+          # Here: the base commit (this commit on main). From another repository: the pinned commit.
+          ref: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && (github.event.pull_request.base.sha || github.sha) || (job.workflow_repository == 'udayabaski/ai-engineering-guardrails' && job.workflow_sha || 'unexpected-job-workflow') }}
           sparse-checkout: java-spring-boot/tools/review
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true  # missing outside pull requests, or when the job did not run

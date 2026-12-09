@@ -270,7 +270,16 @@ class PullRequestStatusTest {
           .as(workflow.toString())
           .contains("pull-requests: write")
           .contains("ref: ${{ github.event.pull_request.base.sha }}")
-          .contains("review.sh pr-status")
+          .contains(
+              workflow.startsWith("..")
+                  // The root copy runs the harness on PATH: the base commit's, or this repository's
+                  // at the pinned commit when another repository calls it.
+                  ? "GUARDRAILS_PROJECT=. review.sh pr-status"
+                  : "tools/review/review.sh pr-status")
+          .contains(
+              workflow.startsWith("..")
+                  ? "export PATH=\"$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH\""
+                  : "working-directory: trusted/java-spring-boot")
           .contains("--project \"$GITHUB_WORKSPACE/pr")
           .contains("bash tools/review/risk-label.sh \"$OUT\"")
           .contains("HEAD_SHA: ${{ github.event.pull_request.head.sha }}")

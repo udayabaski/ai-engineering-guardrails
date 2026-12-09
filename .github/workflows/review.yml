@@ -25,9 +25,6 @@ on:
         description: The project's directory in the calling repository ('.' for a whole repository).
         type: string
         default: java-spring-boot
-      java-version:
-        type: string
-        default: '25'
     secrets:
       # Independent AI review (review.independent in guardrails.yaml). Optional: without it the
       # reviewers are reported as not run, which blocks only in enforce mode.
@@ -54,25 +51,31 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
           path: project
+      - name: Check the project path
+        working-directory: .
+        env:
+          PROJECT: ${{ inputs.project-path }}
+        # A relative path inside the checkout: '.' or plain segments, none starting with a dot (no '..').
+        run: '[[ "$PROJECT" =~ ^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
       # From another repository, the harness is this one at the commit the caller pinned.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: job.workflow_repository != github.repository
+        if: github.repository != 'udayabaski/ai-engineering-guardrails'
         with:
           persist-credentials: false
-          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}
-          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}
+          repository: udayabaski/ai-engineering-guardrails
+          ref: ${{ job.workflow_repository == 'udayabaski/ai-engineering-guardrails' && job.workflow_sha || 'unexpected-job-workflow' }}
           path: harness
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          java-version: '25'  # the harness's; a project on 21 builds with it at release 21
           cache: maven
       # Runs the pull request's code: nothing from this job is trusted but the test results.
       - run: |
           PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh evidence \
             --base "origin/$BASE_REF" --out "$RUNNER_TEMP/review-evidence"
         env:
-          HARNESS: ${{ job.workflow_repository == github.repository && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
           BASE_REF: ${{ github.base_ref }}
           # Shared by all evidence runs; below the job limit, so the reports are always uploaded.
           REVIEW_EVIDENCE_MINUTES: '20'
@@ -104,18 +107,24 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
           path: project
+      - name: Check the project path
+        working-directory: .
+        env:
+          PROJECT: ${{ inputs.project-path }}
+        # A relative path inside the checkout: '.' or plain segments, none starting with a dot (no '..').
+        run: '[[ "$PROJECT" =~ ^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
       # From another repository, the gate is this one's at the commit the caller pinned.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: job.workflow_repository != github.repository
+        if: github.repository != 'udayabaski/ai-engineering-guardrails'
         with:
           persist-credentials: false
-          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}
-          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}
+          repository: udayabaski/ai-engineering-guardrails
+          ref: ${{ job.workflow_repository == 'udayabaski/ai-engineering-guardrails' && job.workflow_sha || 'unexpected-job-workflow' }}
           path: harness
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          java-version: '25'  # the harness's; a project on 21 builds with it at release 21
           # No Maven cache: jobs that run pull request code can save one, and this job must not run
           # anything they wrote. Plugins and dependencies download fresh from Maven Central.
       - name: Read maintainer approvals
@@ -154,7 +163,7 @@ jobs:
           PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh gate \
             --base "origin/$BASE_REF" --evidence-dir "$RUNNER_TEMP/review-evidence"
         env:
-          HARNESS: ${{ job.workflow_repository == github.repository && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
           BASE_REF: ${{ github.base_ref }}
           REVIEW_APPROVALS: ${{ runner.temp }}/review-approvals.jsonl
           REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -189,18 +198,24 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
           path: project
+      - name: Check the project path
+        working-directory: .
+        env:
+          PROJECT: ${{ inputs.project-path }}
+        # A relative path inside the checkout: '.' or plain segments, none starting with a dot (no '..').
+        run: '[[ "$PROJECT" =~ ^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
       # From another repository, the policy check is this one's at the commit the caller pinned.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: job.workflow_repository != github.repository
+        if: github.repository != 'udayabaski/ai-engineering-guardrails'
         with:
           persist-credentials: false
-          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}
-          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}
+          repository: udayabaski/ai-engineering-guardrails
+          ref: ${{ job.workflow_repository == 'udayabaski/ai-engineering-guardrails' && job.workflow_sha || 'unexpected-job-workflow' }}
           path: harness
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          java-version: '25'  # the harness's; a project on 21 builds with it at release 21
           # No Maven cache: the verdict must not run anything a pull request job wrote.
       - name: Read reviews and description
         env:
@@ -239,7 +254,7 @@ jobs:
       - run: |
           PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF"
         env:
-          HARNESS: ${{ job.workflow_repository == github.repository && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
           BASE_REF: ${{ github.base_ref }}
           RISK_REVIEWS: ${{ runner.temp }}/risk-reviews.jsonl
           RISK_PR_BODY: ${{ runner.temp }}/risk-pr-body.md
@@ -291,20 +306,20 @@ jobs:
       # From another repository, the harness and risk-label.sh are this one's at the pinned commit;
       # the caller's base commit supplies only its policy (guardrails.yaml).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: job.workflow_repository != github.repository
+        if: github.repository != 'udayabaski/ai-engineering-guardrails'
         timeout-minutes: 3
         continue-on-error: true
         with:
           persist-credentials: false
-          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}
-          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}
+          repository: udayabaski/ai-engineering-guardrails
+          ref: ${{ job.workflow_repository == 'udayabaski/ai-engineering-guardrails' && job.workflow_sha || 'unexpected-job-workflow' }}
           path: harness
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         timeout-minutes: 4
         continue-on-error: true
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          java-version: '25'  # the harness's; a project on 21 builds with it at release 21
           # No Maven cache: this job can write to the pull request and must not run anything a pull
           # request job wrote.
       - name: Classify
@@ -312,12 +327,17 @@ jobs:
         timeout-minutes: 12
         continue-on-error: true
         env:
-          HARNESS: ${{ job.workflow_repository == github.repository && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
           PROJECT: ${{ inputs.project-path }}
           BASE_REF: ${{ github.base_ref }}
           OUT: ${{ runner.temp }}/risk-tier
         run: |
           mkdir -p "$OUT"
+          [[ "$PROJECT" =~ ^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]] || { echo "project-path must be '.' or plain relative segments: $PROJECT" >&2; exit 1; }
+          if [[ ! -d "$GITHUB_WORKSPACE/$HARNESS" ]]; then
+            echo "Not classified: the harness checkout failed; see its step's log." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
           # The harness's review.sh first on PATH: the base commit's here, this repository's from another.
           export PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH"
           # A base commit from before this job has no pr-status command.
@@ -337,10 +357,10 @@ jobs:
         # Also after a failed classification (the script then removes the stale label), but not in a
         # cancelled run: a newer push supersedes it.
         if: ${{ !cancelled() }}
-        working-directory: ${{ job.workflow_repository == github.repository && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
         timeout-minutes: 3
         continue-on-error: true
         env:
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
@@ -348,6 +368,11 @@ jobs:
           FORK: ${{ github.event.pull_request.head.repo.fork }}
           OUT: ${{ runner.temp }}/risk-tier
         run: |
+          if [[ ! -d "$GITHUB_WORKSPACE/$HARNESS" ]]; then
+            echo "Not labelled: the harness checkout failed, so the label was not updated." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cd "$GITHUB_WORKSPACE/$HARNESS"
           if [[ ! -f tools/review/risk-label.sh ]]; then
             echo "Not labelled: the base commit predates tools/review/risk-label.sh." >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -382,16 +407,16 @@ jobs:
       # From another repository, the harness is this one at the commit the caller pinned; the
       # caller's base commit supplies only its policy (guardrails.yaml, the reviewer agents).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: job.workflow_repository != github.repository
+        if: github.repository != 'udayabaski/ai-engineering-guardrails'
         with:
           persist-credentials: false
-          repository: ${{ job.workflow_repository || 'missing/job-workflow-repository' }}
-          ref: ${{ job.workflow_sha || 'missing-job-workflow-sha' }}
+          repository: udayabaski/ai-engineering-guardrails
+          ref: ${{ job.workflow_repository == 'udayabaski/ai-engineering-guardrails' && job.workflow_sha || 'unexpected-job-workflow' }}
           path: harness
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: ${{ inputs.java-version }}
+          java-version: '25'  # the harness's; a project on 21 builds with it at release 21
           # No Maven cache: this job holds the key and must not run anything a pull request job wrote.
       - name: Build the base commit's harness
         id: build
@@ -401,7 +426,7 @@ jobs:
         timeout-minutes: 8
         continue-on-error: true
         env:
-          HARNESS: ${{ job.workflow_repository == github.repository && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
         run: |
           export PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH"
           if grep -q 'ai-review' "$GITHUB_WORKSPACE/$HARNESS/tools/review/review.sh"; then
@@ -411,7 +436,7 @@ jobs:
         working-directory: trusted/${{ inputs.project-path }}
         timeout-minutes: 22
         env:
-          HARNESS: ${{ job.workflow_repository == github.repository && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
           PROJECT: ${{ inputs.project-path }}
           AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}
           # Repository variables: switch provider or model without a code change.
@@ -425,6 +450,7 @@ jobs:
           AI_REVIEW_MINUTES: '20'
         run: |
           mkdir -p "$RUNNER_TEMP/review-report"
+          [[ "$PROJECT" =~ ^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]] || { echo "project-path must be '.' or plain relative segments: $PROJECT" >&2; exit 1; }
           # A base commit from before independent review has no ai-review command to run.
           export PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH"
           if ! grep -q 'ai-review' "$GITHUB_WORKSPACE/$HARNESS/tools/review/review.sh"; then
