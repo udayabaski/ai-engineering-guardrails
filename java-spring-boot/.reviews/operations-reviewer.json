@@ -1,16 +1,29 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Round 3 (eb37289) only touches tests and the validator: scripts/validate-configurations.py, scripts/test_validate_configurations.py and FetchMavenScriptTest.java. It does not change any workflow, review.sh or fetch-maven.sh, so the timing and trust analysis from round 2 still holds. The maven_fetch_problems rule is now stricter in four ways. (1) It checks for mvnw before it counts a fetch step, so a step that runs both is rejected. (2) The fetch step must be exactly `run: tools/fetch-maven.sh`. (3) That step must not carry `if:` or `continue-on-error:`. Comments are already stripped by steps() and without_comments(), so a comment cannot satisfy the rule. (4) `timeout-minutes:` is still allowed, which is correct. In review.sh, the non-comment line immediately before the first mvnw line must be exactly `tools/fetch-maven.sh`. review.sh sets -euo pipefail, so that line cannot fail silently. The four shipped workflow steps and review.sh line 38 meet the stricter rules. `python3 -I scripts/validate-configurations.py` exits 0, and `python3 -I -m unittest discover -s scripts -p 'test_validate*.py'` passes. My three round-2 findings remain open as accepted risks, to be stated in the PR description, and are listed again below for the record.",
+  "summary" : "Round 2: all round-1 findings are resolved. HIGH (JDK): review.yml dropped its java-version input, and every review job now installs Java 25, the harness's own version. MEDIUM (private callers): the codeql analyze and security dependencies jobs request actions: read, and ci.yml's calls and the doc's example grant it. MEDIUM (doc): the doc now has a scheduled-scan caller example, the SBOM path a caller must produce, code owners for everything the gates read, one call per run, and the requirement that the framework repository be public. MEDIUM (unexercised contexts): same-repository runs are now decided by the literal repository name, so this repository's own CI no longer depends on job.* at all. report.yml resolves to the base commit here and to the pinned job.workflow_sha from another repository. A cross-repository run with an empty or different job.workflow_repository or job.workflow_sha checks out the ref 'unexpected-job-workflow' and fails closed. LOW (risk-tier message): Classify and Label now report a failed harness checkout. LOW (pinning): the doc says to pin tagged release commits on main. LOW (cost): documented under Limits. Risk-tier timing is unchanged: step limits 3+4+3+4+12+3 = 29 minutes, job limit 33. The harness checkout step is skipped here, so this repository's effective sum stays at 26. The new exit 1 paths are inside continue-on-error steps, so they cannot cancel the job or fail the review.yml call. The 'Check the project path' steps use working-directory '.', so they still run when the job's default project/<path> does not exist. They fail evidence, coverage and policy closed on a bad path. I tested the regex: '.', 'java-spring-boot', 'a/b' and 'a/b.c' pass; '..', '../x', 'a/../b', '.hidden', 'a/.git', spaces, '$(id)', a trailing slash, empty and newline are rejected. '-x' passes, which is harmless. The validator passes and the 39 Python tests pass. Generating essential and enterprise projects with --java 21 succeeds; the new dangling-link guard does not fire, and the generated workflows contain no framework repository literal. Remaining items are LOW.",
   "findings" : [ {
-    "policy_id" : "REL-009",
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : ".github/workflows/report.yml",
+    "line" : 25,
+    "category" : "FORK_CI_FAILS_CLOSED",
+    "description" : "Input: a contributor's fork of this repository runs ci.yml on a push to its own main, or on a pull request inside the fork. State: github.repository and job.workflow_repository are both the fork, not the literal 'udayabaski/ai-engineering-guardrails'. Outcome: report.yml's checkout, and each review job's harness checkout, ask for the ref 'unexpected-job-workflow' and fail. The Engineering Guardrails Gate is then red in every fork's own CI, and in this repository's own CI too if it is ever renamed or transferred. This is fail-closed, safe and documented for forks that serve their own callers. Pull requests from forks into this repository are unaffected, because they run in this repository's context.",
+    "recommendation" : "Accept it, or add one sentence to CONTRIBUTING or platform-workflows.md: a fork's own CI shows the gate red until FRAMEWORK_REPOSITORY and the workflow literals are changed, and a rename or transfer needs the same edit.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "not-applicable"
+    }
+  }, {
+    "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "MEDIUM",
     "file" : ".github/workflows/review.yml",
-    "line" : 325,
-    "category" : "TIMEOUT_BUDGET_SQUEEZE",
-    "description" : "Accepted risk, to be documented in the PR description. In the AI review's 8-minute 'Build the base commit's harness' step, a degraded Maven Central can make fetch-maven.sh take about 4 minutes. That leaves about 4 minutes for the uncached test-compile. If the step times out, rc is 99, which blocks the pull request in enforce mode.",
-    "recommendation" : "Document it, as agreed. Raise the step limit the next time the AI review job's digest is re-pinned.",
+    "line" : 72,
+    "category" : "EVIDENCE_JDK_DIFFERS_FROM_PROJECT",
+    "description" : "A caller on Java 21 has its quality.yml tests run on JDK 21. The tests cited as review evidence run in the evidence job on JDK 25, at release 21. A test that passes on one runtime and fails on the other (runtime-dependent behaviour, a library that is sensitive to the JDK) would get a different verdict in Review evidence than in Quality. This is an inconsistency, not a hole: both still have to pass.",
+    "recommendation" : "Document that evidence runs on JDK 25. Or install the project's JDK as well and point the evidence run's JAVA_HOME at it, while the harness keeps JDK 25.",
     "verification" : {
       "type" : "manual",
       "status" : "required"
@@ -19,35 +32,22 @@
     "policy_id" : "OTHER",
     "severity" : "LOW",
     "confidence" : "HIGH",
-    "file" : "java-spring-boot/tools/review/review.sh",
-    "line" : 38,
-    "category" : "TRUST_STATEMENT_PRECISION",
-    "description" : "Accepted, to be documented in the PR description. Review coverage and Risk policy run the pull request head's copies of review.sh and fetch-maven.sh, which are protected only by code ownership of tools/ and its critical tier. AI review and Risk tier run the base commit's copies.",
-    "recommendation" : "State this in the PR description, as agreed. Optionally, have the validator check that tools/fetch-maven.sh stays code-owned and protected.",
+    "file" : "java-spring-boot/docs/platform-workflows.md",
+    "line" : 169,
+    "category" : "UNEXERCISED_CROSS_REPO_PATH",
+    "description" : "The cross-repository path has still never run on GitHub: harness checkout at job.workflow_sha, GUARDRAILS_PROJECT against a real caller with project-path '.', actions: read in a private caller, report.yml with the pinned SHA. Its correctness rests on reading the workflows and on ReviewScriptProjectTest. It fails closed, but the first caller (ai-guardrails-lab) will be the first proof.",
+    "recommendation" : "Before telling others to adopt it, record a green end-to-end run of the demo caller, covering a pull request and a push to main, with one Java 21 project.",
     "verification" : {
       "type" : "manual",
       "status" : "required"
     }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/tools/fetch-maven.sh",
-    "line" : 25,
-    "category" : "RETRY_ON_NON_TRANSIENT_FAILURE",
-    "description" : "Accepted, to be documented in the PR description. The script also retries failures that are not download failures, such as a missing JAVA_HOME or a checksum mismatch. That adds up to about 60 s of sleep before review.sh reports an error the first try already showed.",
-    "recommendation" : "Document it, as agreed. Optionally, stop retrying on a checksum mismatch.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
   } ],
-  "unverified_areas" : [ "I did not run FetchMavenScriptTest, which now checks that stdout stays empty, or the full verify of 349 tests and the generated projects. The coordinator reports them passing.", "The per-try `timeout 60` was not exercised on Linux with wget. This host has neither timeout(1) nor wget, so the process-group kill is reasoned from GNU coreutils behaviour, not observed.", "Whether the wrapper's final mv from mktemp to ~/.m2 is atomic on ubuntu-latest, which depends on both being on the same filesystem.", "Maven's own plugin and dependency downloads in the uncached jobs are not retried by this script.", "No CI run of this branch was observed." ],
+  "unverified_areas" : [ "No GitHub Actions run of this branch or of any cross-repository caller; the job.workflow_repository and job.workflow_sha semantics are taken from GitHub's documentation.", "I did not run actions: read sufficiency for CodeQL and upload-sarif in a private caller.", "Risk-tier job-level margin (4 minutes above the 29-minute step-limit sum, for job setup and post-job cleanup) was reasoned from the existing PR #38 design, not measured.", "The coordinator's figures (353 Java tests, generated projects passing verify, a --java 21 project's test-compile on JDK 25) were not re-run here (no Maven Central access). I re-ran only the validator, the Python tests, and generation without --verify." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "eb37289b31906c87bc375ec4e67fcc19b05aad44",
-    "base" : "f102c4e753b755111dbb2b934af86e75f5f5c93d",
-    "diff_fingerprint" : "sha256:7abf2091f6be55c137c708644d6a4297c0fdb5279f320b74a999c227fafe6790",
-    "recorded_at" : "2026-12-09T01:40:53.826682Z"
+    "commit" : "dbc07d449b876ac6eb652dcb3b5f0f29ec237fbd",
+    "base" : "34fe075d23bd39d1b40933f156cfeddb648dfe4c",
+    "diff_fingerprint" : "sha256:e57b1cf7d731ed4afb3cca10aa8b0080914b3069a7750b9b06a96ee69069aa32",
+    "recorded_at" : "2026-12-09T17:16:42.216454Z"
   }
 }
