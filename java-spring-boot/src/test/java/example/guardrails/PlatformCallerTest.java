@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -39,6 +40,36 @@ class PlatformCallerTest {
     Path scheduled = WORKFLOWS.resolve("scheduled-scans.yml");
     assertThat(scheduled).as("the scans also run on a schedule").exists();
     assertThat(PlatformCaller.scheduledProblems(Files.readString(scheduled), pin)).isEmpty();
+    Path source = WORKFLOWS.resolve("platform-commit");
+    Optional<String> recorded =
+        Files.isRegularFile(source) ? Optional.of(Files.readString(source)) : Optional.empty();
+    assertThat(PlatformCaller.sourceProblems(recorded, pin)).isEmpty();
+  }
+
+  /** The recorded source commit must be one full SHA, equal to the pin. */
+  @Test
+  void theProjectFilesComeFromThePinnedCommit() {
+    String other = SHA.replace('0', 'f');
+    assertThat(PlatformCaller.sourceProblems(Optional.of(SHA + "\n"), SHA)).isEmpty();
+    assertThat(PlatformCaller.sourceProblems(Optional.of(SHA), SHA)).isEmpty();
+    Map<String, String> wrong =
+        Map.of(
+            "none", "\0",
+            "an older commit (only the pins moved)", other + "\n",
+            "a short SHA", SHA.substring(0, 12) + "\n",
+            "uppercase", SHA.toUpperCase(java.util.Locale.ROOT) + "\n",
+            "two lines", SHA + "\n" + other + "\n",
+            "a trailing space", SHA + " \n",
+            "a branch", "main\n",
+            "empty", "");
+    wrong.forEach((what, recorded) ->
+        assertThat(
+                PlatformCaller.sourceProblems(
+                    recorded.equals("\0") ? Optional.empty() : Optional.of(recorded), SHA))
+            .as(what)
+            .isNotEmpty());
+    assertThat(PlatformCaller.sourceProblems(Optional.of(other + "\n"), SHA).get(0))
+        .contains("bring the project files to the new commit");
   }
 
   /** This repository's own CI, outside the project, has the same gate. */

@@ -360,7 +360,11 @@ PROJECT_PATH_RUN = re.compile(r"(?m)^\s+run: '" + re.escape(PROJECT_PATH_CHECK) 
                               r"|^\s+" + re.escape(PROJECT_PATH_CHECK) + r" \|\| \{ echo [^\n]*; exit 1; \}\s*$")
 PROJECT_FROM_INPUT = re.compile(r"(?m)^\s+PROJECT: \$\{\{ inputs\.project-path(?: \|\| '[\w./-]+')? \}\}\s*$")
 READS_PROJECT_PATH = re.compile(r"""inputs\s*(?:\.\s*project-path\b|\[\s*['"]project-path['"]\s*\])""", re.I)
-AFTER_FAILURE = re.compile(r"\b(?:always|failure|cancelled)\s*\(|!\s*success\s*\(", re.I)
+# A condition with any status function gets no implicit success() &&, so it may run after the check
+# failed (success() == false, !(success()), always() ...), unless a top-level && term requires
+# success() or the check itself. GitHub's expression functions ignore letter case.
+STATUS_FUNCTION = re.compile(r"\b(?:always|failure|cancelled|success)\s*\(", re.I)
+BARE_SUCCESS = re.compile(r"success\s*\(\s*\)", re.I)
 CHECK_PASSED = "steps.project-path.outcome == 'success'"
 
 
@@ -437,7 +441,9 @@ def project_path_problems(text: str) -> "list[str]":
                             "no if: or continue-on-error")
         for st in all_steps[1:]:
             condition = step_condition(st)
-            if AFTER_FAILURE.search(condition) and CHECK_PASSED not in top_level_terms(condition):
+            terms = top_level_terms(condition)
+            if STATUS_FUNCTION.search(condition) and CHECK_PASSED not in terms \
+                    and not any(BARE_SUCCESS.fullmatch(t) for t in terms):
                 problems.append(f"{where}: a step runs after a failure without requiring {CHECK_PASSED} "
                                 "(joined with &&)")
     return problems

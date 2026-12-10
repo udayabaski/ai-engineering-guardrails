@@ -641,12 +641,24 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             "a block scalar": quality.replace("if: always() && steps.project-path.outcome == 'success'",
                                               "if: >-\n          always()"),
             "|| instead of &&": quality.replace("always() && steps.project-path", "always() || steps.project-path"),
+            "success() == false": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                  "if: success() == false"),
+            "!(success())": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                            "if: ${{ !(success()) }}"),
+            "ALWAYS()": quality.replace("if: always() && steps.project-path.outcome == 'success'", "if: ALWAYS()"),
+            "!Success()": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                          "if: ${{ !Success() }}"),
+            "Failure() in a term": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                   "if: Failure() && github.event_name == 'push'"),
         }
         for what, text in bypasses.items():
             self.assertNotEqual(quality, text, what)
             self.assertIn("job verify", " ".join(vc.project_path_problems(text)), what)
         for spelled in ("if: >-\n          always() &&\n          steps.project-path.outcome == 'success'",
-                        "if: ${{ always() && steps.project-path.outcome == 'success' }}"):
+                        "if: ${{ always() && steps.project-path.outcome == 'success' }}",
+                        # Requiring success() at the top level keeps the implicit guard.
+                        "if: success() && github.event_name == 'push'", "if: ${{ SUCCESS() }}",
+                        "if: github.event_name == 'push'"):
             self.assertEqual([], vc.project_path_problems(
                 quality.replace("if: always() && steps.project-path.outcome == 'success'", spelled)), spelled)
         self.assertEqual("always() && x", vc.step_condition("uses: a\n        if: >-\n          always() &&\n          x\n        with:\n          p: 1\n"))

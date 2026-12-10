@@ -68,13 +68,16 @@ and bring along what the new commit expects from the project, since the workflow
 it from the project: diff `java-spring-boot/` between the old and the new commit and apply the
 changes to `guardrails.yaml`, `docs/*.schema.json`, `.claude/agents/`, `tools/` (`fetch-maven.sh`,
 `review/`), `.mvn/`, `mvnw`, `.trivyignore.yaml`, `pom.xml` and the tests under `src/test/` that
-the diff touches. Then run `./mvnw verify` and let the project's own gates judge the pull request.
+the diff touches. Then record the new commit in `.github/workflows/platform-commit` (the generator
+writes it: the commit the project files came from), run `./mvnw verify` and let the project's own
+gates judge the pull request.
 Before merging, check that the new commit is on `main`
 (`gh api repos/udayabaski/ai-engineering-guardrails/compare/main...SHA` reports `behind` or
 `identical`). A Dependabot pull request that moves only the pins is the start of such an upgrade,
-not the whole of it. Nothing yet records which commit the project files came from, so an upgrade
-that moves only the pins is noticed only when something fails; a recorded source commit that the
-tests compare with the pin is a planned follow-up.
+not the whole of it: `PlatformCallerTest` fails it, because the pin no longer equals the recorded
+source commit, until the project files and `platform-commit` follow. The check catches an upgrade
+left half done; it cannot tell whether the files were really brought along, which is the reviewers'
+part.
 
 ## Calling them
 
