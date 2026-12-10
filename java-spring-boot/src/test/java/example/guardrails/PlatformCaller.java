@@ -92,14 +92,24 @@ public final class PlatformCaller {
     if (!"always()".equals(gate.path("if").asString(""))) {
       problems.add("the gate does not run if: always()");
     }
+    // Exactly the gate: no shell, defaults or environment that could change what the script does.
+    if (!Set.of("name", "if", "needs", "runs-on", "timeout-minutes", "steps")
+            .containsAll(keys(gate))
+        || !"ubuntu-latest".equals(gate.path("runs-on").asString(""))) {
+      problems.add("the gate job has settings besides its name, needs, runner, timeout and step");
+    }
+    if (doc.has("defaults") || doc.has("env")) {
+      problems.add("the workflow sets defaults or env, which the gate's step would inherit");
+    }
     JsonNode steps = gate.path("steps");
-    JsonNode env = steps.path(0).path("env");
+    JsonNode step = steps.path(0);
+    JsonNode env = step.path("env");
     if (steps.size() != 1
-        || !GATE_SCRIPT.equals(steps.path(0).path("run").asString(""))
+        || !Set.of("name", "env", "run").containsAll(keys(step))
+        || !GATE_SCRIPT.equals(step.path("run").asString(""))
+        || !Set.of("RESULTS", "EVENT").equals(keys(env))
         || !"${{ toJSON(needs) }}".equals(env.path("RESULTS").asString(""))
-        || !"${{ github.event_name }}".equals(env.path("EVENT").asString(""))
-        || steps.path(0).has("if")
-        || steps.path(0).has("continue-on-error")) {
+        || !"${{ github.event_name }}".equals(env.path("EVENT").asString(""))) {
       problems.add("the gate does not run exactly the gate script on toJSON(needs)");
     }
     if (!callsOut(ci)) {
@@ -199,6 +209,12 @@ public final class PlatformCaller {
       problems.add(id + " does not run on project-path: .");
     }
     return problems;
+  }
+
+  private static Set<String> keys(JsonNode node) {
+    Set<String> keys = new TreeSet<>();
+    node.properties().forEach(e -> keys.add(e.getKey()));
+    return keys;
   }
 
   private static Map<String, String> strings(JsonNode node) {

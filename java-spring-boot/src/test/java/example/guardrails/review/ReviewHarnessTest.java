@@ -1117,6 +1117,30 @@ class ReviewHarnessTest {
       }
     }
 
+    /** Every command that reads the registry stops on one newer than the harness. */
+    @Test
+    void everyCommandRefusesANewerRegistry(@TempDir Path project) throws Exception {
+      Files.writeString(
+          project.resolve("guardrails.yaml"),
+          Files.readString(Path.of("guardrails.yaml"))
+              .replace("\nreview:\n", "\nreview:\n  future_setting: true\n"));
+      Files.createDirectories(project.resolve("examples/defects"));
+      ReviewCli.Env env = env(project, (p, tests, reports, log, timeout) -> {}, "");
+      for (String[] command :
+          List.of(
+              new String[] {"plan", "--base", "main"},
+              new String[] {"gate", "--base", "main"},
+              new String[] {"capacity", "--print-window"},
+              new String[] {"route-eval"},
+              new String[] {"recall"})) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> ReviewCli.run(project, command, empty(), env))
+            .as(command[0])
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("does not match this review harness's schema");
+      }
+    }
+
     /** A registry newer than the harness is refused, not half read. */
     @Test
     void aTriggerKeyTheHarnessDoesNotKnowIsRefused() {

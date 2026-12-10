@@ -88,13 +88,17 @@ if $platform_set; then
     git -C "$repo_root" cat-file -e "$platform:.github/workflows/$wf.yml" 2>/dev/null ||
       die "--platform $platform has no .github/workflows/$wf.yml: it predates the platform workflows"
   done
-  for f in java-spring-boot/src/test/java/example/guardrails/PlatformCaller.java scripts/platform/ci.yml scripts/platform/scheduled-scans.yml; do
+  for f in java-spring-boot/src/test/java/example/guardrails/PlatformCaller.java scripts/platform/ci.yml scripts/platform/scheduled-scans.yml \
+      scripts/platform/fill.sh; do
     git -C "$repo_root" cat-file -e "$platform:$f" 2>/dev/null ||
       die "--platform $platform predates platform mode (no $f), so its project would fail its own build"
   done
   if ! $allow_unreleased; then
     # GitHub resolves a SHA anywhere in the fork network, so a commit that is not on main may be
     # code nobody here reviewed. A pin must be a released commit.
+    origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)
+    [[ "$origin_url" =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)$framework(\.git)?/?$ ]] ||
+      die "cannot check that $platform is on main: origin is not github.com/$framework (it is '${origin_url:-unset}')"
     git -C "$repo_root" rev-parse --verify -q origin/main >/dev/null ||
       die "cannot check that $platform is on main: origin/main does not resolve (git fetch origin main)"
     git -C "$repo_root" merge-base --is-ancestor "$platform" origin/main ||
@@ -199,19 +203,17 @@ done
 if [[ -n "$platform" ]]; then
   rm -f .github/workflows/quality.yml .github/workflows/security.yml .github/workflows/codeql.yml \
     .github/workflows/review.yml
-  # The thin workflows are templates in scripts/platform/ at the pinned commit, so they match the
-  # workflows they call; the framework's own tests check the same templates (PlatformCallerTest).
-  review_needs=""
-  [[ $profile == enterprise ]] && review_needs=", review, report"
+  # The thin workflows are templates in scripts/platform/ at the pinned commit, filled by that
+  # commit's fill.sh, so they match the workflows they call; the framework's PlatformCallerTest
+  # fills and checks the same templates with the same script.
+  fill=$(mktemp)
+  git -C "$repo_root" show "$platform:scripts/platform/fill.sh" > "$fill"
   for wf in ci.yml scheduled-scans.yml; do
     git -C "$repo_root" show "$platform:scripts/platform/$wf" |
-      FRAMEWORK="$framework" PIN="$pin" JAVA="$java" REVIEW_NEEDS="$review_needs" ENTERPRISE="$profile" perl -0pe '
-        s/[ \t]*# platform:enterprise:begin\n.*?[ \t]*# platform:enterprise:end\n//gs if $ENV{ENTERPRISE} ne "enterprise";
-        s/[ \t]*# platform:enterprise:(?:begin|end)\n//g;
-        s/__FRAMEWORK__/$ENV{FRAMEWORK}/g; s/__PIN__/$ENV{PIN}/g; s/__JAVA__/$ENV{JAVA}/g;
-        s/__REVIEW_NEEDS__/$ENV{REVIEW_NEEDS}/g;' > ".github/workflows/$wf"
-    ! grep -n '__[A-Z_]*__\|platform:enterprise' ".github/workflows/$wf" || die "unfilled placeholder in $wf"
+      bash "$fill" "$profile" "$pin" "$java" "$framework" > ".github/workflows/$wf" ||
+      { rm -f "$fill"; die "could not fill scripts/platform/$wf"; }
   done
+  rm -f "$fill"
 fi
 
 # 3. Rename the Java package: move each old package directory aside, remove only the parents it
@@ -258,7 +260,7 @@ case $profile in
 esac
 platform_note=""
 if [[ -n "$platform" ]]; then
-  platform_note=" CI calls the guardrails' workflows from [$framework](https://github.com/$framework/tree/$platform) at commit \`$platform\` (platform mode)."
+  platform_note=" CI calls the guardrails' workflows from [$framework](https://github.com/$framework) at the commit pinned in \`.github/workflows/ci.yml\` (platform mode)."
 fi
 cat > README.md <<EOF
 # $artifact

@@ -360,8 +360,58 @@ PROJECT_PATH_RUN = re.compile(r"(?m)^\s+run: '" + re.escape(PROJECT_PATH_CHECK) 
                               r"|^\s+" + re.escape(PROJECT_PATH_CHECK) + r" \|\| \{ echo [^\n]*; exit 1; \}\s*$")
 PROJECT_FROM_INPUT = re.compile(r"(?m)^\s+PROJECT: \$\{\{ inputs\.project-path(?: \|\| '[\w./-]+')? \}\}\s*$")
 READS_PROJECT_PATH = re.compile(r"""inputs\s*(?:\.\s*project-path\b|\[\s*['"]project-path['"]\s*\])""", re.I)
-AFTER_FAILURE = re.compile(r"(?m)^\s*if:.*\b(?:always|failure|cancelled)\s*\(")
+AFTER_FAILURE = re.compile(r"\b(?:always|failure|cancelled)\s*\(|!\s*success\s*\(", re.I)
 CHECK_PASSED = "steps.project-path.outcome == 'success'"
+
+
+def top_level_terms(condition: str) -> "list[str]":
+    """The &&-joined terms of a condition outside parentheses (its ${{ }} removed); none when it has
+    a top-level ||, which could make the whole condition true without any one term."""
+    text = condition.strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2].strip()
+    terms, depth, start, i = [], 0, 0, 0
+    while i < len(text):
+        c = text[i]
+        if c in "'\"":
+            end = text.find(c, i + 1)
+            i = len(text) if end < 0 else end + 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif depth == 0 and text.startswith("||", i):
+            return []
+        elif depth == 0 and text.startswith("&&", i):
+            terms.append(text[start:i].strip())
+            start = i + 2
+            i += 2
+            continue
+        i += 1
+    terms.append(text[start:].strip())
+    return terms
+
+
+def step_condition(step: str) -> str:
+    """A step's if: value (a step from steps(): its keys are on its first line or at eight spaces),
+    with a block scalar's lines (if: >- and the like) joined and whitespace collapsed."""
+    lines = step.splitlines()
+    for i, line in enumerate(lines):
+        own_key = i == 0 or (line.startswith(" " * 8) and not line.startswith(" " * 9))
+        m = re.match(r"^\s*if:\s*(.*)$", line) if own_key else None
+        if not m:
+            continue
+        value = m.group(1).strip()
+        if value[:1] in ("|", ">"):
+            block = []
+            for rest in lines[i + 1:]:
+                if rest.strip() and not rest.startswith(" " * 9):
+                    break
+                block.append(rest.strip())
+            value = " ".join(block)
+        return " ".join(value.split())
+    return ""
 
 
 def project_path_problems(text: str) -> "list[str]":
@@ -386,8 +436,10 @@ def project_path_problems(text: str) -> "list[str]":
             problems.append(f"{where}: the project path check is not its first step, with id: project-path and "
                             "no if: or continue-on-error")
         for st in all_steps[1:]:
-            if AFTER_FAILURE.search(st) and CHECK_PASSED not in st:
-                problems.append(f"{where}: a step runs after a failure without requiring {CHECK_PASSED}")
+            condition = step_condition(st)
+            if AFTER_FAILURE.search(condition) and CHECK_PASSED not in top_level_terms(condition):
+                problems.append(f"{where}: a step runs after a failure without requiring {CHECK_PASSED} "
+                                "(joined with &&)")
     return problems
 
 

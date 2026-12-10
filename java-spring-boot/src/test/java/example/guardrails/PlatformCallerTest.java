@@ -123,6 +123,62 @@ class PlatformCallerTest {
                     "      - name: Require every guardrail\n",
                     "      - name: Require every guardrail\n        continue-on-error: true\n")),
             Map.entry(
+                "a gate without if: always()",
+                ci.replace(
+                    "    if: always()\n    needs: [quality, security, codeql, review, report]\n",
+                    "    needs: [quality, security, codeql, review, report]\n")),
+            Map.entry(
+                "a gate on success()",
+                ci.replace(
+                    "    if: always()\n    needs: [quality, security, codeql, review, report]\n",
+                    "    if: success()\n    needs: [quality, security, codeql, review, report]\n")),
+            Map.entry(
+                "a skipped gate step",
+                ci.replace(
+                    "      - name: Require every guardrail\n",
+                    "      - name: Require every guardrail\n        if: false\n")),
+            Map.entry(
+                "another event", ci.replace("EVENT: ${{ github.event_name }}", "EVENT: push")),
+            Map.entry("a second gate step", ci + "      - run: echo done\n"),
+            Map.entry(
+                "a gate shell that ignores the script",
+                ci.replace(
+                    "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n",
+                    "    runs-on: ubuntu-latest\n    defaults:\n      run:\n        shell: true {0}\n    timeout-minutes: 5\n")),
+            Map.entry(
+                "a step shell",
+                ci.replace(
+                    "      - name: Require every guardrail\n",
+                    "      - name: Require every guardrail\n        shell: true {0}\n")),
+            Map.entry(
+                "workflow defaults",
+                ci.replace(
+                    "permissions:\n  contents: read\nconcurrency:",
+                    "permissions:\n  contents: read\ndefaults:\n  run:\n    shell: true {0}\nconcurrency:")),
+            Map.entry(
+                "an extra environment",
+                ci.replace(
+                    "          EVENT: ${{ github.event_name }}\n",
+                    "          EVENT: ${{ github.event_name }}\n          BASH_ENV: x\n")),
+            Map.entry(
+                "another runner",
+                ci.replace(
+                    "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n",
+                    "    runs-on: self-hosted\n    timeout-minutes: 5\n")),
+            Map.entry(
+                "workflow write-all",
+                ci.replace(
+                    "permissions:\n  contents: read\nconcurrency:",
+                    "permissions: write-all\nconcurrency:")),
+            Map.entry(
+                "a scan without security-events",
+                ci.replaceFirst("      security-events: write\n", "")),
+            Map.entry(
+                "a scan with contents: write",
+                ci.replaceFirst(
+                    "      contents: read\n      security-events: write",
+                    "      contents: write\n      security-events: write")),
+            Map.entry(
                 "a report that hides results",
                 ci.replace("results: ${{ toJSON(needs) }}", "results: '{}'")));
     weakened.forEach((what, text) -> {
@@ -168,19 +224,29 @@ class PlatformCallerTest {
         .isFalse();
   }
 
-  /** The template filled as scripts/new-java-project.sh fills it (step 2d). */
-  static String fill(String template, boolean enterprise, String pin) {
-    String text = template;
-    if (!enterprise) {
-      text =
-          text.replaceAll(
-              "(?s)[ \\t]*# platform:enterprise:begin\\n.*?[ \\t]*# platform:enterprise:end\\n",
-              "");
+  /** The template filled by scripts/platform/fill.sh, the script the generator runs. */
+  static String fill(String template, boolean enterprise, String pin) throws IOException {
+    Process fill =
+        new ProcessBuilder(
+                "bash",
+                TEMPLATES.resolve("fill.sh").toString(),
+                enterprise ? "enterprise" : "standard",
+                pin,
+                "21",
+                PlatformCaller.FRAMEWORK)
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start();
+    try (var in = fill.getOutputStream()) {
+      in.write(template.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
-    return text.replaceAll("[ \\t]*# platform:enterprise:(?:begin|end)\\n", "")
-        .replace("__FRAMEWORK__", PlatformCaller.FRAMEWORK)
-        .replace("__PIN__", pin)
-        .replace("__JAVA__", "21")
-        .replace("__REVIEW_NEEDS__", enterprise ? ", review, report" : "");
+    String out =
+        new String(fill.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    try {
+      assertThat(fill.waitFor()).as("fill.sh").isZero();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException(e);
+    }
+    return out;
   }
 }

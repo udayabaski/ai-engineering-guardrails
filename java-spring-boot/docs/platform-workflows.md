@@ -37,13 +37,14 @@ scripts/new-java-project.sh --group com.acme --artifact order-service --profile 
 ```
 
 `--platform SHA` writes `ci.yml` and `scheduled-scans.yml` from the templates in
-`scripts/platform/` at that commit, every call pinned to it (with the commit's tag as a comment when
+`scripts/platform/` at that commit, filled by that commit's `scripts/platform/fill.sh` (the
+script `PlatformCallerTest` uses too), every call pinned to it (with the commit's tag as a comment when
 it has one), and copies the project itself from the same commit, so its policy (`guardrails.yaml`,
 the reviewer agents, the review schema) matches the harness that reads it. The project keeps no copy
 of `quality.yml`, `security.yml`, `codeql.yml` or `review.yml`.
 
 The generator refuses a SHA that is not a full commit SHA, that predates platform mode, or that is
-not on `origin/main`: GitHub resolves a SHA anywhere in this repository's fork network, so an
+not on `origin/main` (and `origin` must be this repository on GitHub): GitHub resolves a SHA anywhere in this repository's fork network, so an
 unmerged commit may be code nobody here reviewed. (`--allow-unreleased-platform` lifts that last
 check for this repository's own CI, which tests a pull request's commit.) No release has been
 tagged since platform mode landed, so pin a commit on `main` for now; once one is, pin the tag's
@@ -71,7 +72,9 @@ the diff touches. Then run `./mvnw verify` and let the project's own gates judge
 Before merging, check that the new commit is on `main`
 (`gh api repos/udayabaski/ai-engineering-guardrails/compare/main...SHA` reports `behind` or
 `identical`). A Dependabot pull request that moves only the pins is the start of such an upgrade,
-not the whole of it.
+not the whole of it. Nothing yet records which commit the project files came from, so an upgrade
+that moves only the pins is noticed only when something fails; a recorded source commit that the
+tests compare with the pin is a planned follow-up.
 
 ## Calling them
 

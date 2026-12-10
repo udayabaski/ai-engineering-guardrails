@@ -636,10 +636,23 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             "not first": quality.replace(step, "      - run: echo first\n" + step),
             "upload after a failed check": quality.replace(" && steps.project-path.outcome == 'success'", ""),
             "failure()": quality.replace("if: always() && steps.project-path.outcome == 'success'", "if: failure()"),
+            "!success()": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                          "if: ${{ !success() }}"),
+            "a block scalar": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                              "if: >-\n          always()"),
+            "|| instead of &&": quality.replace("always() && steps.project-path", "always() || steps.project-path"),
         }
         for what, text in bypasses.items():
             self.assertNotEqual(quality, text, what)
             self.assertIn("job verify", " ".join(vc.project_path_problems(text)), what)
+        for spelled in ("if: >-\n          always() &&\n          steps.project-path.outcome == 'success'",
+                        "if: ${{ always() && steps.project-path.outcome == 'success' }}"):
+            self.assertEqual([], vc.project_path_problems(
+                quality.replace("if: always() && steps.project-path.outcome == 'success'", spelled)), spelled)
+        self.assertEqual("always() && x", vc.step_condition("uses: a\n        if: >-\n          always() &&\n          x\n        with:\n          p: 1\n"))
+        self.assertEqual(["always()", "a == 'x || y'", "(b || c)"], vc.top_level_terms("${{ always() && a == 'x || y' && (b || c) }}"))
+        self.assertEqual([], vc.top_level_terms("always() || (a && b)"))
+        self.assertEqual("", vc.step_condition("uses: a\n        with:\n          if: always()\n"))
         # Every spelling of the input counts as reading it.
         plain = "name: X\non:\n  workflow_call:\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo %s\n"
         for spelling in ("${{ inputs.project-path }}", "${{ inputs['project-path'] }}", '${{ INPUTS["project-path"] }}',

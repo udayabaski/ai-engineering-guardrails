@@ -13,8 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   reads the workflows as parsed YAML and fails the build on a gate that does not need every job or
   run the gate script, a missing, disabled or extra call, a branch, tag or short pin, two pins, wider
   permissions or secrets, and a scan without its own cron; in the framework it runs on the
-  templates. The generator refuses a pin that is not on `origin/main` or predates platform mode
-  (`scripts/test_new_java_project.py`). CI generates and verifies a platform-mode project (standard
+  templates, filled by the same `scripts/platform/fill.sh`. The generator refuses a pin that is not
+  on `origin/main` (with `origin` this repository) or predates platform mode
+  (`scripts/test_new_java_project.py`, against a throwaway repository with its own history). CI generates and verifies a platform-mode project (standard
   on Java 25, enterprise on Java 21).
 - Platform workflows ([platform-workflows.md](java-spring-boot/docs/platform-workflows.md)):
   `quality.yml`, `security.yml`, `codeql.yml`, `review.yml` and `report.yml` take `project-path` and
