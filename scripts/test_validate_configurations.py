@@ -657,6 +657,8 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             "two ${{ }} around success()": quality.replace(
                 "if: always() && steps.project-path.outcome == 'success'",
                 "if: ${{ github.event_name == 'push' }} && success() && ${{ always() }}"),
+            "a stray }} after ${{ }}": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                       "if: ${{ always() }} && success() }}"),
             "a stray }}": quality.replace("if: always() && steps.project-path.outcome == 'success'",
                                           "if: success() && always() }}"),
             "if: | keeps a newline": quality.replace("if: always() && steps.project-path.outcome == 'success'",
@@ -686,7 +688,9 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertEqual("always() && x", vc.step_condition("uses: a\n        if: >-\n          always() &&\n          x\n        with:\n          p: 1\n"))
         self.assertEqual(["always()", "a == 'x || y'", "(b || c)"], vc.top_level_terms("${{ always() && a == 'x || y' && (b || c) }}"))
         self.assertEqual([], vc.top_level_terms("always() || (a && b)"))
-        self.assertIsNone(vc.WHOLE_EXPRESSION.fullmatch("${{ a }} && ${{ b }}"))
+        # One ${{ }} around the whole value: no second ${{ or }} inside it, even in a string literal.
+        for mixed in ("${{ a }} && ${{ b }}", "${{ a }} && b }}", "${{ a ${{ b }}", "${{ contains(x, '${{') }}"):
+            self.assertIsNone(vc.WHOLE_EXPRESSION.fullmatch(mixed), mixed)
         self.assertEqual("always() && x", vc.step_condition(
             "  uses: a\n          if: >-\n            always() &&\n            x\n          with:\n            p: 1\n"))
         self.assertEqual("${{ x }}\n", vc.step_condition("uses: a\n        if: |\n          ${{ x }}\n"))
