@@ -321,7 +321,7 @@ def harness_problems(text: str) -> "list[str]":
 PLATFORM_JOB_SHA256 = {
     (".github/workflows/review.yml", "evidence"): "ee6b4bc5c2c35a0f733acc6d38e688f50d65f608182336a8da48474fa3bd6645",
     (".github/workflows/review.yml", "review"): "e513fe41534de53bfe75f7e6322dc55177fd4c0ae341cea172c3010b707d5ed1",
-    (".github/workflows/review.yml", "policy"): "6eaa6bd00eedd0b31f27608cfc406b3cf90000c1d1d45e72749b854dbf086c8d",
+    (".github/workflows/review.yml", "policy"): "3beac669ecf5a2a0ab34134d8ca039915e2e0b4321b0f7aff369ee7091c8dbd2",
     (".github/workflows/report.yml", "report"): "faebca0eb29e372dde8d1c6697e4186fa2a211579fa86c06e1e84727cb7b791a",
 }
 

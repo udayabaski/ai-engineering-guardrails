@@ -196,6 +196,13 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
                                                "jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"}
         self.assertIn("scan.yml: runs on push or pull_request outside ci.yml", self.run_main(extra))
 
+    def test_workflow_on_reviews_or_the_merge_queue_outside_ci(self):
+        for trigger in ("pull_request_review:\n    types: [submitted]\n", "merge_group:\n"):
+            extra = {".github/workflows/scan.yml": "name: Scan\non:\n  " + trigger + "permissions:\n  contents: read\n"
+                                                   "jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"}
+            with self.subTest(trigger=trigger):
+                self.assertIn("scan.yml: runs on push or pull_request outside ci.yml", self.run_main(extra))
+
     def test_inline_on_and_yaml_extension(self):
         extra = {".github/workflows/scan.yaml": "name: Scan\non: [push, pull_request]\npermissions:\n  contents: read\n"
                                                 "jobs:\n  scan:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"}

@@ -209,14 +209,22 @@ closed:
   by the old rules. In this repository the harness is the base commit's too; a base commit from
   before this check judged the pull request's own tree once, while the change was merged.
 - **A green result does not go stale.** `ci.yml` runs on `pull_request_review` (submitted,
-  dismissed), and the gate refuses a skipped review on that event as on a pull request. Each review
-  therefore re-runs the whole CI, including the independent AI review when it has a key: that is
-  the cost of a check that always reflects the current approvals.
+  dismissed), and the gate refuses a skipped review on that event as on a pull request.
+  `PlatformCallerTest` requires these triggers. The cost: every submitted review re-runs the whole
+  CI, including the independent AI review when it has a key, and that includes a comment-only
+  review, a bot's review, and a review by anyone who may comment on the repository. A review's run
+  never cancels the run in progress: it waits, and a newer review replaces it while it waits, so a
+  burst of reviews costs at most one more run per pull request at a time. A push still cancels.
+  If a push and a review arrive together, the gate can show cancelled for the newest commit; it
+  fails closed, and re-running the checks clears it.
 
 With enforce on, the tier replaces the ruleset's fixed approval count. Set the code-owner ruleset to
 `required_approving_review_count: 0` and keep `require_code_owner_review: true`: a change to a
 code-owned path (the gates, CI, the policy) still needs an owner, and every other change needs what
 its tier says, from none (very low) to two with a maintainer and a design proposal (critical).
+Everything rests on GitHub requiring a code owner's approval when the count is 0: before relying
+on it, open a pull request that touches a code-owned path and check that it stays blocked until an
+owner approves. If it does not, keep the count at 1.
 Leave the count at 1 while the policy is advisory. A project without platform mode keeps the
 earlier gap (its harness and registry come from the pull request), so keep advisory mode or the
 count there.
@@ -224,8 +232,12 @@ count there.
 **Merge queue.** `ci.yml` also runs on `merge_group`, so the gate reports on the queue's commit:
 each pull request is tested on top of `main` and the pull requests ahead of it before it lands. The
 review jobs do not run there (no review event to judge); the route was enforced on the pull request
-itself, at its head commit. Add a `merge_queue` rule to the ruleset and keep "Engineering Guardrails
-Gate" as the required check.
+itself, at its head commit. A request for changes after a pull request joined the queue fails its
+own check, but whether that removes it from the queue is GitHub's behaviour, so the window between
+queueing and merging is open until verified. Add a `merge_queue` rule to the ruleset, keep
+"Engineering Guardrails Gate" as the required check, and set `check_response_timeout_minutes` above
+the CI's longest run (the Java jobs allow up to 60 minutes): a slower run drops the pull request
+from the queue. Each queue entry runs the whole CI again.
 
 ## Independent AI review
 

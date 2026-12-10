@@ -14,10 +14,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  # A pull request's superseded runs are cancelled. Each push to main has its own group, so no
-  # commit on main loses its run or its scans (a shared group would replace a pending run).
+  # A push to a pull request cancels its superseded runs. A review's run never cancels: it waits for
+  # the run in progress, and a newer review replaces it while it waits, so a burst of reviews or
+  # comments costs at most one more run. Each push to main has its own group, so no commit on main
+  # loses its run or its scans (a shared group would replace a pending run).
   group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'pull_request_review' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # quality, security, codeql, review and report are also the platform workflows other repositories
   # call at a pinned commit (java-spring-boot/docs/platform-workflows.md); here they run on java-spring-boot/.

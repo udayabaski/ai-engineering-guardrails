@@ -146,16 +146,22 @@ class FetchMavenScriptTest {
   }
 
   @Test
-  void theFirstTryKeepsARepositoryTheCallerSet() throws Exception {
-    Run run = run(1, true, "https://repo.example.invalid/maven2");
-    assertThat(run.exit()).as(run.log()).isZero();
+  void everyTryKeepsARepositoryTheCallerSet() throws Exception {
+    // A network that reaches only its own repository: the public mirror is never tried.
+    String own = "https://repo.example.invalid/maven2";
+    Run run = run(3, true, own);
+    assertThat(run.exit()).as(run.log()).isEqualTo(1);
     assertThat(run.calls())
         .containsExactly(
             "timeout 60",
-            "mvnw -B -q --version verbose= repo=https://repo.example.invalid/maven2",
+            "mvnw -B -q --version verbose= repo=" + own,
             "sleep 20",
             "timeout 60",
-            "mvnw -B -q --version verbose=true repo=" + MIRROR);
+            "mvnw -B -q --version verbose=true repo=" + own,
+            "sleep 40",
+            "timeout 60",
+            "mvnw -B -q --version verbose=true repo=" + own);
+    assertThat(run.log()).doesNotContain(MIRROR);
   }
 
   @Test

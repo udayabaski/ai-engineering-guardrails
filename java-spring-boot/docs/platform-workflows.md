@@ -64,7 +64,9 @@ Limits).
 ### Upgrading the pin
 
 Move every `uses:` line in `ci.yml` and `scheduled-scans.yml` to the new commit in one pull request,
-and bring along what the new commit expects from the project, since the workflows and harness read
+together with the rest of `ci.yml` as the new commit's template has it (`scripts/platform/ci.yml`:
+its triggers, concurrency and gate; `PlatformCallerTest` checks them). The pin and `ci.yml` move,
+and roll back, together, and bring along what the new commit expects from the project, since the workflows and harness read
 it from the project: diff `java-spring-boot/` between the old and the new commit and apply the
 changes to `guardrails.yaml`, `docs/*.schema.json`, `.claude/agents/`, `tools/` (`fetch-maven.sh`,
 `review/`), `.mvn/`, `mvnw`, `.trivyignore.yaml`, `pom.xml` and the tests under `src/test/` that

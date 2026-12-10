@@ -261,17 +261,28 @@ jobs:
       - run: mkdir -p "$RUNNER_TEMP/review-report"
       - run: |
           export PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH"
-          # A base commit from before --project for policy judges the pull request's own tree (this
-          # repository's first pull request with it only; the framework stays advisory).
-          if grep -q 'policy \[--base REF\] \[--suggest TIER\] \[--project DIR\]' "$GITHUB_WORKSPACE/$HARNESS/tools/review/review.sh"; then
-            GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF" --project "$GITHUB_WORKSPACE/pr/$PROJECT"
-          else
-            echo "The base commit's harness predates policy --project: judged by the pull request's own registry." >> "$GITHUB_STEP_SUMMARY"
-            cd "$GITHUB_WORKSPACE/pr/$PROJECT" && PATH="$GITHUB_WORKSPACE/pr/java-spring-boot/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF"
+          rc=0
+          GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF" --project "$GITHUB_WORKSPACE/pr/$PROJECT" \
+            2> "$RUNNER_TEMP/policy.err" || rc=$?
+          cat "$RUNNER_TEMP/policy.err" >&2
+          # A harness from before policy --project refuses the flag with exactly this message. Only
+          # this repository's pull request that adds the flag meets one (its base is the old harness),
+          # and only while the base's policy is advisory; anywhere else that is a failure.
+          if [[ $rc == 2 ]] && grep -qx -- '--project is only for ai-review and pr-status' "$RUNNER_TEMP/policy.err"; then
+            if [[ "$REPOSITORY" != udayabaski/ai-engineering-guardrails ]] || ! grep -qx '  policy_mode: advisory' guardrails.yaml; then
+              echo "::error::The base commit's harness predates policy --project; upgrade the pin." >&2
+              exit 1
+            fi
+            echo "::warning::The base commit's harness predates policy --project: judged by the pull request's own registry (advisory)."
+            cd "$GITHUB_WORKSPACE/pr/$PROJECT"
+            PATH="$GITHUB_WORKSPACE/pr/java-spring-boot/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF"
+            exit $?
           fi
+          exit $rc
         env:
           HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
           PROJECT: ${{ inputs.project-path }}
+          REPOSITORY: ${{ github.repository }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           RISK_REVIEWS: ${{ runner.temp }}/risk-reviews.jsonl
           RISK_PR_BODY: ${{ runner.temp }}/risk-pr-body.md

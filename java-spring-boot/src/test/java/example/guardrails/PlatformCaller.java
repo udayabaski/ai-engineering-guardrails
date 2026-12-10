@@ -42,6 +42,13 @@ public final class PlatformCaller {
           or (.key == "review" and ($event | IN("pull_request", "pull_request_review") | not) and .value.result == "skipped"))'
       """;
 
+  /**
+   * A pull request and its reviews share a group; every other run (main, the queue) has its own.
+   */
+  public static final String CONCURRENCY_GROUP =
+      "${{ github.workflow }}-${{ (github.event_name == 'pull_request'"
+          + " || github.event_name == 'pull_request_review') && github.ref || github.sha }}";
+
   private static final YAMLMapper YAML = YAMLMapper.builder().build();
   private static final Map<String, String> SCAN_PERMISSIONS =
       Map.of("contents", "read", "security-events", "write", "actions", "read");
@@ -100,6 +107,25 @@ public final class PlatformCaller {
             .containsAll(keys(gate))
         || !"ubuntu-latest".equals(gate.path("runs-on").asString(""))) {
       problems.add("the gate job has settings besides its name, needs, runner, timeout and step");
+    }
+    // Triggers: a review runs the checks again (the Risk policy sees it), a merge queue gets the
+    // gate
+    // on its commit, and only a push to a pull request cancels a run in progress.
+    JsonNode on = doc.path("on");
+    Set<String> reviewTypes = new TreeSet<>();
+    on.path("pull_request_review").path("types").forEach(t -> reviewTypes.add(t.asString()));
+    if (!on.has("pull_request")
+        || !reviewTypes.equals(Set.of("submitted", "dismissed"))
+        || !on.has("merge_group")) {
+      problems.add(
+          "ci.yml does not run on pull_request, pull_request_review [submitted, dismissed] and"
+              + " merge_group");
+    }
+    if (!CONCURRENCY_GROUP.equals(doc.path("concurrency").path("group").asString(""))
+        || !"${{ github.event_name == 'pull_request' }}"
+            .equals(doc.path("concurrency").path("cancel-in-progress").asString(""))) {
+      problems.add(
+          "the concurrency is not one group per pull request, cancelled only by a push to it");
     }
     if (doc.has("defaults") || doc.has("env")) {
       problems.add("the workflow sets defaults or env, which the gate's step would inherit");

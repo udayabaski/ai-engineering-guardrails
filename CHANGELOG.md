@@ -13,7 +13,9 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   gate refuses a skipped review on that event, so an approval or a request for changes always shows.
   With `policy_mode: enforce`, the tier replaces the ruleset's fixed approval count: very-low pull
   requests merge on green checks once their author turns on auto-merge. `ci.yml` also runs on
-  `merge_group` for a merge queue.
+  `merge_group` for a merge queue. A review's run never cancels the run in progress, and
+  `PlatformCallerTest` requires the triggers and concurrency, so an upgraded pin brings them along.
+  The Trivy upload skips a fork's pull request on review events too.
 - Platform mode in the generator (`scripts/new-java-project.sh --platform SHA`, standard and
   enterprise profiles): the project's `ci.yml` and `scheduled-scans.yml` call this repository's
   workflows at one full commit SHA on `main` (templates in `scripts/platform/`), and the project is
@@ -113,8 +115,8 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ### Fixed
 - `tools/fetch-maven.sh` downloads its second and third tries from Google's mirror of Maven Central
   (`maven-central.storage-download.googleapis.com`): Maven Central answered every try with HTTP 429
-  on #43 and #44. The wrapper still checks the pinned SHA-256, and a `MVNW_REPOURL` the caller set
-  is kept for the first try.
+  on #43 and #44. The wrapper still checks the pinned SHA-256. A `MVNW_REPOURL` the caller set is
+  kept on every try, and only the Maven download moves, not the build's dependencies.
 - The generated README named Java 25 whatever `--java` said.
 - Jobs that judge a pull request without a Maven cache (CodeQL, the SBOM scan, review coverage and
   policy, the AI review's harness build) install Maven with `tools/fetch-maven.sh`: up to three

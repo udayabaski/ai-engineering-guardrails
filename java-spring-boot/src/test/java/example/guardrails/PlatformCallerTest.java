@@ -127,6 +127,23 @@ class PlatformCallerTest {
                 ci.replace(
                     "IN(\"pull_request\", \"pull_request_review\")", "IN(\"pull_request\")")),
             Map.entry(
+                "no re-run on a review",
+                ci.replace("  pull_request_review:\n    types: [submitted, dismissed]\n", "")),
+            Map.entry(
+                "a re-run on comments only",
+                ci.replace("types: [submitted, dismissed]", "types: [submitted]")),
+            Map.entry("no merge queue", ci.replace("  merge_group:\n", "")),
+            Map.entry(
+                "a review that cancels the run in progress",
+                ci.replace(
+                    "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+                    "cancel-in-progress: true")),
+            Map.entry(
+                "reviews in a group of their own",
+                ci.replace(
+                    " || github.event_name == 'pull_request_review') && github.ref",
+                    ") && github.ref")),
+            Map.entry(
                 "a disabled call",
                 ci.replace("    name: Quality\n", "    name: Quality\n    if: false\n")),
             Map.entry(
