@@ -1023,12 +1023,48 @@ class ReviewHarnessTest {
                     + " matches .github/workflows/**"
                     + (workflow.startsWith("../") ? " from the repository root" : ""));
       }
-      // A file renamed out of the root's workflows still names them.
-      assertThat(
-              plan(new ChangedFile(
-                      "../ci/old.yml", "../.github/workflows/old.yml", List.of(), List.of(), 1))
-                  .areas())
-          .containsExactly("delivery_pipeline");
+      assertThat(plan(file("../.github/workflows/review.yml", "x")).reasons())
+          .as("the area's own level is recorded, though the gate rule decides the tier")
+          .contains(
+              "delivery_pipeline (medium): ../.github/workflows/review.yml matches"
+                  + " .github/workflows/** from the repository root");
+      // A file moved out of the root's workflows still names them: to another outside directory,
+      // or into the project (which removes the root's CI as surely as deleting it).
+      for (String movedTo : List.of("../ci/old.yml", "ci/old.yml")) {
+        Plan moved =
+            plan(new ChangedFile(movedTo, "../.github/workflows/old.yml", List.of(), List.of(), 1));
+        assertThat(moved.areas()).as(movedTo).containsExactly("delivery_pipeline");
+        assertThat(moved.reviewers())
+            .as(movedTo)
+            .containsKeys("operations-reviewer", "security-reviewer");
+      }
+    }
+
+    /**
+     * repository_paths apply only outside the project, and paths only inside it: a trigger whose
+     * two lists differ shows each is matched on its own side.
+     */
+    @Test
+    void repositoryPathsApplyOnlyOutsideTheProject() {
+      ObjectNode registry = (ObjectNode) REGISTRY.deepCopy();
+      ObjectNode review = (ObjectNode) registry.get("review");
+      ObjectNode trigger = review.withArray("triggers").addObject();
+      trigger.put("area", "root_only");
+      trigger.put("level", "low");
+      trigger.putArray("paths").add("inside-only/**");
+      trigger.putArray("repository_paths").add("root-only/**");
+      review.withObject("required_for").putArray("root_only").add("architecture-reviewer");
+      ReviewPlan plan = new ReviewPlan(registry);
+      assertThat(plan.classify(List.of(file("root-only/a.txt", "x"))).areas())
+          .as("an inside file matching only repository_paths")
+          .doesNotContain("root_only");
+      assertThat(plan.classify(List.of(file("../inside-only/a.txt", "x"))).areas())
+          .as("an outside file matching only paths")
+          .doesNotContain("root_only");
+      assertThat(plan.classify(List.of(file("../root-only/a.txt", "x"))).areas())
+          .containsExactly("root_only");
+      assertThat(plan.classify(List.of(file("inside-only/a.txt", "x"))).areas())
+          .containsExactly("root_only");
     }
 
     /**
