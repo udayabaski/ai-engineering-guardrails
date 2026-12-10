@@ -49,6 +49,15 @@ public final class PlatformCaller {
       "${{ github.workflow }}-${{ (github.event_name == 'pull_request'"
           + " || github.event_name == 'pull_request_review') && github.ref || github.sha }}";
 
+  /**
+   * What cancels a run in progress: a push, or a review that can only make the result stricter (a
+   * request for changes, a dismissal). An approval or a comment waits instead.
+   */
+  public static final String CANCEL =
+      "${{ github.event_name == 'pull_request' || (github.event_name == 'pull_request_review'"
+          + " && (github.event.action == 'dismissed'"
+          + " || github.event.review.state == 'changes_requested')) }}";
+
   private static final YAMLMapper YAML = YAMLMapper.builder().build();
   private static final Map<String, String> SCAN_PERMISSIONS =
       Map.of("contents", "read", "security-events", "write", "actions", "read");
@@ -122,10 +131,10 @@ public final class PlatformCaller {
               + " merge_group");
     }
     if (!CONCURRENCY_GROUP.equals(doc.path("concurrency").path("group").asString(""))
-        || !"${{ github.event_name == 'pull_request' }}"
-            .equals(doc.path("concurrency").path("cancel-in-progress").asString(""))) {
+        || !CANCEL.equals(doc.path("concurrency").path("cancel-in-progress").asString(""))) {
       problems.add(
-          "the concurrency is not one group per pull request, cancelled only by a push to it");
+          "the concurrency is not one group per pull request, cancelled by a push, a request for"
+              + " changes or a dismissal");
     }
     if (doc.has("defaults") || doc.has("env")) {
       problems.add("the workflow sets defaults or env, which the gate's step would inherit");

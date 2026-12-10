@@ -212,9 +212,11 @@ closed:
   dismissed), and the gate refuses a skipped review on that event as on a pull request.
   `PlatformCallerTest` requires these triggers. The cost: every submitted review re-runs the whole
   CI, including the independent AI review when it has a key, and that includes a comment-only
-  review, a bot's review, and a review by anyone who may comment on the repository. A review's run
-  never cancels the run in progress: it waits, and a newer review replaces it while it waits, so a
-  burst of reviews costs at most one more run per pull request at a time. A push still cancels.
+  review, a bot's review, and a review by anyone who may comment on the repository. An approval's
+  or a comment's run does not cancel the run in progress: it waits, and a newer review replaces it
+  while it waits, so a burst of reviews costs at most one more run per pull request at a time. A
+  push, a request for changes and a dismissed approval cancel it, so a run that read the earlier
+  reviews cannot turn the gate green (and auto-merge cannot merge on it).
   If a push and a review arrive together, the gate can show cancelled for the newest commit; it
   fails closed, and re-running the checks clears it.
 

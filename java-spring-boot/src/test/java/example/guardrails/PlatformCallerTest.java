@@ -134,10 +134,17 @@ class PlatformCallerTest {
                 ci.replace("types: [submitted, dismissed]", "types: [submitted]")),
             Map.entry("no merge queue", ci.replace("  merge_group:\n", "")),
             Map.entry(
-                "a review that cancels the run in progress",
+                "every review cancels the run in progress",
                 ci.replace(
-                    "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
-                    "cancel-in-progress: true")),
+                    "cancel-in-progress: " + PlatformCaller.CANCEL, "cancel-in-progress: true")),
+            Map.entry(
+                "a request for changes waits while a green run finishes",
+                ci.replace(" || github.event.review.state == 'changes_requested'", "")),
+            Map.entry(
+                "only a push cancels",
+                ci.replace(
+                    "cancel-in-progress: " + PlatformCaller.CANCEL,
+                    "cancel-in-progress: ${{ github.event_name == 'pull_request' }}")),
             Map.entry(
                 "reviews in a group of their own",
                 ci.replace(
