@@ -257,12 +257,14 @@ class PullRequestStatusTest {
         .as("the script finds the comment pr-status writes")
         .contains("marker='" + PullRequestStatus.MARKER + "'")
         .contains("^risk:(very-low|low|medium|high|critical)$");
+    int checked = 0;
     for (Path workflow :
         List.of(
             Path.of(".github/workflows/review.yml"), Path.of("../.github/workflows/review.yml"))) {
       if (!Files.isRegularFile(workflow)) {
         continue; // the monorepo copy exists only in the framework repository
       }
+      checked++;
       String text = Files.readString(workflow, StandardCharsets.UTF_8);
       String job =
           text.substring(text.indexOf("\n  risk-tier:\n"), text.indexOf("\n  ai-review:\n"));
@@ -288,5 +290,8 @@ class PullRequestStatusTest {
           .containsPattern("(?m)^        timeout-minutes: 3$")
           .doesNotContainPattern("(?m)^\\s*cache:");
     }
+    assertThat(checked > 0 || example.guardrails.PlatformCaller.thin())
+        .as("review.yml was checked here, or CI calls the platform's")
+        .isTrue();
   }
 }

@@ -942,12 +942,14 @@ class ReviewHarnessTest {
 
   @Test
   void theGatesJobRunsNoPullRequestCodeAndRestoresNoCache() throws IOException {
+    int checked = 0;
     for (Path workflow :
         List.of(
             Path.of(".github/workflows/review.yml"), Path.of("../.github/workflows/review.yml"))) {
       if (!Files.isRegularFile(workflow)) {
         continue; // the monorepo copy exists only in the framework repository
       }
+      checked++;
       String text = Files.readString(workflow);
       List<String> jobs =
           List.of(text.substring(text.indexOf("\njobs:\n")).split("(?m)^  (?=[\\w-]+:\\s*$)"));
@@ -963,6 +965,9 @@ class ReviewHarnessTest {
           .as(workflow + ": another job runs the cited tests")
           .anyMatch(j -> j.contains("review.sh evidence") && !j.contains("review.sh gate"));
     }
+    assertThat(checked > 0 || example.guardrails.PlatformCaller.thin())
+        .as("review.yml was checked here, or CI calls the platform's")
+        .isTrue();
   }
 
   /**

@@ -256,11 +256,20 @@ class GuardrailsRegistryTest {
               soft.assertThat(architecture)
                   .as("%s: %s is not an ArchitectureTest rule", id, ref)
                   .contains("ArchRule " + rule + " =");
-          case "gitleaks" ->
-              soft.assertThat(Path.of(".github/workflows/security.yml"))
+          case "gitleaks" -> {
+            // A project in platform mode runs the framework's security workflow (Gitleaks).
+            Path security = Path.of(".github/workflows/security.yml");
+            if (Files.exists(security) || !PlatformCaller.thin()) {
+              soft.assertThat(security)
                   .as("%s: no Gitleaks workflow", id)
                   .content()
                   .contains("gitleaks");
+            } else {
+              soft.assertThat(PlatformCaller.ciCalls())
+                  .as("%s: ci.yml does not call the platform's security workflow", id)
+                  .containsKey("security.yml");
+            }
+          }
           default -> soft.fail("%s: unknown tool in %s", id, ref);
         }
       }

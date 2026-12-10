@@ -109,7 +109,8 @@ class WorkflowPermissionsTest {
    * What the parsed workflow grants that it must not: a workflow-level permissions value that is
    * not a mapping or that writes to pull requests or issues, and any job other than the Risk tier
    * job (steps running review.sh pr-status in review.yml) that can write to a pull request, except
-   * ci.yml's call of review.yml with exactly contents: read and pull-requests: write.
+   * ci.yml's call of review.yml (its own, or the platform's at a full commit SHA) with exactly
+   * contents: read and pull-requests: write.
    */
   static List<String> grantProblems(String fileName, String text) {
     List<String> problems = new ArrayList<>();
@@ -139,8 +140,10 @@ class WorkflowPermissionsTest {
       if (!writes) {
         continue;
       }
+      String uses = job.getValue().path("uses").asString("");
       if (fileName.equals("ci.yml")
-          && job.getValue().path("uses").asString("").equals("./.github/workflows/review.yml")) {
+          && (uses.equals("./.github/workflows/review.yml")
+              || PlatformCaller.callsAtACommit(uses, "review.yml"))) {
         List<String> granted = new ArrayList<>();
         p.properties().forEach(e -> granted.add(e.getKey() + ": " + e.getValue().asString("")));
         if (!new java.util.HashSet<>(granted)
