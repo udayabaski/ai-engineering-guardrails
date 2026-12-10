@@ -55,11 +55,37 @@ final class ReviewPlan {
     }
   }
 
+  /**
+   * The trigger keys this harness reads. A project's registry can be newer than the harness that
+   * reads it (a project pins the platform workflows at a commit, and its own guardrails.yaml moves
+   * on): a key the harness does not know would be ignored silently, routing fewer reviewers than
+   * the policy asks for, so it is refused instead.
+   */
+  static final java.util.Set<String> TRIGGER_KEYS =
+      java.util.Set.of("area", "level", "paths", "repository_paths", "content");
+
   private final JsonNode review;
   private final List<String> protectedGlobs = new ArrayList<>();
 
   ReviewPlan(JsonNode registry) {
     this.review = registry.at("/review");
+    int index = 0;
+    for (JsonNode trigger : review.path("triggers")) {
+      for (var key : trigger.properties()) {
+        if (!TRIGGER_KEYS.contains(key.getKey())) {
+          throw new IllegalArgumentException(
+              "guardrails.yaml: review.triggers["
+                  + index
+                  + "] ("
+                  + trigger.path("area").asString("?")
+                  + ") has the key "
+                  + key.getKey()
+                  + ", which this review harness does not know; move the pinned guardrails"
+                  + " commit to one that has it, or remove the key");
+        }
+      }
+      index++;
+    }
     // The gates: protected paths an agent may not edit without a prompt (hook: true). Paths that
     // only need a code owner (all tests, recorded reviews) are reviewed but not critical on their
     // own, and review.critical_excludes lists hooked paths that are ordinary work (tests).

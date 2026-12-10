@@ -144,13 +144,14 @@ review:
       level: medium
       paths: ["src/main/resources/application*.properties", "src/main/resources/application*.yml", "**/src/main/resources/application*.properties", "Dockerfile", "{,**/}src/main/resources/db/migration/**"]
       content: ["@Scheduled", "@KafkaListener", "management\\.", "MeterRegistry", "(Counter|Timer|Gauge|DistributionSummary)\\.builder"]
-    # CI runs every other check: what runs, when and with what limits (operations), and with which
-    # permissions, secrets and untrusted input (security). repository_paths also match files outside
-    # this project by their path from the repository root: a monorepo's CI lives there.
+    # CI (the workflows and the composite actions they run) runs every other check: what runs, when
+    # and with what limits (operations), and with which permissions, secrets and untrusted input
+    # (security). repository_paths also match files outside this project by their path from the
+    # repository root: a monorepo's CI lives there.
     - area: delivery_pipeline
       level: medium
-      paths: [".github/workflows/**"]
-      repository_paths: [".github/workflows/**"]
+      paths: [".github/workflows/**", ".github/actions/**"]
+      repository_paths: [".github/workflows/**", ".github/actions/**"]
     - area: untrusted_input
       level: medium
       content: ["ObjectInputStream", "readObject\\(", "DocumentBuilderFactory", "SAXParserFactory", "XMLInputFactory", "TransformerFactory", "ProcessBuilder", "Runtime\\.getRuntime", "\\b(RestClient|WebClient)\\.(create|builder)\\(", "HttpClient\\.new(HttpClient|Builder)\\(", "new RestTemplate\\(", "RestTemplateBuilder", "URI\\.create\\(", "new URL\\(", "openConnection\\(", "Paths?\\.(get|of)\\(", "new File\\(", "createStatement\\(", "executeQuery\\(", "(?i)\"\\s*(select\\s[^\"]*\\sfrom|insert\\s+into|update\\s+\\w+\\s+set|delete\\s+from)\\s[^\"]*\"\\s*\\+"]
@@ -215,6 +216,8 @@ protected_paths:
   - {path: docs/review-result.schema.json, hook: true, codeowners: true}
   - {path: docs/guardrails.schema.json, hook: true, codeowners: true}
   - {path: .github/workflows/, hook: true, codeowners: true}
+  # Composite actions run inside the workflows, with their permissions and secrets.
+  - {path: .github/actions/, hook: true, codeowners: true}
   - {path: .github/rulesets/, hook: true, codeowners: true}
   - {path: .github/CODEOWNERS, hook: true, codeowners: true}
   - {path: .github/dependabot.yml, hook: true, codeowners: true}

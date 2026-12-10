@@ -15,6 +15,7 @@
 
 # CI, supply chain and finding exceptions
 /.github/workflows/           @udayabaski
+/.github/actions/             @udayabaski
 /.github/dependabot.yml       @udayabaski
 /.github/CODEOWNERS           @udayabaski
 /.github/rulesets/            @udayabaski

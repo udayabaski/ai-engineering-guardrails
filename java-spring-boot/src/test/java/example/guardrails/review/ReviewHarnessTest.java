@@ -1072,6 +1072,46 @@ class ReviewHarnessTest {
           .containsExactly("root_only");
     }
 
+    /** The root's composite actions run inside its workflows: gates, routed the same way. */
+    @Test
+    void theRepositorysCompositeActionsAreGatesWithOperationsAndSecurity() {
+      for (String action :
+          List.of(
+              "../.github/actions/setup/action.yml",
+              "../../.github/actions/setup/action.yml",
+              ".github/actions/setup/action.yml")) {
+        Plan plan = plan(file(action, "x"));
+        assertThat(plan.risk()).as(action).isEqualTo(Risk.CRITICAL);
+        assertThat(plan.reasons())
+            .as(action)
+            .contains(action + " is protected (changes the definition of success)");
+        assertThat(plan.areas()).as(action).containsExactly("delivery_pipeline");
+        assertThat(plan.reviewers())
+            .as(action)
+            .containsOnlyKeys("operations-reviewer", "security-reviewer", "test-reviewer");
+      }
+      assertThat(new ReviewPlan(REGISTRY).isGate(".github/actions/setup/action.yml"))
+          .as("shown in full in the reviewed diff, not by name only")
+          .isTrue();
+    }
+
+    /** A registry newer than the harness is refused, not half read. */
+    @Test
+    void aTriggerKeyTheHarnessDoesNotKnowIsRefused() {
+      ObjectNode registry = (ObjectNode) REGISTRY.deepCopy();
+      ObjectNode trigger = ((ObjectNode) registry.get("review")).withArray("triggers").addObject();
+      trigger.put("area", "future");
+      trigger.put("level", "low");
+      trigger.putArray("branch_paths").add("x/**");
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> new ReviewPlan(registry))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("(future) has the key branch_paths")
+          .hasMessageContaining("does not know");
+      for (JsonNode shipped : REGISTRY.at("/review/triggers")) {
+        shipped.properties().forEach(e -> assertThat(ReviewPlan.TRIGGER_KEYS).contains(e.getKey()));
+      }
+    }
+
     /**
      * Only the root's workflows run: another directory's, and the root's other gates, select none.
      */

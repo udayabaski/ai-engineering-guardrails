@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ## Unreleased
 
 ### Added
+- Platform mode in the generator (`scripts/new-java-project.sh --platform SHA`, standard and
+  enterprise profiles): the project's `ci.yml` and `scheduled-scans.yml` call this repository's
+  workflows at one full commit SHA, and the project is copied from that same commit. It keeps no
+  copy of the guardrail workflows; `PlatformCallerTest` fails its build on a local copy beside a
+  call, a branch or tag pin, or two pins. CI generates and verifies a platform-mode project (standard
+  on Java 25, enterprise on Java 21).
 - Platform workflows ([platform-workflows.md](java-spring-boot/docs/platform-workflows.md)):
   `quality.yml`, `security.yml`, `codeql.yml`, `review.yml` and `report.yml` take `project-path` and
   `java-version`, and another repository can call them at a pinned commit. Called that way, the review
@@ -66,6 +72,12 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   has no write permission, and no other job reads its key.
 
 ### Changed
+- Every job of the platform workflows that reads `project-path` checks it first (quality, security
+  and CodeQL too), and the validator requires that check as a run line.
+- The review harness refuses a `guardrails.yaml` trigger key it does not know, instead of ignoring
+  it: a project's policy can be newer than the harness commit it pins.
+- `.github/actions/` (composite actions) is protected like `.github/workflows/` and selects
+  `delivery_pipeline` (operations and security), at the repository root too.
 - A change to `.github/workflows/` now needs the operations and security reviewers (the
   `delivery_pipeline` area), including the repository root's workflows when the project sits in a
   larger repository: triggers gain `repository_paths`, matched by a file's path from the repository

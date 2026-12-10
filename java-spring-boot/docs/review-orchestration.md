@@ -36,7 +36,7 @@ offset setting outranks 3,000 lines of documentation.
 |---|---|---|
 | `very_low` | Every changed file is on `very_low_paths` (Markdown, images, `LICENSE`) and none is under `src/main/` (a Markdown template there is code). The large-change rule still applies | Checks only; eligible for auto-merge |
 | `low` | Anything else no trigger matches, including test-only changes, an empty diff, and a file outside this project in a monorepo. **An unknown change gets a human** | 1 approval |
-| `medium` | A medium trigger: persistence, concurrency, public API, dependencies, operations, the delivery pipeline (`.github/workflows/`: operations and security), untrusted input (deserialization, XML parsers, outbound HTTP, file paths, processes, SQL built from strings), resilience (retries, timeouts, exception handling, opened streams) or Spring proxies (`@Async`, caching, `@Transactional`, event listeners) | 1 approval (plus the area's AI reviewers) |
+| `medium` | A medium trigger: persistence, concurrency, public API, dependencies, operations, the delivery pipeline (`.github/workflows/` and `.github/actions/`: operations and security), untrusted input (deserialization, XML parsers, outbound HTTP, file paths, processes, SQL built from strings), resilience (retries, timeouts, exception handling, opened streams) or Spring proxies (`@Async`, caching, `@Transactional`, event listeners) | 1 approval (plus the area's AI reviewers) |
 | `high` | A high trigger (authentication, authorization, messaging such as `enable-auto-commit`), more than `large_change_lines`, or a `high_risk_paths` entry | 1 approval by a maintainer; test-reviewer |
 | `critical` | A critical trigger (irreversible data operations such as `DROP COLUMN`, financial calculations such as `RoundingMode`), or a change to a gate | 2 approvals, one by a maintainer; a design proposal; test-reviewer |
 
@@ -51,13 +51,13 @@ plugin changes from version bumps by content is a planned refinement.
 
 **In a monorepo** (this project in a subdirectory, as in the framework repository) the repository's
 root plays the part a generated project's root does, so its gates are this project's gates too: a
-change to the root `.github/workflows/`, rulesets, `CODEOWNERS` or `dependabot.yml` (and, in the
+change to the root `.github/workflows/` or `.github/actions/`, rulesets, `CODEOWNERS` or `dependabot.yml` (and, in the
 framework, `scripts/`) is critical. Those files are added to the reviewed diff as paths relative to
 the project (`../.github/workflows/review.yml`), so the reviewers see them and a review stops counting
 when one changes. The root's CI is this project's CI too: a trigger's `repository_paths` match files outside
-the project by their path from the repository root, so a change to the root `.github/workflows/`
-selects `delivery_pipeline` and needs the operations and security reviewers, as the project's own
-workflows do. Every other file outside the project is never very low (another project's Markdown
+the project by their path from the repository root, so a change to the root `.github/workflows/` or
+`.github/actions/` selects `delivery_pipeline` and needs the operations and security reviewers, as
+the project's own do. Every other file outside the project is never very low (another project's Markdown
 can be its agent instructions), but selects no area and no reviewer (this project's triggers describe
 its own code) and does not count towards `large_change_lines`: another project's change is its own
 guardrails' to review. The reviewed diff starts with a list of every file changed outside the
