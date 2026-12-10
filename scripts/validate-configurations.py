@@ -347,6 +347,102 @@ def schedule_input_problems(text: str, events: "set[str]") -> "list[str]":
     return [f"uses inputs.{name} without a fallback, but a scheduled run has no inputs" for name in sorted(set(bare))]
 
 
+# A caller's project-path ends up in working directories, artifact paths and SARIF paths. Every job
+# that reads it (inputs.project-path, in any letter case or bracket form) first checks it is a plain
+# relative path inside the checkout (no '..', no absolute path, no segment starting with a dot), with
+# this exact test on a PROJECT variable set from it. In a job not pinned by digest, that check is the
+# job's first step, which cannot be skipped, and a step that runs after a failure (always(),
+# failure(), cancelled()) runs only if the check passed: the job's default working directory is the
+# unchecked path too.
+PROJECT_PATH_CHECK = '[[ "$PROJECT" =~ ^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
+# The check runs as a step's whole run line, or opens a line that stops on a mismatch.
+PROJECT_PATH_RUN = re.compile(r"(?m)^\s+run: '" + re.escape(PROJECT_PATH_CHECK) + r"'\s*$"
+                              r"|^\s+" + re.escape(PROJECT_PATH_CHECK) + r" \|\| \{ echo [^\n]*; exit 1; \}\s*$")
+PROJECT_FROM_INPUT = re.compile(r"(?m)^\s+PROJECT: \$\{\{ inputs\.project-path(?: \|\| '[\w./-]+')? \}\}\s*$")
+READS_PROJECT_PATH = re.compile(r"""inputs\s*(?:\.\s*project-path\b|\[\s*['"]project-path['"]\s*\])""", re.I)
+AFTER_FAILURE = re.compile(r"\b(?:always|failure|cancelled)\s*\(|!\s*success\s*\(", re.I)
+CHECK_PASSED = "steps.project-path.outcome == 'success'"
+
+
+def top_level_terms(condition: str) -> "list[str]":
+    """The &&-joined terms of a condition outside parentheses (its ${{ }} removed); none when it has
+    a top-level ||, which could make the whole condition true without any one term."""
+    text = condition.strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2].strip()
+    terms, depth, start, i = [], 0, 0, 0
+    while i < len(text):
+        c = text[i]
+        if c in "'\"":
+            end = text.find(c, i + 1)
+            i = len(text) if end < 0 else end + 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif depth == 0 and text.startswith("||", i):
+            return []
+        elif depth == 0 and text.startswith("&&", i):
+            terms.append(text[start:i].strip())
+            start = i + 2
+            i += 2
+            continue
+        i += 1
+    terms.append(text[start:].strip())
+    return terms
+
+
+def step_condition(step: str) -> str:
+    """A step's if: value (a step from steps(): its keys are on its first line or at eight spaces),
+    with a block scalar's lines (if: >- and the like) joined and whitespace collapsed."""
+    lines = step.splitlines()
+    for i, line in enumerate(lines):
+        own_key = i == 0 or (line.startswith(" " * 8) and not line.startswith(" " * 9))
+        m = re.match(r"^\s*if:\s*(.*)$", line) if own_key else None
+        if not m:
+            continue
+        value = m.group(1).strip()
+        if value[:1] in ("|", ">"):
+            block = []
+            for rest in lines[i + 1:]:
+                if rest.strip() and not rest.startswith(" " * 9):
+                    break
+                block.append(rest.strip())
+            value = " ".join(block)
+        return " ".join(value.split())
+    return ""
+
+
+def project_path_problems(text: str) -> "list[str]":
+    problems = []
+    pinned = {*AI_REVIEW_JOB_SHA256.values(), *RISK_TIER_JOB_SHA256.values(), *PLATFORM_JOB_SHA256.values()}
+    for job in workflow_jobs(text):
+        body = without_comments(job)
+        if not READS_PROJECT_PATH.search(body):
+            continue
+        name = re.match(r"[\w-]+", job)
+        where = f"job {name.group(0) if name else '?'}"
+        if not (PROJECT_PATH_RUN.search(body) and PROJECT_FROM_INPUT.search(body)):
+            problems.append(f"{where} uses inputs.project-path without the project path check "
+                            "(a relative path inside the checkout, no '..')")
+            continue
+        if job_digest(job) in pinned:
+            continue  # any edit to a pinned job is reviewed through its digest
+        all_steps = steps(job)
+        first = all_steps[0] if all_steps else ""
+        if not (PROJECT_PATH_RUN.search(first) and PROJECT_FROM_INPUT.search(first)
+                and re.search(r"(?m)^\s+id: project-path\s*$", first) and not SKIPPABLE.search(first)):
+            problems.append(f"{where}: the project path check is not its first step, with id: project-path and "
+                            "no if: or continue-on-error")
+        for st in all_steps[1:]:
+            condition = step_condition(st)
+            if AFTER_FAILURE.search(condition) and CHECK_PASSED not in top_level_terms(condition):
+                problems.append(f"{where}: a step runs after a failure without requiring {CHECK_PASSED} "
+                                "(joined with &&)")
+    return problems
+
+
 # The job that holds the model key, pinned by content. Pattern checks cannot foresee every way to run
 # pull request code (a shell glob, an expression in a path), so any edit to this job, in either copy,
 # fails here until a maintainer reviews it and records the new digest (printed in the problem).
@@ -731,6 +827,7 @@ def main() -> int:
                     problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in maven_fetch_problems(job)]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in harness_problems(text)]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in schedule_input_problems(text, events)]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in project_path_problems(text)]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in platform_job_problems(str(wf.relative_to(ROOT)), text)]
             for line, script in run_scripts(text):
                 problems += [f"{wf.relative_to(ROOT)}:{line}: run script {p}" for p in script_problems(script)]

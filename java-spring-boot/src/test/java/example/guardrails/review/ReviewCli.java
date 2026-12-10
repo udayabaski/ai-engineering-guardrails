@@ -156,8 +156,7 @@ public final class ReviewCli {
     }
     // Registry from this project; with ai-review --project, the diff from the pull request's.
     Git git = new Git(target);
-    JsonNode registry =
-        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    JsonNode registry = registry(project);
     String mergeBase = git.mergeBase(base);
     ReviewPlan classifier = new ReviewPlan(registry);
     // In a monorepo, the repository's own gates (its .github/workflows/, ...) are reviewed with the
@@ -518,8 +517,7 @@ public final class ReviewCli {
       System.err.println("route-eval needs examples/defects (only in the framework repository)");
       return 2;
     }
-    JsonNode registry =
-        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    JsonNode registry = registry(project);
     RoutingEvaluation.Results results = RoutingEvaluation.run(project, new ReviewPlan(registry));
     String json =
         JSON.writerWithDefaultPrettyPrinter().writeValueAsString(RoutingEvaluation.json(results))
@@ -570,8 +568,7 @@ public final class ReviewCli {
       System.err.println("recall needs examples/defects (only in the framework repository)");
       return 2;
     }
-    JsonNode registry =
-        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    JsonNode registry = registry(project);
     IndependentReview.Config config;
     try {
       config = IndependentReview.config(registry, env.variables());
@@ -720,8 +717,7 @@ public final class ReviewCli {
               + " [--now ISO-8601]");
       return 2;
     }
-    JsonNode registry =
-        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    JsonNode registry = registry(project);
     Capacity.Config config = Capacity.Config.from(registry);
     if (List.of(args).contains("--print-window")) {
       // For the workflow, so it fetches diffs for the same window the controller counts.
@@ -890,5 +886,42 @@ public final class ReviewCli {
       }
     }
     return fallback;
+  }
+
+  /**
+   * The project's guardrails.yaml, checked against this harness's own copy of the registry schema
+   * (docs/guardrails.schema.json next to the harness's classes). A project's policy can be newer
+   * than the harness it pins (platform mode): a key this harness does not know would otherwise be
+   * ignored silently, routing fewer reviewers or protecting fewer paths than the policy says.
+   */
+  static JsonNode registry(Path project) throws IOException {
+    JsonNode registry =
+        YAMLMapper.builder().build().readTree(Files.readString(project.resolve("guardrails.yaml")));
+    Path schema = harnessDirectory().resolve("docs/guardrails.schema.json");
+    List<String> errors =
+        SchemaValidator.validate(
+            JsonMapper.builder().build().readTree(Files.readString(schema)), registry);
+    if (!errors.isEmpty()) {
+      throw new IllegalArgumentException(
+          "guardrails.yaml does not match this review harness's schema ("
+              + schema
+              + "); a newer policy needs a newer pinned guardrails commit: "
+              + String.join("; ", errors.subList(0, Math.min(5, errors.size()))));
+    }
+    return registry;
+  }
+
+  /** The harness's own directory: its classes are in target/test-classes there. */
+  static Path harnessDirectory() {
+    try {
+      java.security.CodeSource source =
+          Objects.requireNonNull(
+              ReviewCli.class.getProtectionDomain().getCodeSource(), "the harness's classes");
+      Path classes = Path.of(source.getLocation().toURI()).toAbsolutePath();
+      return Objects.requireNonNull(
+          Objects.requireNonNull(classes.getParent(), "target").getParent(), "the harness");
+    } catch (java.net.URISyntaxException e) {
+      throw new IllegalStateException("cannot locate the review harness", e);
+    }
   }
 }

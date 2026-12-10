@@ -1,14 +1,27 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 3 (rebase onto cd5435e, now at 62d5764): this is the same change I approved in round 2. `git diff origin/main HEAD` matches the round-2 diff (34fe075..ba678eb) line for line once index and hunk-header lines are ignored. That covers the same 7 files and the same content, CHANGELOG included. I found nothing in #41 that interacts with the new routing or its tests. #41 changes to ReviewHarnessTest touch only the review.yml pr-status launch assertion (GUARDRAILS_PROJECT=. on PATH for the root copy) and review.sh's exec/classpath lines, not ReviewPlan.classify or the OutsideTheProject tests. PullRequestStatusTest and the new ReviewScriptProjectTest test workflow text and how review.sh launches; neither builds a review plan. The validator (scripts/validate-configurations.py) reads workflows and rulesets, not review.triggers or repository_paths. GUARDRAILS_PROJECT only changes the directory the harness runs from. In a caller repository whose project is its root, that repository's .github/workflows/** is inside the project and is routed through `paths`, which is consistent with the new area. On a fresh copy (route-test-scratch/r3), ReviewHarnessTest, GuardrailsRegistryTest, PullRequestStatusTest and ReviewScriptProjectTest pass: 75 tests, 0 failures. I re-ran two mutants on the rebased code and both are still killed. Removing the isOutside filter is caught by repositoryPathsApplyOnlyOutsideTheProject and theRepositorysWorkflowsNeedOperationsAndSecurity. Requiring every name to be outside is caught by the ci/old.yml move case. One expected consequence: from now on, any change to the root's .github/workflows/ (such as #41's quality.yml and report.yml) needs operations-reviewer and security-reviewer as well as test-reviewer. The worktree was not modified.",
-  "findings" : [ ],
-  "unverified_areas" : [ "I did not rerun the full ./mvnw clean verify, the validator, or its 31 Python tests on the rebased branch. I relied on the author's report (356 tests, 0 failures, 1 pre-existing skip; validator passes). I ran only the four test classes listed above.", "I did not re-run the whole round-2 mutant set after the rebase, only two of its mutants (no isOutside filter, all names outside). The rest are inferred from the identical diff.", "The new platform workflows (#41) were not run end to end from a calling repository, so routing for a real caller's diff was checked only by reasoning about GUARDRAILS_PROJECT." ],
+  "summary" : "Round 3 (a1cd7af), reviewed on a fresh copy with its own git. All four round-2 findings are fixed, and the fixes hold under mutation. (1) ciProblems: each of the ten checks I removed one at a time (the gate's key allow-list, ubuntu-latest runner, workflow defaults/env, step key allow-list, env key set, gate if: always(), workflow permissions, scan permissions, EVENT value, single gate step) now fails theTemplatesPassAndEveryWeakeningFails. (2) test_new_java_project.py runs 8 tests on a throwaway repository with its own history, none skipped. These mutants are caught: an origin check that is removed or that accepts suffixed URLs (the fork URL), and a disabled ancestry check. The 'predates' refusals now run whatever the clone depth. (3) everyCommandRefusesANewerRegistry: reverting any of the four registry() call sites (plan/gate, capacity, recall, route-eval) to an unchecked read now fails ReviewHarnessTest. (4) fill.sh is shared by the generator and PlatformCallerTest, so the Java copy of the substitution is gone. Generated platform projects from this commit (standard on Java 25, enterprise on Java 21) pass their full test phase: 88 tests, 2 skips and 364 tests, 21 skips, 0 failures. The framework passes with 364 tests, 1 skip, 0 failures, and Python passes. For the new validator after-failure rule, these mutants are caught: ignoring a top-level ||, dropping !success(), not reading block scalars, matching a substring instead of a top-level term. One small gap remains. Dropping re.I from AFTER_FAILURE survives, so an uppercase spelling such as 'ALWAYS()' has no test, although GitHub expressions are case-insensitive. fill.sh's own unfilled-placeholder check is also unpinned, but PlatformCallerTest's doesNotContain(\"__\") assertion covers the same failure.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "scripts/validate-configurations.py",
+    "line" : 363,
+    "category" : "MISSING_BOUNDARY_TEST",
+    "description" : "AFTER_FAILURE is compiled with re.I because GitHub expression functions are case-insensitive. No test uses another letter case. Mutant: with re.I removed, every Python test passes. A later edit could then let a step with 'if: ALWAYS()' or 'if: ${{ !Success() }}' run after a failed project-path check without the validator noticing.",
+    "recommendation" : "Add an uppercase or mixed-case bypass, e.g. 'if: ALWAYS()' and 'if: ${{ !Success() }}', to the bypasses dict in test_every_job_that_reads_the_project_path_checks_it.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "I ran no full './mvnw verify' (format, static analysis, coverage, PIT). Only the surefire test phase ran, with spotless skipped.", "I did not run CI or GitHub Actions. That the thin ci.yml and scheduled-scans.yml resolve and run on GitHub is unverified.", "I did not check why the generated enterprise platform project skips 21 tests beyond noting they pass. I assume they are the framework-only assumeTrue tests.", "assertAccepted in test_new_java_project.py checks only that 'Creating svc' is printed, not the exit code or the filled workflows. Generation from the throwaway blueprint is expected to fail later. Fill correctness is covered by PlatformCallerTest and the CI compatibility job instead.", "The documentation and CHANGELOG changes were not reviewed." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "62d5764971b69199e122f3c0b94e923bce9a90d2",
-    "base" : "cd5435e49cb8f7f466f0c5b13135c8736e56c0f8",
-    "diff_fingerprint" : "sha256:b0a4e34887be85eacc4a6600b9ef73e39b6aa3d70086fdc68a1a5fcab7a8456b",
-    "recorded_at" : "2026-12-10T03:42:19.745103Z"
+    "commit" : "a1cd7afb5f217770f825fb9d659ff51348310ab8",
+    "base" : "929df6b2a29421438edf2161a356cf616ba5db55",
+    "diff_fingerprint" : "sha256:b8723f1c50f538efba7341483d2a0c015e8d5a5bda8750ca9e00e3c64e0dc94c",
+    "recorded_at" : "2026-12-10T05:13:46.750413Z"
   }
 }

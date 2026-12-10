@@ -942,12 +942,14 @@ class ReviewHarnessTest {
 
   @Test
   void theGatesJobRunsNoPullRequestCodeAndRestoresNoCache() throws IOException {
+    int checked = 0;
     for (Path workflow :
         List.of(
             Path.of(".github/workflows/review.yml"), Path.of("../.github/workflows/review.yml"))) {
       if (!Files.isRegularFile(workflow)) {
         continue; // the monorepo copy exists only in the framework repository
       }
+      checked++;
       String text = Files.readString(workflow);
       List<String> jobs =
           List.of(text.substring(text.indexOf("\njobs:\n")).split("(?m)^  (?=[\\w-]+:\\s*$)"));
@@ -963,6 +965,9 @@ class ReviewHarnessTest {
           .as(workflow + ": another job runs the cited tests")
           .anyMatch(j -> j.contains("review.sh evidence") && !j.contains("review.sh gate"));
     }
+    assertThat(checked > 0 || example.guardrails.PlatformCaller.thin())
+        .as("review.yml was checked here, or CI calls the platform's")
+        .isTrue();
   }
 
   /**
@@ -1065,6 +1070,92 @@ class ReviewHarnessTest {
           .containsExactly("root_only");
       assertThat(plan.classify(List.of(file("inside-only/a.txt", "x"))).areas())
           .containsExactly("root_only");
+    }
+
+    /** The root's composite actions run inside its workflows: gates, routed the same way. */
+    @Test
+    void theRepositorysCompositeActionsAreGatesWithOperationsAndSecurity() {
+      for (String action :
+          List.of(
+              "../.github/actions/setup/action.yml",
+              "../../.github/actions/setup/action.yml",
+              ".github/actions/setup/action.yml")) {
+        Plan plan = plan(file(action, "x"));
+        assertThat(plan.risk()).as(action).isEqualTo(Risk.CRITICAL);
+        assertThat(plan.reasons())
+            .as(action)
+            .contains(action + " is protected (changes the definition of success)");
+        assertThat(plan.areas()).as(action).containsExactly("delivery_pipeline");
+        assertThat(plan.reviewers())
+            .as(action)
+            .containsOnlyKeys("operations-reviewer", "security-reviewer", "test-reviewer");
+      }
+      assertThat(new ReviewPlan(REGISTRY).isGate(".github/actions/setup/action.yml"))
+          .as("shown in full in the reviewed diff, not by name only")
+          .isTrue();
+    }
+
+    /** Anywhere in the registry, a key this harness's schema does not have is refused. */
+    @Test
+    void aRegistryNewerThanTheHarnessIsRefused(@TempDir Path project) throws Exception {
+      String shipped = Files.readString(Path.of("guardrails.yaml"));
+      Files.writeString(project.resolve("guardrails.yaml"), shipped);
+      assertThat(ReviewCli.registry(project)).isEqualTo(REGISTRY);
+      assertThat(ReviewCli.harnessDirectory().resolve("docs/guardrails.schema.json")).exists();
+      for (String newer :
+          List.of(
+              shipped.replace("\nreview:\n", "\nreview:\n  future_setting: true\n"),
+              shipped.replace(
+                  "  - {path: .github/actions/, hook: true, codeowners: true}",
+                  "  - {path: .github/actions/, hook: true, codeowners: true, future: true}"))) {
+        assertThat(newer).isNotEqualTo(shipped);
+        Files.writeString(project.resolve("guardrails.yaml"), newer);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ReviewCli.registry(project))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("does not match this review harness's schema")
+            .hasMessageContaining("future");
+      }
+    }
+
+    /** Every command that reads the registry stops on one newer than the harness. */
+    @Test
+    void everyCommandRefusesANewerRegistry(@TempDir Path project) throws Exception {
+      Files.writeString(
+          project.resolve("guardrails.yaml"),
+          Files.readString(Path.of("guardrails.yaml"))
+              .replace("\nreview:\n", "\nreview:\n  future_setting: true\n"));
+      Files.createDirectories(project.resolve("examples/defects"));
+      ReviewCli.Env env = env(project, (p, tests, reports, log, timeout) -> {}, "");
+      for (String[] command :
+          List.of(
+              new String[] {"plan", "--base", "main"},
+              new String[] {"gate", "--base", "main"},
+              new String[] {"capacity", "--print-window"},
+              new String[] {"route-eval"},
+              new String[] {"recall"})) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> ReviewCli.run(project, command, empty(), env))
+            .as(command[0])
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("does not match this review harness's schema");
+      }
+    }
+
+    /** A registry newer than the harness is refused, not half read. */
+    @Test
+    void aTriggerKeyTheHarnessDoesNotKnowIsRefused() {
+      ObjectNode registry = (ObjectNode) REGISTRY.deepCopy();
+      ObjectNode trigger = ((ObjectNode) registry.get("review")).withArray("triggers").addObject();
+      trigger.put("area", "future");
+      trigger.put("level", "low");
+      trigger.putArray("branch_paths").add("x/**");
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> new ReviewPlan(registry))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("(future) has the key branch_paths")
+          .hasMessageContaining("does not know");
+      for (JsonNode shipped : REGISTRY.at("/review/triggers")) {
+        shipped.properties().forEach(e -> assertThat(ReviewPlan.TRIGGER_KEYS).contains(e.getKey()));
+      }
     }
 
     /**

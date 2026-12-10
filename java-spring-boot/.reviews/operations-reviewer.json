@@ -1,53 +1,14 @@
 {
   "reviewer" : "operations-reviewer",
   "status" : "completed",
-  "summary" : "Round 2: all round-1 findings are resolved. HIGH (JDK): review.yml dropped its java-version input, and every review job now installs Java 25, the harness's own version. MEDIUM (private callers): the codeql analyze and security dependencies jobs request actions: read, and ci.yml's calls and the doc's example grant it. MEDIUM (doc): the doc now has a scheduled-scan caller example, the SBOM path a caller must produce, code owners for everything the gates read, one call per run, and the requirement that the framework repository be public. MEDIUM (unexercised contexts): same-repository runs are now decided by the literal repository name, so this repository's own CI no longer depends on job.* at all. report.yml resolves to the base commit here and to the pinned job.workflow_sha from another repository. A cross-repository run with an empty or different job.workflow_repository or job.workflow_sha checks out the ref 'unexpected-job-workflow' and fails closed. LOW (risk-tier message): Classify and Label now report a failed harness checkout. LOW (pinning): the doc says to pin tagged release commits on main. LOW (cost): documented under Limits. Risk-tier timing is unchanged: step limits 3+4+3+4+12+3 = 29 minutes, job limit 33. The harness checkout step is skipped here, so this repository's effective sum stays at 26. The new exit 1 paths are inside continue-on-error steps, so they cannot cancel the job or fail the review.yml call. The 'Check the project path' steps use working-directory '.', so they still run when the job's default project/<path> does not exist. They fail evidence, coverage and policy closed on a bad path. I tested the regex: '.', 'java-spring-boot', 'a/b' and 'a/b.c' pass; '..', '../x', 'a/../b', '.hidden', 'a/.git', spaces, '$(id)', a trailing slash, empty and newline are rejected. '-x' passes, which is harmless. The validator passes and the 39 Python tests pass. Generating essential and enterprise projects with --java 21 succeeds; the new dangling-link guard does not fire, and the generated workflows contain no framework repository literal. Remaining items are LOW.",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : ".github/workflows/report.yml",
-    "line" : 25,
-    "category" : "FORK_CI_FAILS_CLOSED",
-    "description" : "Input: a contributor's fork of this repository runs ci.yml on a push to its own main, or on a pull request inside the fork. State: github.repository and job.workflow_repository are both the fork, not the literal 'udayabaski/ai-engineering-guardrails'. Outcome: report.yml's checkout, and each review job's harness checkout, ask for the ref 'unexpected-job-workflow' and fail. The Engineering Guardrails Gate is then red in every fork's own CI, and in this repository's own CI too if it is ever renamed or transferred. This is fail-closed, safe and documented for forks that serve their own callers. Pull requests from forks into this repository are unaffected, because they run in this repository's context.",
-    "recommendation" : "Accept it, or add one sentence to CONTRIBUTING or platform-workflows.md: a fork's own CI shows the gate red until FRAMEWORK_REPOSITORY and the workflow literals are changed, and a rename or transfer needs the same edit.",
-    "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : ".github/workflows/review.yml",
-    "line" : 72,
-    "category" : "EVIDENCE_JDK_DIFFERS_FROM_PROJECT",
-    "description" : "A caller on Java 21 has its quality.yml tests run on JDK 21. The tests cited as review evidence run in the evidence job on JDK 25, at release 21. A test that passes on one runtime and fails on the other (runtime-dependent behaviour, a library that is sensitive to the JDK) would get a different verdict in Review evidence than in Quality. This is an inconsistency, not a hole: both still have to pass.",
-    "recommendation" : "Document that evidence runs on JDK 25. Or install the project's JDK as well and point the evidence run's JAVA_HOME at it, while the harness keeps JDK 25.",
-    "verification" : {
-      "type" : "manual",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/docs/platform-workflows.md",
-    "line" : 169,
-    "category" : "UNEXERCISED_CROSS_REPO_PATH",
-    "description" : "The cross-repository path has still never run on GitHub: harness checkout at job.workflow_sha, GUARDRAILS_PROJECT against a real caller with project-path '.', actions: read in a private caller, report.yml with the pinned SHA. Its correctness rests on reading the workflows and on ReviewScriptProjectTest. It fails closed, but the first caller (ai-guardrails-lab) will be the first proof.",
-    "recommendation" : "Before telling others to adopt it, record a green end-to-end run of the demo caller, covering a pull request and a push to main, with one Java 21 project.",
-    "verification" : {
-      "type" : "manual",
-      "status" : "required"
-    }
-  } ],
-  "unverified_areas" : [ "No GitHub Actions run of this branch or of any cross-repository caller; the job.workflow_repository and job.workflow_sha semantics are taken from GitHub's documentation.", "I did not run actions: read sufficiency for CodeQL and upload-sarif in a private caller.", "Risk-tier job-level margin (4 minutes above the 29-minute step-limit sum, for job setup and post-job cleanup) was reasoned from the existing PR #38 design, not measured.", "The coordinator's figures (353 Java tests, generated projects passing verify, a --java 21 project's test-compile on JDK 25) were not re-run here (no Maven Central access). I re-ran only the validator, the Python tests, and generation without --verify." ],
+  "summary" : "Round 3 at a1cd7af, checked in a fresh copy (thin-ops-scratch3); I find no new operational problems. The README in a generated project now points to the pin in .github/workflows/ci.yml instead of repeating the SHA, so it no longer goes stale. platform-workflows.md now says that nothing records which commit the project files came from, so an upgrade that moves only the pins is noticed only when something fails. It also lists a recorded source commit as a planned follow-up. Deferring that is acceptable for this PR: it is LOW, the gap is now stated, the manual upgrade procedure is written down, and the failure is a silent lag of project files, not an unsafe gate. A missing harness file still fails closed. The generator now runs the pinned commit's own scripts/platform/fill.sh, read with git show into a temporary file that it removes on success and on failure. The enterprise Java 21 ci.yml it generates is identical to round 2's apart from the SHA. The new origin check runs before the main-ancestry check and only when --allow-unreleased-platform is absent. It accepts the https, scp-style and ssh forms of github.com/udayabaski/ai-engineering-guardrails, and it does not affect the CI compatibility step, which passes that flag. A different origin, such as a fork, mirror or GitHub Enterprise remote, fails closed with an error that explains why. Checks I ran: with HEAD (not on main) and no flag, the generator refuses with 'not on origin/main'; with the flag it generates the project; scripts/test_new_java_project.py passes; and the generated enterprise project on Java 21 passes ./mvnw verify (offline). Everything accepted in rounds 1 and 2 is unchanged: the timeouts, the gate's needs list and skip rule, permissions, concurrency, schedule conditions and project-path '.'.",
+  "findings" : [ ],
+  "unverified_areas" : [ "No real GitHub Actions run of a generated caller repository or of the compatibility matrix. Not observed: the job-level timeout-minutes expression with matrix context, needs.review.result for an all-skipped called workflow on push, and the token downgrade on fork pull requests.", "actionlint is not available, so the templates and the root workflows were not checked with GitHub's own parser.", "CI runner durations for the platform step (15 minutes) and the 35-minute job limit.", "The origin URL check against remote spellings I did not try: a trailing slash with .git, a different letter case, or a url.insteadOf rewrite.", "The stricter gate checks in PlatformCaller, the validator's whole-if: after-failure rule and the refusal of a newer registry were read in the diff summary only. For the full framework verify (364 tests), the validator and its Python tests, and generation of every profile, I relied on the author's report." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "dbc07d449b876ac6eb652dcb3b5f0f29ec237fbd",
-    "base" : "34fe075d23bd39d1b40933f156cfeddb648dfe4c",
-    "diff_fingerprint" : "sha256:e57b1cf7d731ed4afb3cca10aa8b0080914b3069a7750b9b06a96ee69069aa32",
-    "recorded_at" : "2026-12-09T17:16:42.216454Z"
+    "commit" : "a1cd7afb5f217770f825fb9d659ff51348310ab8",
+    "base" : "929df6b2a29421438edf2161a356cf616ba5db55",
+    "diff_fingerprint" : "sha256:b8723f1c50f538efba7341483d2a0c015e8d5a5bda8750ca9e00e3c64e0dc94c",
+    "recorded_at" : "2026-12-10T05:13:46.031337Z"
   }
 }

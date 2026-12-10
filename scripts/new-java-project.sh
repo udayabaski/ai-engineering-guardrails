@@ -20,6 +20,14 @@
 #                       standard    + Error Prone, NullAway, ArchUnit, reviewer agents, Trivy, CodeQL
 #                       enterprise  + mutation testing, review orchestration (required reviews bound to the diff)
 #   --java VERSION    21 or 25 (default: 25); both are tested in CI with Spring Boot 4.2
+#   --platform SHA    Thin CI: call this repository's workflows at commit SHA (a full commit SHA,
+#                       ideally a tagged release on main) instead of copying them, and copy the
+#                       project from that same commit (java-spring-boot/docs/platform-workflows.md).
+#                       Standard and enterprise profiles only. The SHA must be on origin/main:
+#                       GitHub resolves a SHA anywhere in the repository's fork network.
+#   --allow-unreleased-platform
+#                     Accept a --platform SHA that is not on origin/main (this repository's CI,
+#                       which tests the pull request's own commit). Never for a real project.
 #   --verify          Run ./mvnw -B clean verify in the new project when done
 #   --no-git          Do not run git init
 #   -h, --help        Show this help
@@ -34,8 +42,11 @@ old_group="example.guardrails"
 old_package="example.guardrails"
 old_artifact="spring-boot-ai-guardrails"
 old_owner="@udayabaski"
+# The repository that serves the platform workflows (FRAMEWORK_REPOSITORY in
+# scripts/validate-configurations.py); a fork that serves its own callers changes both.
+framework="udayabaski/ai-engineering-guardrails"
 
-group="" artifact="" package="" owner="" dir="" verify=false init_git=true profile=standard java=25
+group="" artifact="" package="" owner="" dir="" verify=false init_git=true profile=standard java=25 platform="" platform_set=false allow_unreleased=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --group) group="${2:-}"; shift 2 ;;
@@ -45,6 +56,8 @@ while [[ $# -gt 0 ]]; do
     --dir) dir="${2:-}"; shift 2 ;;
     --profile) profile="${2:-}"; shift 2 ;;
     --java) java="${2:-}"; shift 2 ;;
+    --platform) platform="${2:-}"; platform_set=true; shift $(( $# > 1 ? 2 : 1 )) ;;
+    --allow-unreleased-platform) allow_unreleased=true; shift ;;
     --verify) verify=true; shift ;;
     --no-git) init_git=false; shift ;;
     -h | --help) usage 0 ;;
@@ -64,21 +77,55 @@ java_id='[a-z_][a-z0-9_]*'
 [[ -z "$owner" || "$owner" =~ ^@[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]] || die "--owner must be a GitHub @user or @org/team"
 [[ "$profile" =~ ^(essential|standard|enterprise)$ ]] || die "--profile must be essential, standard or enterprise"
 [[ "$java" =~ ^(21|25)$ ]] || die "--java must be 21 or 25 (the tested versions)"
+if $platform_set; then
+  [[ "$platform" =~ ^[0-9a-f]{40}$ ]] || die "--platform must be a full 40-character commit SHA, never a branch or tag"
+  [[ $profile != essential ]] ||
+    die "--platform needs --profile standard or enterprise: the platform's security scan includes Trivy, which essential leaves out"
+  git -C "$repo_root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "--platform needs this repository as a git checkout"
+  git -C "$repo_root" cat-file -e "$platform^{commit}" 2>/dev/null ||
+    die "--platform $platform is not a commit in this repository (git fetch first)"
+  for wf in quality security codeql review report; do
+    git -C "$repo_root" cat-file -e "$platform:.github/workflows/$wf.yml" 2>/dev/null ||
+      die "--platform $platform has no .github/workflows/$wf.yml: it predates the platform workflows"
+  done
+  for f in java-spring-boot/src/test/java/example/guardrails/PlatformCaller.java scripts/platform/ci.yml scripts/platform/scheduled-scans.yml \
+      scripts/platform/fill.sh; do
+    git -C "$repo_root" cat-file -e "$platform:$f" 2>/dev/null ||
+      die "--platform $platform predates platform mode (no $f), so its project would fail its own build"
+  done
+  if ! $allow_unreleased; then
+    # GitHub resolves a SHA anywhere in the fork network, so a commit that is not on main may be
+    # code nobody here reviewed. A pin must be a released commit.
+    origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)
+    [[ "$origin_url" =~ ^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)$framework(\.git)?/?$ ]] ||
+      die "cannot check that $platform is on main: origin is not github.com/$framework (it is '${origin_url:-unset}')"
+    git -C "$repo_root" rev-parse --verify -q origin/main >/dev/null ||
+      die "cannot check that $platform is on main: origin/main does not resolve (git fetch origin main)"
+    git -C "$repo_root" merge-base --is-ancestor "$platform" origin/main ||
+      die "--platform $platform is not on origin/main; pin a released commit on main (git fetch origin main if it is new)"
+  fi
+  # A tag on the commit goes next to the pin (@SHA # v1.2.0), for people and for Dependabot.
+  platform_tag=$(git -C "$repo_root" describe --exact-match --tags "$platform" 2>/dev/null || true)
+  [[ -z "$platform_tag" || "$platform_tag" =~ ^[A-Za-z0-9._-]+$ ]] || platform_tag=""
+  pin="$platform${platform_tag:+ # $platform_tag}"
+fi
 [[ -n "$dir" ]] || dir="$(dirname "$repo_root")/$artifact"
 [[ ! -e "$dir" ]] || die "$dir already exists"
 
-echo "Creating $artifact ($group:$artifact, package $package, profile $profile, Java $java) in $dir"
+echo "Creating $artifact ($group:$artifact, package $package, profile $profile, Java $java${platform:+, platform $platform}) in $dir"
 
 # 1. Copy the blueprint from the last commit (git archive), so every project starts from a reviewed
 #    revision: no uncommitted edits, untracked files, target/ or IDE files. Falls back to a plain
-#    copy when this repository is not a git checkout, e.g. a downloaded archive.
+#    copy when this repository is not a git checkout, e.g. a downloaded archive. With --platform, the
+#    project comes from the pinned commit, so its policy matches the workflows that read it.
 if git -C "$repo_root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  revision=$(git -C "$repo_root" rev-parse --short HEAD)
-  [[ -z "$(git -C "$repo_root" status --porcelain -- java-spring-boot)" ]] ||
+  source_rev="${platform:-HEAD}"
+  revision=$(git -C "$repo_root" rev-parse --short "$source_rev")
+  [[ -n "$platform" || -z "$(git -C "$repo_root" status --porcelain -- java-spring-boot)" ]] ||
     echo "warning: java-spring-boot/ has uncommitted changes; they are NOT copied (using commit $revision)" >&2
   mkdir -p "$dir"
   dir=$(cd "$dir" && pwd)
-  git -C "$repo_root" archive --format=tar HEAD:java-spring-boot | tar -xf - -C "$dir"
+  git -C "$repo_root" archive --format=tar "$source_rev:java-spring-boot" | tar -xf - -C "$dir"
   echo "Blueprint: commit $revision"
 else
   mkdir -p "$dir"
@@ -105,9 +152,12 @@ perl -0pi -e 's/## Adding a static-analysis rule\n.*?(?=## Merge policy)//s' doc
 # generated project has its own copies. A renamed heading must not leave a link to the removed doc.
 rm -f docs/platform-workflows.md
 perl -0pi -e 's/## From another repository\n.*?(?=## Limits)//s' docs/review-orchestration.md
-if grep -rIl --exclude-dir=.git --exclude-dir=target 'platform-workflows\.md' .; then
-  die "the files above still link to docs/platform-workflows.md, which generated projects do not have"
-fi
+links=$(grep -rIl --exclude-dir=.git --exclude-dir=target 'platform-workflows\.md' .) && rc=0 || rc=$?
+case $rc in
+  0) die "these files still link to docs/platform-workflows.md, which generated projects do not have: $links" ;;
+  1) ;;
+  *) die "could not search the project for links to docs/platform-workflows.md (grep exit $rc)" ;;
+esac
 perl -0pi -e 's/\n# Present only in the framework repository.*?\n(?=\n# Policies\.)//s' guardrails.yaml
 
 # 2b. Adoption profile (docs/adoption.md). Lower profiles drop the blocks marked for higher ones
@@ -146,6 +196,25 @@ JAVA="$java" perl -pi -e 's|<java.version>\d+</java.version>|<java.version>$ENV{
 { grep -rlI "java-version: '" .github/workflows || true; } | while read -r wf; do
   JAVA="$java" perl -pi -e "s/java-version: '\d+'/java-version: '\$ENV{JAVA}'/" "$wf"
 done
+
+# 2d. Platform mode: the project keeps its policy (guardrails.yaml, the agents, CODEOWNERS) and its
+#     own scheduled capacity workflow; CI calls the framework's workflows at the pinned commit
+#     (docs/platform-workflows.md in the framework repository). Only the gate job runs here.
+if [[ -n "$platform" ]]; then
+  rm -f .github/workflows/quality.yml .github/workflows/security.yml .github/workflows/codeql.yml \
+    .github/workflows/review.yml
+  # The thin workflows are templates in scripts/platform/ at the pinned commit, filled by that
+  # commit's fill.sh, so they match the workflows they call; the framework's PlatformCallerTest
+  # fills and checks the same templates with the same script.
+  fill=$(mktemp)
+  git -C "$repo_root" show "$platform:scripts/platform/fill.sh" > "$fill"
+  for wf in ci.yml scheduled-scans.yml; do
+    git -C "$repo_root" show "$platform:scripts/platform/$wf" |
+      bash "$fill" "$profile" "$pin" "$java" "$framework" > ".github/workflows/$wf" ||
+      { rm -f "$fill"; die "could not fill scripts/platform/$wf"; }
+  done
+  rm -f "$fill"
+fi
 
 # 3. Rename the Java package: move each old package directory aside, remove only the parents it
 #    leaves empty, then move it to the new path. Safe when the packages share a prefix
@@ -189,6 +258,10 @@ case $profile in
     gate_desc="compile checks (Error Prone, NullAway), tests, ArchUnit, PMD, SpotBugs, coverage, SBOM"
     reviewers="- Reviewers (read-only): security, performance, reliability, spring, architecture, test, operations, dependency" ;;
 esac
+platform_note=""
+if [[ -n "$platform" ]]; then
+  platform_note=" CI calls the guardrails' workflows from [$framework](https://github.com/$framework) at the commit pinned in \`.github/workflows/ci.yml\` (platform mode)."
+fi
 cat > README.md <<EOF
 # $artifact
 
@@ -198,7 +271,7 @@ Every change, whether from a person or an AI assistant, goes through the same in
 specialist reviews, quality gates and CI checks.
 
 ## Build
-Guardrail profile: **$profile** ([docs/adoption.md](docs/adoption.md)). Requires JDK $java. \`./mvnw\` downloads a pinned, checksum-verified Maven.
+Guardrail profile: **$profile** ([docs/adoption.md](docs/adoption.md)).$platform_note Requires JDK $java. \`./mvnw\` downloads a pinned, checksum-verified Maven.
 \`\`\`sh
 ./mvnw spotless:apply      # format
 ./mvnw -B clean verify     # the quality gate: $gate_desc

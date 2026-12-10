@@ -2,6 +2,7 @@
 
 Run: python3 -I -m unittest discover -s scripts -p 'test_*.py'
 """
+import re
 import importlib.util
 import io
 import shutil
@@ -609,6 +610,97 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertIn("uses inputs.java-version without a fallback",
                       " ".join(vc.schedule_input_problems(quality, vc.triggers(quality) | {"schedule"})))
         self.assertEqual([], vc.schedule_input_problems("x: ${{ inputs.a || 'b' }}\n# ${{ inputs.c }}\n", {"schedule"}))
+
+    def test_every_job_that_reads_the_project_path_checks_it(self):
+        repo = Path(__file__).resolve().parents[1]
+        check = vc.PROJECT_PATH_CHECK
+        for name in ("quality.yml", "security.yml", "codeql.yml", "review.yml"):
+            text = (repo / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertEqual([], vc.project_path_problems(text), name)
+            jobs = [j for j in vc.workflow_jobs(text) if "inputs.project-path" in vc.without_comments(j)]
+            self.assertTrue(jobs, name)
+            for job in jobs:
+                job_id = re.match(r"[\w-]+", job).group(0)
+                for weakened in (job.replace(check, "true"),
+                                 job.replace(check, "# " + check),
+                                 re.sub(r"PROJECT: \$\{\{ inputs\.project-path[^}]*\}\}", "PROJECT: .", job)):
+                    self.assertIn(f"job {job_id} uses inputs.project-path without the project path check",
+                                  " ".join(vc.project_path_problems(text.replace(job, weakened))), f"{name} {job_id}")
+        quality = (repo / ".github/workflows/quality.yml").read_text(encoding="utf-8")
+        step = "      - name: Check the project path\n        id: project-path\n"
+        self.assertIn(step, quality)
+        bypasses = {
+            "if: false": quality.replace(step, step + "        if: false\n"),
+            "continue-on-error": quality.replace(step, step + "        continue-on-error: true\n"),
+            "no id": quality.replace(step, "      - name: Check the project path\n"),
+            "not first": quality.replace(step, "      - run: echo first\n" + step),
+            "upload after a failed check": quality.replace(" && steps.project-path.outcome == 'success'", ""),
+            "failure()": quality.replace("if: always() && steps.project-path.outcome == 'success'", "if: failure()"),
+            "!success()": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                          "if: ${{ !success() }}"),
+            "a block scalar": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                              "if: >-\n          always()"),
+            "|| instead of &&": quality.replace("always() && steps.project-path", "always() || steps.project-path"),
+        }
+        for what, text in bypasses.items():
+            self.assertNotEqual(quality, text, what)
+            self.assertIn("job verify", " ".join(vc.project_path_problems(text)), what)
+        for spelled in ("if: >-\n          always() &&\n          steps.project-path.outcome == 'success'",
+                        "if: ${{ always() && steps.project-path.outcome == 'success' }}"):
+            self.assertEqual([], vc.project_path_problems(
+                quality.replace("if: always() && steps.project-path.outcome == 'success'", spelled)), spelled)
+        self.assertEqual("always() && x", vc.step_condition("uses: a\n        if: >-\n          always() &&\n          x\n        with:\n          p: 1\n"))
+        self.assertEqual(["always()", "a == 'x || y'", "(b || c)"], vc.top_level_terms("${{ always() && a == 'x || y' && (b || c) }}"))
+        self.assertEqual([], vc.top_level_terms("always() || (a && b)"))
+        self.assertEqual("", vc.step_condition("uses: a\n        with:\n          if: always()\n"))
+        # Every spelling of the input counts as reading it.
+        plain = "name: X\non:\n  workflow_call:\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo %s\n"
+        for spelling in ("${{ inputs.project-path }}", "${{ inputs['project-path'] }}", '${{ INPUTS["project-path"] }}',
+                         "${{ Inputs.Project-Path }}", "${{ inputs . project-path }}"):
+            self.assertIn("job x uses inputs.project-path without the project path check",
+                          " ".join(vc.project_path_problems(plain % spelling)), spelling)
+        self.assertEqual([], vc.project_path_problems(plain % "${{ inputs.project-paths }}"))
+        out = self.run_main({".github/workflows/quality.yml": quality.replace(check, "true"),
+                             ".github/workflows/ci.yml": FIXTURE_CI.replace("./.github/workflows/build.yml",
+                                                                             "./.github/workflows/quality.yml")})
+        self.assertIn("quality.yml: job verify uses inputs.project-path without the project path check", out)
+
+    def test_main_requires_fallbacks_in_scheduled_workflows(self):
+        repo = Path(__file__).resolve().parents[1]
+        security = (repo / ".github/workflows/security.yml").read_text(encoding="utf-8")
+        bare = security.replace("${{ inputs.project-path || 'java-spring-boot' }}", "${{ inputs.project-path }}", 1)
+        ci = FIXTURE_CI.replace("./.github/workflows/build.yml", "./.github/workflows/security.yml")
+        self.assertIn("security.yml: uses inputs.project-path without a fallback",
+                      self.run_main({".github/workflows/security.yml": bare, ".github/workflows/ci.yml": ci}))
+        self.assertNotIn("without a fallback",
+                         self.run_main({".github/workflows/security.yml": security, ".github/workflows/ci.yml": ci}))
+
+    def test_every_pinned_platform_workflow_is_code_owned(self):
+        repo = Path(__file__).resolve().parents[1]
+        for path in sorted({path for path, _ in vc.PLATFORM_JOB_SHA256}):
+            out = self.run_main({path: (repo / path).read_text(encoding="utf-8"), ".github/CODEOWNERS": "/docs/ @o\n"})
+            self.assertIn(f"{path} pins or holds the model key but is not owned", out)
+            owned = self.run_main({path: (repo / path).read_text(encoding="utf-8"), ".github/CODEOWNERS": "/.github/ @o\n"})
+            self.assertNotIn(f"{path} pins or holds the model key but is not owned", owned)
+
+    def test_only_the_two_known_checkouts_may_name_this_repository(self):
+        repo = Path(__file__).resolve().parents[1]
+        report = (repo / ".github/workflows/report.yml").read_text(encoding="utf-8")
+        fw = vc.FRAMEWORK_REPOSITORY
+        head = "name: X\non:\n  workflow_call:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+        only_repository = head + f"      - uses: actions/checkout@x\n        with:\n          repository: {fw}\n"
+        only_sha = head + "      - uses: actions/checkout@x\n        with:\n          ref: ${{ job.workflow_sha }}\n"
+        for text in (only_repository, only_sha):
+            self.assertIn("checks out this repository or job.workflow_* into the workspace",
+                          " ".join(vc.harness_problems(text)))
+        moved = report.replace("          sparse-checkout: java-spring-boot/tools/review\n",
+                               "          sparse-checkout: java-spring-boot/tools/review\n          path: x\n", 1)
+        self.assertNotEqual(report, moved)
+        self.assertIn("checks out this repository or job.workflow_* into x", " ".join(vc.harness_problems(moved)))
+        for line in vc.REPORT_CHECKOUT:
+            self.assertIn(line + "\n", report, line)
+            dropped = report.replace(line + "\n", "", 1)
+            self.assertIn("only the harness/ checkout and the report's may", " ".join(vc.harness_problems(dropped)), line)
 
     def test_uncached_verdict_jobs_install_maven_with_retries_first(self):
         repo = Path(__file__).resolve().parents[1]
