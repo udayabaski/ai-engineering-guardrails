@@ -819,6 +819,64 @@ class ReviewHarnessTest {
     assertThat(ReviewCli.run(repo, policy, empty(), policyEnv(repo, "", ""))).isZero();
   }
 
+  /**
+   * In CI the policy runs from the base commit (--project names the pull request's): the base's
+   * tiers and policy_mode decide, while the design proposal must exist in the pull request.
+   */
+  @Test
+  void theBaseRegistryDecidesThePullRequestsPolicy(@TempDir Path dir) throws Exception {
+    Path trusted = Files.createDirectories(dir.resolve("trusted"));
+    Path pr = Files.createDirectories(dir.resolve("pr"));
+    Git git = new Git(pr);
+    assumeTrue(gitAvailable(git), "git is required");
+    String registry = Files.readString(Path.of("guardrails.yaml"));
+    assertThat(registry).contains("policy_mode: advisory");
+    Files.writeString(
+        trusted.resolve("guardrails.yaml"),
+        registry.replace("policy_mode: advisory", "policy_mode: enforce"));
+    Files.writeString(pr.resolve("guardrails.yaml"), registry);
+    Path service = pr.resolve("src/main/java/a/service/Orders.java");
+    Files.createDirectories(service.getParent());
+    Files.writeString(service, "class Orders {}\n");
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    Files.createDirectories(pr.resolve("docs/proposals"));
+    Files.writeString(pr.resolve("docs/proposals/p.md"), RiskPolicyTest.DesignProposal.COMPLETE);
+    commit(git, service, "class Orders {\n  @Transactional void place() {}\n}\n");
+    String head = git.head();
+    String two =
+        "{\"author\":\"lead\",\"state\":\"APPROVED\",\"commit_id\":\""
+            + head
+            + "\",\"role\":\"admin\"}\n{\"author\":\"peer\",\"state\":\"APPROVED\",\"commit_id\":\""
+            + head
+            + "\",\"role\":\"write\"}\n";
+    String[] fromBase = {"policy", "--base", "main", "--project", pr.toString()};
+    String[] critical = {
+      "policy", "--base", "main", "--project", pr.toString(), "--suggest", "critical"
+    };
+
+    assertThat(ReviewCli.run(trusted, fromBase, empty(), policyEnv(trusted, "", "")))
+        .as("the base enforces, whatever the pull request's registry says")
+        .isEqualTo(1);
+    assertThat(
+            ReviewCli.run(
+                pr, new String[] {"policy", "--base", "main"}, empty(), policyEnv(pr, "", "")))
+        .as("the pull request's own registry would only advise")
+        .isZero();
+    assertThat(
+            ReviewCli.run(
+                trusted, critical, empty(), policyEnv(trusted, two, "docs/proposals/p.md")))
+        .as("the proposal exists in the pull request's tree, not the base's")
+        .isZero();
+    assertThat(
+            ReviewCli.run(
+                trusted, critical, empty(), policyEnv(trusted, two, "docs/proposals/missing.md")))
+        .as("a proposal the pull request does not have")
+        .isEqualTo(1);
+  }
+
   private static ReviewCli.Env policyEnv(Path repo, String reviews, String description) {
     return new ReviewCli.Env(
         (p, t, r, l, d) -> {},

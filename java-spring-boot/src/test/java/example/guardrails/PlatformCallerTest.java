@@ -119,8 +119,13 @@ class PlatformCallerTest {
             Map.entry(
                 "any skip allowed",
                 ci.replace(
-                    "(.key == \"review\" and $event != \"pull_request\" and .value.result == \"skipped\")",
+                    "(.key == \"review\" and ($event | IN(\"pull_request\", \"pull_request_review\") | not)"
+                        + " and .value.result == \"skipped\")",
                     ".value.result == \"skipped\"")),
+            Map.entry(
+                "a skipped review allowed on a review event",
+                ci.replace(
+                    "IN(\"pull_request\", \"pull_request_review\")", "IN(\"pull_request\")")),
             Map.entry(
                 "a disabled call",
                 ci.replace("    name: Quality\n", "    name: Quality\n    if: false\n")),

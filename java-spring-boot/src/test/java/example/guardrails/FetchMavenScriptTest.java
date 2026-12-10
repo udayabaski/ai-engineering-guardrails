@@ -20,12 +20,12 @@ import org.junit.jupiter.api.io.TempDir;
 class FetchMavenScriptTest {
   /**
    * Prints a version to stdout as the real one does, and fails while the failures file still has
-   * lines left, recording each call and MVNW_VERBOSE.
+   * lines left, recording each call, MVNW_VERBOSE and MVNW_REPOURL.
    */
   private static final String MVNW =
       """
       #!/bin/bash
-      echo "mvnw $* verbose=${MVNW_VERBOSE-}" >> "$STUB/calls"
+      echo "mvnw $* verbose=${MVNW_VERBOSE-} repo=${MVNW_REPOURL-}" >> "$STUB/calls"
       echo "Apache Maven (stub)"
       if [[ -s "$STUB/failures" ]]; then
         sed -i.bak 1d "$STUB/failures"
@@ -46,6 +46,10 @@ class FetchMavenScriptTest {
       shift
       exec "$@"
       """;
+
+  /** Later tries download from Google's mirror of Maven Central; the wrapper checks the hash. */
+  private static final String MIRROR =
+      "https://maven-central.storage-download.googleapis.com/maven2";
 
   @TempDir Path dir;
   private Path stub;
@@ -70,6 +74,10 @@ class FetchMavenScriptTest {
   private record Run(int exit, List<String> calls, String log) {}
 
   private Run run(int failures, boolean withTimeout) throws Exception {
+    return run(failures, withTimeout, "");
+  }
+
+  private Run run(int failures, boolean withTimeout, String repoUrl) throws Exception {
     Files.writeString(stub.resolve("failures"), "x\n".repeat(failures));
     if (withTimeout) {
       executable(bin.resolve("timeout"), TIMEOUT);
@@ -87,6 +95,10 @@ class FetchMavenScriptTest {
     pb.environment().put("PATH", bin.toString());
     pb.environment().put("STUB", stub.toString());
     pb.environment().remove("MVNW_VERBOSE");
+    pb.environment().remove("MVNW_REPOURL");
+    if (!repoUrl.isEmpty()) {
+      pb.environment().put("MVNW_REPOURL", repoUrl);
+    }
     Process p = pb.start();
     assertThat(p.waitFor(30, TimeUnit.SECONDS)).isTrue();
     String log = Files.readString(stderr);
@@ -99,7 +111,7 @@ class FetchMavenScriptTest {
   void firstTrySucceedsQuietlyWithoutWaiting() throws Exception {
     Run run = run(0, true);
     assertThat(run.exit()).as(run.log()).isZero();
-    assertThat(run.calls()).containsExactly("timeout 60", "mvnw -B -q --version verbose=");
+    assertThat(run.calls()).containsExactly("timeout 60", "mvnw -B -q --version verbose= repo=");
   }
 
   @Test
@@ -109,11 +121,11 @@ class FetchMavenScriptTest {
     assertThat(run.calls())
         .containsExactly(
             "timeout 60",
-            "mvnw -B -q --version verbose=",
+            "mvnw -B -q --version verbose= repo=",
             "sleep 20",
             "timeout 60",
-            "mvnw -B -q --version verbose=true");
-    assertThat(run.log()).contains("try 1 of 3 failed; trying again in 20 seconds");
+            "mvnw -B -q --version verbose=true repo=" + MIRROR);
+    assertThat(run.log()).contains("try 1 of 3 failed; trying again in 20 seconds from " + MIRROR);
   }
 
   @Test
@@ -123,14 +135,27 @@ class FetchMavenScriptTest {
     assertThat(run.calls())
         .containsExactly(
             "timeout 60",
-            "mvnw -B -q --version verbose=",
+            "mvnw -B -q --version verbose= repo=",
             "sleep 20",
             "timeout 60",
-            "mvnw -B -q --version verbose=true",
+            "mvnw -B -q --version verbose=true repo=" + MIRROR,
             "sleep 40",
             "timeout 60",
-            "mvnw -B -q --version verbose=true");
+            "mvnw -B -q --version verbose=true repo=" + MIRROR);
     assertThat(run.log()).contains("could not install Maven after 3 tries");
+  }
+
+  @Test
+  void theFirstTryKeepsARepositoryTheCallerSet() throws Exception {
+    Run run = run(1, true, "https://repo.example.invalid/maven2");
+    assertThat(run.exit()).as(run.log()).isZero();
+    assertThat(run.calls())
+        .containsExactly(
+            "timeout 60",
+            "mvnw -B -q --version verbose= repo=https://repo.example.invalid/maven2",
+            "sleep 20",
+            "timeout 60",
+            "mvnw -B -q --version verbose=true repo=" + MIRROR);
   }
 
   @Test
@@ -140,7 +165,9 @@ class FetchMavenScriptTest {
     assertThat(run.exit()).as(run.log()).isZero();
     assertThat(run.calls())
         .containsExactly(
-            "mvnw -B -q --version verbose=", "sleep 20", "mvnw -B -q --version verbose=true");
+            "mvnw -B -q --version verbose= repo=",
+            "sleep 20",
+            "mvnw -B -q --version verbose=true repo=" + MIRROR);
   }
 
   private static void executable(Path path, String text) throws IOException {

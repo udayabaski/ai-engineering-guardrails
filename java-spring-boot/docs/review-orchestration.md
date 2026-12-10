@@ -178,13 +178,17 @@ against the pull request, reading its reviews and description **when the job run
    (objective, scope, architecture, data, failure handling, compatibility, testing, rollback,
    rollout). The check proves a proposal exists at merge time; reviewing it before implementation
    starts is a process the check cannot see.
-4. **Auto-merge** (very low): reported as eligible. Enabling auto-merge needs a write token, kept out
-   of any job that runs pull request code; that is the next step.
+4. **Auto-merge** (very low): no human approval. The author turns on GitHub's auto-merge when
+   opening the pull request (`gh pr merge --auto --squash`), and GitHub merges it once the required
+   check passes. The tier decides whether it may merge; nothing here holds a write token. Turned on
+   for a higher tier, auto-merge simply waits for the approvals that tier needs (see
+   [Enforcing the route](#enforcing-the-route)).
 
 `review.policy_mode` is `advisory` or `enforce`. In advisory mode the job reports what is missing and
 passes: that is how a team starts (measure, then enforce), and how this repository runs, since a sole
 maintainer cannot approve their own pull requests. In enforce mode it fails until the route is
-satisfied; after approving, re-run the job. In either mode, a failed API read (the reviews, the description, or a
+satisfied; a submitted or dismissed review runs the checks again (`pull_request_review` in
+`ci.yml`), so an approval turns it green and a later request for changes turns it red. In either mode, a failed API read (the reviews, the description, or a
 reviewer's permission, other than "not a collaborator") fails the job rather than guessing; re-run
 it.
 
@@ -192,20 +196,36 @@ it.
 RISK_REVIEWS=reviews.jsonl RISK_PR_BODY=body.md REVIEW_PR_AUTHOR=someone tools/review/review.sh policy
 ```
 
-### Before switching to enforce
+### Enforcing the route
 
-Advisory mode is safe as it stands. Two gaps must close before `policy_mode: enforce` is trusted:
+Advisory mode is safe as it stands. Enforce mode is meant for a project that calls the platform
+workflows (`--platform`; [platform-workflows.md](platform-workflows.md)), where both earlier gaps are
+closed:
 
-- **The pull request grades itself.** The job builds the harness and reads `review.tiers` and
-  `policy_mode` from the pull request's own tree, like the Review coverage job. Editing
-  `src/test/.../review/` is low risk to the classifier (tests need a code owner, but are not a
-  gate), so a change to `RiskPolicy` could pass its own check. Until the harness and the registry are
-  read from the base commit, enforcement depends on the branch rule "Require review from Code Owners"
-  (`.github/rulesets/main-code-owner-review.json`).
-- **A green result can go stale.** The job runs on `pull_request` events only. A request for changes
-  or a dismissed approval after it passed does not re-run it, so the gate stays green. Add a
-  `pull_request_review` trigger (submitted, dismissed) that re-evaluates the policy, or keep the
-  ruleset's own approval count and stale-approval dismissal as the blocking layer.
+- **The pull request does not grade itself.** The job checks out the base commit and the pull
+  request side by side. The harness is the framework's at the pinned commit, the tiers and
+  `policy_mode` are the base commit's `guardrails.yaml`, and the pull request's project is only data
+  (its diff, and the design proposal it links). A pull request that edits `guardrails.yaml` is judged
+  by the old rules. In this repository the harness is the base commit's too; a base commit from
+  before this check judged the pull request's own tree once, while the change was merged.
+- **A green result does not go stale.** `ci.yml` runs on `pull_request_review` (submitted,
+  dismissed), and the gate refuses a skipped review on that event as on a pull request. Each review
+  therefore re-runs the whole CI, including the independent AI review when it has a key: that is
+  the cost of a check that always reflects the current approvals.
+
+With enforce on, the tier replaces the ruleset's fixed approval count. Set the code-owner ruleset to
+`required_approving_review_count: 0` and keep `require_code_owner_review: true`: a change to a
+code-owned path (the gates, CI, the policy) still needs an owner, and every other change needs what
+its tier says, from none (very low) to two with a maintainer and a design proposal (critical).
+Leave the count at 1 while the policy is advisory. A project without platform mode keeps the
+earlier gap (its harness and registry come from the pull request), so keep advisory mode or the
+count there.
+
+**Merge queue.** `ci.yml` also runs on `merge_group`, so the gate reports on the queue's commit:
+each pull request is tested on top of `main` and the pull requests ahead of it before it lands. The
+review jobs do not run there (no review event to judge); the route was enforced on the pull request
+itself, at its head commit. Add a `merge_queue` rule to the ruleset and keep "Engineering Guardrails
+Gate" as the required check.
 
 ## Independent AI review
 

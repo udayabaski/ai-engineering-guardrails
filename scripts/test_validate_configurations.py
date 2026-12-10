@@ -35,10 +35,17 @@ class GateFailsClosed(unittest.TestCase):
     @unittest.skipUnless(shutil.which("jq"), "jq not installed")
     def test_filter_that_accepts_any_skipped_job_is_rejected(self):
         needs, body = gate_body(".github/workflows/ci.yml")
-        weakened = body.replace('.key == "review" and $event != "pull_request" and ', "")
+        weakened = body.replace('.key == "review" and ($event | IN("pull_request", "pull_request_review") | not) and ', "")
         self.assertNotEqual(body, weakened)
         problems = vc.gate_problems(weakened, needs)
         self.assertTrue(any("skipped" in p for p in problems), problems)
+
+    @unittest.skipUnless(shutil.which("jq"), "jq not installed")
+    def test_filter_that_skips_the_review_on_a_review_event_is_rejected(self):
+        needs, body = gate_body(".github/workflows/ci.yml")
+        weakened = body.replace('IN("pull_request", "pull_request_review")', 'IN("pull_request")')
+        self.assertNotEqual(body, weakened)
+        self.assertIn("passes when review skipped on a review", " ".join(vc.gate_problems(weakened, needs)))
 
     @unittest.skipUnless(shutil.which("jq"), "jq not installed")
     def test_filter_without_the_empty_needs_guard_is_rejected(self):
@@ -140,7 +147,7 @@ jobs:
         run: |
           echo "$RESULTS" | jq -e --arg event "$EVENT" '
             to_entries | length > 0 and all(.[]; .value.result == "success"
-              or (.key == "review" and $event != "pull_request" and .value.result == "skipped"))'
+              or (.key == "review" and ($event | IN("pull_request", "pull_request_review") | not) and .value.result == "skipped"))'
 """
 FIXTURE_BUILD = """name: Build
 on:

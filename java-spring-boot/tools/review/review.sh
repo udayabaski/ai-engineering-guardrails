@@ -4,7 +4,9 @@
 #   tools/review/review.sh record --reviewer NAME [--base REF] < result.json
 #   tools/review/review.sh evidence --out DIR [--base REF]       run the cited tests (CI: a job of its own)
 #   tools/review/review.sh gate   [--evidence-dir DIR] [--base REF]  the CI check
-#   tools/review/review.sh policy [--base REF] [--suggest TIER]   the tier's route vs the PR's approvals
+#   tools/review/review.sh policy [--base REF] [--suggest TIER] [--project DIR]
+#                                     the tier's route vs the PR's approvals; with --project, the
+#                                     route of this (the base's) registry for that pull request
 #   tools/review/review.sh build                                  build the harness only (CI: own step)
 #   tools/review/review.sh route-eval [--write | --check]          seeded defects through the classifier
 #                                     (docs/routing-evaluation.md; framework repository only)

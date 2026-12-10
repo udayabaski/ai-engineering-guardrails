@@ -9,8 +9,12 @@
 # against distributionSha256Sum in .mvn/wrapper/maven-wrapper.properties, and moves it into place only
 # if it matches. A failed or killed try leaves nothing installed. Each try is limited to 60 seconds,
 # so a stalled download is retried, not waited out. Later tries log verbosely, to show why the first
-# one failed.
+# one failed, and download from Google's mirror of Maven Central: Maven Central answers bursts of CI
+# downloads with HTTP 429 to every try. The archive is the same, and the pinned checksum still
+# decides whether it is installed.
 set -uo pipefail
+
+mirror=https://maven-central.storage-download.googleapis.com/maven2
 cd "$(dirname "$0")/.."
 
 limit=()
@@ -18,15 +22,15 @@ if command -v timeout > /dev/null; then
   limit=(timeout 60)
 fi
 for try in 1 2 3; do
-  verbose=
+  verbose= repo=${MVNW_REPOURL-}
   if [[ $try != 1 ]]; then
-    verbose=true
+    verbose=true repo=$mirror
   fi
-  if MVNW_VERBOSE=$verbose ${limit[@]+"${limit[@]}"} ./mvnw -B -q --version >&2; then
+  if MVNW_VERBOSE=$verbose MVNW_REPOURL=$repo ${limit[@]+"${limit[@]}"} ./mvnw -B -q --version >&2; then
     exit 0
   fi
   if [[ $try != 3 ]]; then
-    echo "fetch-maven: try $try of 3 failed; trying again in $((try * 20)) seconds" >&2
+    echo "fetch-maven: try $try of 3 failed; trying again in $((try * 20)) seconds from $mirror" >&2
     sleep $((try * 20))
   fi
 done

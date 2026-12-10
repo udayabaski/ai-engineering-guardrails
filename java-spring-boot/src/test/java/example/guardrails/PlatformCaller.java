@@ -29,7 +29,9 @@ public final class PlatformCaller {
   /** A full commit SHA: the only ref a call may be pinned to. */
   public static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}");
 
-  /** The one gate script: every result must be success, or a skipped review outside a PR. */
+  /**
+   * The one gate script: every result must be success, or a skipped review outside a PR or review.
+   */
   public static final String GATE_SCRIPT =
       """
       { echo '## Engineering Guardrails Gate'; echo '| Workflow | Result |'; echo '|---|---|'
@@ -37,7 +39,7 @@ public final class PlatformCaller {
       # Only the review may be skipped, and only outside pull requests (no diff to review).
       echo "$RESULTS" | jq -e --arg event "$EVENT" '
         to_entries | length > 0 and all(.[]; .value.result == "success"
-          or (.key == "review" and $event != "pull_request" and .value.result == "skipped"))'
+          or (.key == "review" and ($event | IN("pull_request", "pull_request_review") | not) and .value.result == "skipped"))'
       """;
 
   private static final YAMLMapper YAML = YAMLMapper.builder().build();
