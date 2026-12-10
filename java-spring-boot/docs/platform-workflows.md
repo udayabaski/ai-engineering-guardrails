@@ -21,10 +21,29 @@ pull request here therefore exercises exactly what callers use.
 `project-path` is the project's directory in the calling repository: `.` for a repository that is one
 project. It defaults to `java-spring-boot` (this repository's layout). `java-version` defaults to 25.
 The review jobs always run on Java 25, the harness's own version; a project on Java 21 builds with it
-at release 21 (its Enforcer rule accepts any JDK from its own version up).
+at release 21 (its Enforcer rule accepts any JDK from its own version up). So the tests cited as
+review evidence run on JDK 25 even when Quality runs them on the project's JDK: both must pass, but
+a test that depends on the runtime version can pass in one and fail in the other.
 
 Call each workflow once per run: artifact names (`quality-reports`, `review-evidence`,
 `review-report-*`) are fixed, so two projects in one run would overwrite each other's.
+
+## Generating a project that calls them
+
+```sh
+scripts/new-java-project.sh --group com.acme --artifact order-service --profile enterprise \
+  --platform "$(git rev-parse v0.2.0^{commit})" --owner @acme/platform
+```
+
+`--platform SHA` writes a `ci.yml` like the one below and a `scheduled-scans.yml`, all pinned to
+that commit, and copies the project itself from the same commit, so its policy (`guardrails.yaml`,
+the reviewer agents, the review schema) matches the harness that reads it. The project keeps no
+copy of `quality.yml`, `security.yml`, `codeql.yml` or `review.yml`; `PlatformCallerTest` fails its
+build if it ever has a copy beside the calls, calls a workflow at a branch or tag, or pins two
+commits. The SHA must be a full commit SHA of this repository that has the platform workflows, and
+the generator warns when it is not on `main`. Standard and enterprise profiles only: the platform's
+security scan includes Trivy, which the essential profile leaves out. CI generates and verifies a
+platform-mode project on every pull request (standard on Java 25, enterprise on Java 21).
 
 ## Calling them
 
@@ -140,7 +159,9 @@ ref that does not exist and fails. So if GitHub ever reported these contexts dif
 would fail rather than run the caller's own copy of the harness. The configuration check
 (`scripts/validate-configurations.py`) accepts that checkout in this one form only, and pins the jobs
 that run the harness by content. A fork of this repository that wants to serve its own callers changes
-the name in the workflows and in `FRAMEWORK_REPOSITORY`. The harness is built in its own checkout and runs against the project with
+the name in the workflows, in `FRAMEWORK_REPOSITORY`, in the generator and in `PlatformCaller`.
+Until it does, the fork's own CI fails closed (the review jobs ask for the ref
+`unexpected-job-workflow`), and so would this repository's after a rename or transfer. The harness is built in its own checkout and runs against the project with
 `GUARDRAILS_PROJECT` (`tools/review/review.sh`).
 
 ## What the calling project needs
@@ -166,6 +187,10 @@ the name in the workflows and in `FRAMEWORK_REPOSITORY`. The harness is built in
   rulesets on GitHub Enterprise.
 - **The pinned SHA is trusted as a whole.** Review the diff between the old and the new SHA before
   merging the update.
+- **A newer policy needs a harness that knows it.** The harness reads the project's
+  `guardrails.yaml` from the project and refuses keys it does not know, so a project that adopts a
+  new policy key (for example a trigger's `repository_paths`) must also move its pin to a commit
+  that has it.
 - **`job.workflow_repository` and `job.workflow_sha` are relied on as documented.** If GitHub leaves
   either empty or reports another repository, the harness checkout fails and the check with it; it
   never runs an unpinned harness or the caller's own.

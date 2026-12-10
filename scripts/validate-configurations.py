@@ -347,6 +347,27 @@ def schedule_input_problems(text: str, events: "set[str]") -> "list[str]":
     return [f"uses inputs.{name} without a fallback, but a scheduled run has no inputs" for name in sorted(set(bare))]
 
 
+# A caller's project-path ends up in working directories, artifact paths and SARIF paths. Every job
+# that reads it first checks it is a plain relative path inside the checkout (no '..', no absolute
+# path, no segment starting with a dot), with this exact test on a PROJECT variable set from it.
+PROJECT_PATH_CHECK = '[[ "$PROJECT" =~ ^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
+# The check runs as a step's whole run line, or opens a line that stops on a mismatch.
+PROJECT_PATH_RUN = re.compile(r"(?m)^\s+run: '" + re.escape(PROJECT_PATH_CHECK) + r"'\s*$"
+                              r"|^\s+" + re.escape(PROJECT_PATH_CHECK) + r" \|\| \{ echo [^\n]*; exit 1; \}\s*$")
+PROJECT_FROM_INPUT = re.compile(r"(?m)^\s+PROJECT: \$\{\{ inputs\.project-path(?: \|\| '[\w./-]+')? \}\}\s*$")
+
+
+def project_path_problems(text: str) -> "list[str]":
+    problems = []
+    for job in workflow_jobs(text):
+        body = without_comments(job)
+        if "inputs.project-path" in body and not (PROJECT_PATH_RUN.search(body) and PROJECT_FROM_INPUT.search(body)):
+            name = re.match(r"[\w-]+", job)
+            problems.append(f"job {name.group(0) if name else '?'} uses inputs.project-path without the project path "
+                            "check (a relative path inside the checkout, no '..')")
+    return problems
+
+
 # The job that holds the model key, pinned by content. Pattern checks cannot foresee every way to run
 # pull request code (a shell glob, an expression in a path), so any edit to this job, in either copy,
 # fails here until a maintainer reviews it and records the new digest (printed in the problem).
@@ -731,6 +752,7 @@ def main() -> int:
                     problems += [f"{wf.relative_to(ROOT)}: job {job_id} {p}" for p in maven_fetch_problems(job)]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in harness_problems(text)]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in schedule_input_problems(text, events)]
+            problems += [f"{wf.relative_to(ROOT)}: {p}" for p in project_path_problems(text)]
             problems += [f"{wf.relative_to(ROOT)}: {p}" for p in platform_job_problems(str(wf.relative_to(ROOT)), text)]
             for line, script in run_scripts(text):
                 problems += [f"{wf.relative_to(ROOT)}:{line}: run script {p}" for p in script_problems(script)]

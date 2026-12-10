@@ -54,6 +54,12 @@ jobs:
         # A scheduled run has no inputs: hence the fallback.
         working-directory: ${{ inputs.project-path || 'java-spring-boot' }}
     steps:
+      - name: Check the project path
+        working-directory: .
+        env:
+          PROJECT: ${{ inputs.project-path || 'java-spring-boot' }}
+        # A relative path inside the checkout: '.' or plain segments, none starting with a dot (no '..').
+        run: '[[ "$PROJECT" =~ ^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

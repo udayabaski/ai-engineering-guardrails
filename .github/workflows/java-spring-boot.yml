@@ -126,7 +126,7 @@ jobs:
     # passes its full gate on Java 21 and Java 25 with Spring Boot 4.2. Required
     # through the Engineering Guardrails Gate: a configuration that stops passing is no longer "Tested".
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30  # 20, plus a platform-mode project on two entries
     strategy:
       fail-fast: false
       matrix:
@@ -146,6 +146,14 @@ jobs:
         run: |
           scripts/new-java-project.sh --group com.example --artifact compat --profile ${{ matrix.profile }} \
             --java ${{ matrix.java }} --dir "$RUNNER_TEMP/compat" --no-git --verify
+      - name: Generate in platform mode and verify
+        # A thin CI that calls this repository's workflows at the commit under test (the generator's
+        # --platform): the project, copied from that commit, passes its gate with no workflow copies.
+        if: (matrix.profile == 'standard' && matrix.java == '25') || (matrix.profile == 'enterprise' && matrix.java == '21')
+        working-directory: .
+        run: |
+          scripts/new-java-project.sh --group com.example --artifact compat-platform --profile ${{ matrix.profile }} \
+            --java ${{ matrix.java }} --platform "$(git rev-parse HEAD)" --dir "$RUNNER_TEMP/compat-platform" --no-git --verify
       - name: Mutation testing
         if: matrix.profile == 'enterprise'
         working-directory: ${{ runner.temp }}/compat
