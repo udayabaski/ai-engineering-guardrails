@@ -1,14 +1,40 @@
 {
   "reviewer" : "security-reviewer",
   "status" : "completed",
-  "summary" : "Round 4 at ff46c40: the only change since my round-3 approval at 70f362d is in scripts/test_validate_configurations.py, and it adds tests only. It adds a bypass case, `if: ${{ always() }} && success() }}`, expected to be refused as a mixed if:. It also asserts that WHOLE_EXPRESSION.fullmatch rejects `${{ a }} && ${{ b }}`, `${{ a }} && b }}`, `${{ a ${{ b }}` and `${{ contains(x, '${{') }}`. The last of these makes it explicit that a ${{ inside a string literal is refused, which is the fail-closed direction. No production code changed, so my round-3 conclusions still hold: the round-1 and round-2 findings stay closed, and the platform-commit record still matches what platform-workflows.md says it does. In a fresh copy of HEAD the 35 tests in scripts/test_validate_configurations.py pass.",
-  "findings" : [ ],
-  "unverified_areas" : [ "Real GitHub runtime evaluation of the refused and allowed if: spellings: reasoned from documented expression and YAML semantics, not run on GitHub (no external hosts contacted)", "I did not run the Maven framework verify myself; I relied on the author's report", "Other validator rules that read steps (maven_fetch_problems, the review and risk-tier rules) have their own step parsing; I did not check them beyond project_path_problems", "CODEOWNERS and hook coverage of .github/workflows/platform-commit in a freshly generated project (checked only in java-spring-boot/)" ],
+  "summary" : "Final confirmation on feat/auto-merge at f6b2821: my MEDIUM amplification finding is closed, and the two LOW follow-ups stay open as accepted. The cancel rule is the expression I recommended and is identical in all three ci.yml copies. A dismissal, which needs write access, or a changes_requested review whose author_association is OWNER, MEMBER or COLLABORATOR cancels the run in progress. Anyone else's review waits, so they can no longer cancel runs or start unbounded new ones, and the per-pull-request cost bound from round 2 holds again. PlatformCaller.CANCEL pins the exact string, and a weakening test covers dropping the author check. validate-configurations.py passes in a fresh copy. One small difference does not matter for security. MEMBER and COLLABORATOR include organization members and read-only collaborators, whose reviews the Risk policy does not count (it counts write, maintain and admin). They can therefore still cancel runs, but they are known, invited accounts, so this is acceptable. A cancel never skips a job or makes a result greener, so the rule cannot turn the gate green. The two LOW items are recorded as accepted follow-ups, to be verified on the demo repository. Nothing else changed since 503ac3d.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/docs/review-orchestration.md",
+    "line" : 217,
+    "category" : "BRANCH_PROTECTION",
+    "description" : "Accepted follow-up: with enforce mode, the ruleset's approval count is set to 0 and code-owner review kept on. That is safe only if GitHub enforces code-owner approval at count 0; if it does not, a code-owned change merges on green checks with no human. The docs require verifying this first, and the result from the demo repository is not recorded yet.",
+    "recommendation" : "Record the demo-repository result in review-orchestration.md, and keep count 1 if a code-owned change is not blocked.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/docs/review-orchestration.md",
+    "line" : 224,
+    "category" : "STALE_AUTHORIZATION",
+    "description" : "Accepted follow-up: on merge_group the review jobs are skipped, so a request for changes or a dismissal after a pull request is queued may not dequeue it. The docs record this window as open until verified.",
+    "recommendation" : "Verify whether GitHub dequeues a pull request when a check on its head later fails, or evaluate the Risk policy on merge_group.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "Payload values of review.state and review.author_association for pull_request_review, and GitHub concurrency semantics: assumed from documentation (no external hosts contacted)", "GitHub enforcement of require_code_owner_review at required_approving_review_count 0", "Whether GitHub removes a queued pull request when a check on its head later fails", "I did not run the Maven verify (367 tests) or PlatformCallerTest; I relied on the author's report. I ran validate-configurations.py in a fresh copy." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "ff46c40236eb9cbbce6c91693a334a8f7571c380",
-    "base" : "fe34ee81a47106182ed30be70f1aeeb8be2b5537",
-    "diff_fingerprint" : "sha256:c09c126d55de3112905a24e2a7711620ee248e91d1ca7314fb1370e3a0a9fc70",
-    "recorded_at" : "2026-12-10T17:16:24.706733Z"
+    "commit" : "f6b28213848453c582ed2c30cc8db34b859d5a97",
+    "base" : "a53bedb8dedb8db6b0fef6f208a3df8eee0c4a9f",
+    "diff_fingerprint" : "sha256:3dcb4fb626ffb27c17c5ef0f21515c7cc584282c59edafc2fb84194497ea0c27",
+    "recorded_at" : "2026-12-10T23:40:53.286268Z"
   }
 }
