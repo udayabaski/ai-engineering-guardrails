@@ -648,6 +648,17 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             "ALWAYS()": quality.replace("if: always() && steps.project-path.outcome == 'success'", "if: ALWAYS()"),
             "!Success()": quality.replace("if: always() && steps.project-path.outcome == 'success'",
                                           "if: ${{ !Success() }}"),
+            "${{ }} beside success()": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                       "if: success() && ${{ always() }}"),
+            "success() beside ${{ }}": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                       "if: ${{ always() }} && success()"),
+            "the check beside ${{ }}": quality.replace("if: always() && steps.project-path",
+                                                       "if: ${{ always() }} && steps.project-path"),
+            "keys after a wider '- '": quality.replace(
+                "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
+                "        if: always() && steps.project-path.outcome == 'success'\n",
+                "      -   uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
+                "          if: always()\n"),
             "Failure() in a term": quality.replace("if: always() && steps.project-path.outcome == 'success'",
                                                    "if: Failure() && github.event_name == 'push'"),
         }
@@ -665,6 +676,8 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
         self.assertEqual(["always()", "a == 'x || y'", "(b || c)"], vc.top_level_terms("${{ always() && a == 'x || y' && (b || c) }}"))
         self.assertEqual([], vc.top_level_terms("always() || (a && b)"))
         self.assertEqual("", vc.step_condition("uses: a\n        with:\n          if: always()\n"))
+        self.assertEqual("always()", vc.step_condition("  uses: a\n          if: always()\n          with:\n            p: 1\n"))
+        self.assertEqual("", vc.step_condition("  uses: a\n          with:\n            if: always()\n"))
         # Every spelling of the input counts as reading it.
         plain = "name: X\non:\n  workflow_call:\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo %s\n"
         for spelling in ("${{ inputs.project-path }}", "${{ inputs['project-path'] }}", '${{ INPUTS["project-path"] }}',

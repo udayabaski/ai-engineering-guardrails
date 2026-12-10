@@ -366,6 +366,9 @@ READS_PROJECT_PATH = re.compile(r"""inputs\s*(?:\.\s*project-path\b|\[\s*['"]pro
 STATUS_FUNCTION = re.compile(r"\b(?:always|failure|cancelled|success)\s*\(", re.I)
 BARE_SUCCESS = re.compile(r"success\s*\(\s*\)", re.I)
 CHECK_PASSED = "steps.project-path.outcome == 'success'"
+# An if: is one expression, or one ${{ }} around the whole value. Literal text beside a ${{ }} makes
+# it an interpolated string, which is always true, whatever its terms say.
+WHOLE_EXPRESSION = re.compile(r"\$\{\{(?:(?!\$\{\{|\}\}).)*\}\}", re.S)
 
 
 def top_level_terms(condition: str) -> "list[str]":
@@ -401,8 +404,10 @@ def step_condition(step: str) -> str:
     """A step's if: value (a step from steps(): its keys are on its first line or at eight spaces),
     with a block scalar's lines (if: >- and the like) joined and whitespace collapsed."""
     lines = step.splitlines()
+    # The step's keys sit where its first key does: eight spaces, plus any extra after the '- '.
+    col = 8 + len(lines[0]) - len(lines[0].lstrip(" ")) if lines else 8
     for i, line in enumerate(lines):
-        own_key = i == 0 or (line.startswith(" " * 8) and not line.startswith(" " * 9))
+        own_key = i == 0 or (line.startswith(" " * col) and not line.startswith(" " * (col + 1)))
         m = re.match(r"^\s*if:\s*(.*)$", line) if own_key else None
         if not m:
             continue
@@ -410,7 +415,7 @@ def step_condition(step: str) -> str:
         if value[:1] in ("|", ">"):
             block = []
             for rest in lines[i + 1:]:
-                if rest.strip() and not rest.startswith(" " * 9):
+                if rest.strip() and not rest.startswith(" " * (col + 1)):
                     break
                 block.append(rest.strip())
             value = " ".join(block)
@@ -441,6 +446,9 @@ def project_path_problems(text: str) -> "list[str]":
                             "no if: or continue-on-error")
         for st in all_steps[1:]:
             condition = step_condition(st)
+            if ("${{" in condition or "}}" in condition) and not WHOLE_EXPRESSION.fullmatch(condition):
+                problems.append(f"{where}: a step's if: mixes ${{{{ }}}} with other text, which is always true")
+                continue
             terms = top_level_terms(condition)
             if STATUS_FUNCTION.search(condition) and CHECK_PASSED not in terms \
                     and not any(BARE_SUCCESS.fullmatch(t) for t in terms):
