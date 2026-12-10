@@ -14,7 +14,7 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   With `policy_mode: enforce`, the tier replaces the ruleset's fixed approval count: very-low pull
   requests merge on green checks once their author turns on auto-merge. `ci.yml` also runs on
   `merge_group` for a merge queue. An approval's or a comment's run waits for the run in progress
-  (a request for changes or a dismissal cancels it), and
+  (a dismissal, or a request for changes from an owner, member or collaborator, cancels it), and
   `PlatformCallerTest` requires the triggers and concurrency, so an upgraded pin brings them along.
   The Trivy upload skips a fork's pull request on review events too.
 - Platform mode in the generator (`scripts/new-java-project.sh --platform SHA`, standard and

@@ -18,13 +18,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  # A push to a pull request cancels its superseded runs, and so does a request for changes or a
-  # dismissed approval: a run that read the earlier reviews must not turn the gate green. Any other
+  # A push to a pull request cancels its superseded runs, and so does a dismissed approval or a
+  # request for changes from someone whose review counts (owner, member, collaborator): a run that read the earlier reviews must not turn the gate green. Any other
   # review (an approval, a comment) waits for the run in progress, and a newer one replaces it while
   # it waits, so a burst of reviews or comments costs at most one more run. Each push to main has its own group, so no commit on main
   # loses its run or its scans (a shared group would replace a pending run).
   group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'pull_request_review' && (github.event.action == 'dismissed' || github.event.review.state == 'changes_requested')) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'pull_request_review' && (github.event.action == 'dismissed' || (github.event.review.state == 'changes_requested' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)))) }}
 jobs:
   quality:
     name: Quality

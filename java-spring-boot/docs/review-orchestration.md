@@ -215,8 +215,9 @@ closed:
   review, a bot's review, and a review by anyone who may comment on the repository. An approval's
   or a comment's run does not cancel the run in progress: it waits, and a newer review replaces it
   while it waits, so a burst of reviews costs at most one more run per pull request at a time. A
-  push, a request for changes and a dismissed approval cancel it, so a run that read the earlier
-  reviews cannot turn the gate green (and auto-merge cannot merge on it).
+  push, a dismissed approval and a request for changes from an owner, member or collaborator cancel
+  it, so a run that read the earlier reviews cannot turn the gate green (and auto-merge cannot merge
+  on it); anyone else's request for changes does not count toward the route, so it waits.
   If a push and a review arrive together, the gate can show cancelled for the newest commit; it
   fails closed, and re-running the checks clears it.
 

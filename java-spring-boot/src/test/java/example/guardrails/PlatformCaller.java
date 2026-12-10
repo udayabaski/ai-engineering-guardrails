@@ -51,12 +51,15 @@ public final class PlatformCaller {
 
   /**
    * What cancels a run in progress: a push, or a review that can only make the result stricter (a
-   * request for changes, a dismissal). An approval or a comment waits instead.
+   * dismissal, or a request for changes from someone whose review counts: anyone else's would
+   * cancel runs without changing the route). An approval or a comment waits instead.
    */
   public static final String CANCEL =
       "${{ github.event_name == 'pull_request' || (github.event_name == 'pull_request_review'"
           + " && (github.event.action == 'dismissed'"
-          + " || github.event.review.state == 'changes_requested')) }}";
+          + " || (github.event.review.state == 'changes_requested'"
+          + " && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'),"
+          + " github.event.review.author_association)))) }}";
 
   private static final YAMLMapper YAML = YAMLMapper.builder().build();
   private static final Map<String, String> SCAN_PERMISSIONS =

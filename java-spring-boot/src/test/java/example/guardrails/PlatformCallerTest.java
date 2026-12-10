@@ -139,7 +139,17 @@ class PlatformCallerTest {
                     "cancel-in-progress: " + PlatformCaller.CANCEL, "cancel-in-progress: true")),
             Map.entry(
                 "a request for changes waits while a green run finishes",
-                ci.replace(" || github.event.review.state == 'changes_requested'", "")),
+                ci.replace(
+                    " || (github.event.review.state == 'changes_requested' && contains(fromJSON("
+                        + "'[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'),"
+                        + " github.event.review.author_association))",
+                    "")),
+            Map.entry(
+                "anyone's request for changes cancels",
+                ci.replace(
+                    " && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'),"
+                        + " github.event.review.author_association)",
+                    "")),
             Map.entry(
                 "only a push cancels",
                 ci.replace(
