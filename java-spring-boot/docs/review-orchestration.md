@@ -351,6 +351,13 @@ It explains and never decides: the Engineering Guardrails Gate decides. Its scri
 base commit, it downloads each review job's report by its exact name (never a pattern another
 upload could match), and an error in it is shown on the page rather than failing the build.
 
+## From another repository
+
+Another repository can run these jobs without a copy of the harness: it calls `review.yml` from this
+repository at a pinned commit, and the harness comes from that commit, not from the caller
+([platform-workflows.md](platform-workflows.md)). Its project supplies the policy, the reviews and the
+tests; `review.sh` runs against it with `GUARDRAILS_PROJECT`.
+
 ## Limits (version 1)
 
 - **The coding agent relays the reviews the gate counts.** It could fabricate or edit a review before

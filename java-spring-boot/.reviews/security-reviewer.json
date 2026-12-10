@@ -1,14 +1,26 @@
 {
   "reviewer" : "security-reviewer",
   "status" : "completed",
-  "summary" : "Round 7, whole label change (git diff eb16886 HEAD). Confirmed: ff2bbcb adds 30 lines to WorkflowPermissionsTest.everyGrantOutsideTheRiskTierJobIsReported and changes nothing else. The four new negative fixtures are: the review.yml call outside ci.yml, a call of not-review.yml, a remote org/repo review.yml@sha call, and 'review.sh pr-status' in the job name rather than its steps. Each is reported as expected. This pins the ci.yml-only exemption and the steps-only match in grantProblems. WorkflowPermissionsTest passes on a copy of HEAD (4 tests, mvnw -o). Earlier rounds' conclusions stand. The risk-tier job runs no pull request code: base harness and risk-label.sh from trusted/, pr/ read as data, no cache, persist-credentials false, GH_TOKEN only in the Label step. risk-label.sh validates its inputs, touches only the five tier labels and numeric bot-comment ids, and labels only the current head. Reasons are inert code spans. No gate reads risk:* labels or bot comments. PR write is limited to review.yml:risk-tier and ci.yml's allow-listed call, checked both by the line-based validator (digest-pinned job) and by a real-parser cross-check. No findings.",
-  "findings" : [ ],
-  "unverified_areas" : [ "GitHub's own workflow YAML parser was not exercised live: the cross-check assumes that whatever snakeyaml-engine and the line checks both accept, GitHub reads the same way", "The measured continue-on-error and timeout behaviour on GitHub (PR #38) was taken as reported, not reproduced" ],
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : ".github/workflows/quality.yml",
+    "line" : 195,
+    "category" : "PATH_TRAVERSAL",
+    "description" : "The round-1 project-path check covers only review.yml: evidence, coverage and policy each have their own step, and risk-tier Classify and ai-review Review check it inline. quality.yml, security.yml and codeql.yml still put inputs.project-path unchecked into defaults.run.working-directory, the upload-artifact path: and sarif_file. For example, project-path '../..' makes quality.yml upload files from outside the checkout as quality-reports. The input comes only from the caller's own code-owned workflow, these jobs run caller code anyway, and they hold no model key and no pull-requests: write. So this is consistency and defence in depth, not a credible exploit.",
+    "recommendation" : "Optionally add the same 'Check the project path' step to quality.yml, security.yml and codeql.yml, so that every platform workflow rejects '..', absolute paths and leading dots the same way.",
+    "verification" : {
+      "type" : "static-rule",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "GitHub semantics of job.workflow_repository and job.workflow_sha in a cross-repository reusable-workflow call. These are no longer load-bearing for safety: a wrong or empty value now makes the checkout target ref 'unexpected-job-workflow', so the check fails closed and does not run the caller's harness. They are still load-bearing for availability, since every cross-repository review job would fail. Not run on GitHub.", "Whether GitHub rejects duplicate keys in a workflow step's with: mapping. I assumed it does. The validator's set-of-lines check would not notice a second repository: or ref: line, but the digest pins on the evidence, review, policy, risk-tier, ai-review and report jobs now catch any edit.", "I did not run the Java suite (353 tests) or the generated-project verify; I relied on the coordinator's statement. In a fresh scratch clone at dbc07d4 I did run the validator and the Python unit tests: both pass.", "A fork of the framework under another owner fails closed in its own CI until it changes the literal (as documented); I did not exercise this.", "Risk tier: when the harness checkout fails, a stale risk:<tier> label from an earlier push stays on the pull request. It is now reported as 'not updated', and the gate does not depend on it. I accepted this as a residual risk." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "52cb72ef5825230ffc8d35fb47e1d6a0bbeeb179",
-    "base" : "a48c2194fcc4c27ae033c296c3c7e3206d5e069f",
-    "diff_fingerprint" : "sha256:52a3c38fb38595c4dcbe39415cb76705fb8fc028c9495b8396ad8ff97c999f61",
-    "recorded_at" : "2026-12-09T00:41:00.113961Z"
+    "commit" : "dbc07d449b876ac6eb652dcb3b5f0f29ec237fbd",
+    "base" : "34fe075d23bd39d1b40933f156cfeddb648dfe4c",
+    "diff_fingerprint" : "sha256:e57b1cf7d731ed4afb3cca10aa8b0080914b3069a7750b9b06a96ee69069aa32",
+    "recorded_at" : "2026-12-09T17:16:41.438575Z"
   }
 }

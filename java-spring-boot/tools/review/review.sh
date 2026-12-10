@@ -19,8 +19,17 @@
 #                                     independent AI review (review.independent); with --project, the
 #                                     pull request's project, reviewed by this (the base's) harness
 # Run from the project directory. REF defaults to origin/main.
+#
+# GUARDRAILS_PROJECT=DIR runs the harness against the project in DIR instead of its own: the platform
+# workflows check out the harness from the framework at the commit the caller pins, and the project
+# from the caller's repository. The harness is built here; every file it reads (guardrails.yaml, the
+# reviewer agents, .reviews/, the tests it runs as evidence) and git then come from DIR.
 set -euo pipefail
+if [[ -n "${GUARDRAILS_PROJECT:-}" ]]; then
+  project=$(cd "$GUARDRAILS_PROJECT" && pwd -P) || { echo "review: GUARDRAILS_PROJECT=$GUARDRAILS_PROJECT is not a directory" >&2; exit 2; }
+fi
 cd "$(dirname "$0")/../.."
+harness=$(pwd -P)
 cp_file=target/review-classpath.txt
 # Build output is never trusted: a pull request could commit a ReviewCli.class or a classpath file
 # under target/ (it is only gitignored). Refuse tracked build output, and build the gate from source.
@@ -47,4 +56,8 @@ main=${main%.class}
 # Never target/classes: it is built from the pull request's src/main, which no code owner covers, and
 # code on this classpath (a META-INF/services provider, a shadowed class) would run inside the gate.
 # The harness lives in src/test and needs only code-owned test classes and the declared dependencies.
-exec java -cp "$(cat "$cp_file"):target/test-classes" "${main//\//.}" "$@"
+classpath="$(cat "$cp_file"):$harness/target/test-classes"
+if [[ -n "${project:-}" ]]; then
+  cd "$project"
+fi
+exec java -cp "$classpath" "${main//\//.}" "$@"

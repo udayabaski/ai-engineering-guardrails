@@ -1,0 +1,54 @@
+name: Consolidated review report
+# One page that joins every check, the risk tier and route, the independent AI review, the risk policy
+# and review coverage, and names the next step. It explains; the gate decides. The script comes from
+# the base commit (or this commit on main), never from the pull request; called from another
+# repository (java-spring-boot/docs/platform-workflows.md), from this repository at the commit the caller pinned.
+on:
+  # Called by ci.yml after every other guardrail, with their results.
+  workflow_call:
+    inputs:
+      results:
+        description: The caller's toJSON(needs).
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  report:
+    name: Consolidated review report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: udayabaski/ai-engineering-guardrails
+          # Here: the base commit (this commit on main). From another repository: the pinned commit.
+          ref: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && (github.event.pull_request.base.sha || github.sha) || (job.workflow_repository == 'udayabaski/ai-engineering-guardrails' && job.workflow_sha || 'unexpected-job-workflow') }}
+          sparse-checkout: java-spring-boot/tools/review
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # missing outside pull requests, or when the job did not run
+        with:
+          name: review-report-ai  # by exact name, never a pattern: no other upload can stand in
+          path: ${{ runner.temp }}/review-report/ai
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # missing outside pull requests, or when the job did not run
+        with:
+          name: review-report-policy  # by exact name, never a pattern: no other upload can stand in
+          path: ${{ runner.temp }}/review-report/policy
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true  # missing outside pull requests, or when the job did not run
+        with:
+          name: review-report-coverage  # by exact name, never a pattern: no other upload can stand in
+          path: ${{ runner.temp }}/review-report/coverage
+      - name: Report
+        continue-on-error: true  # explains only; never fails the gate
+        env:
+          RESULTS: ${{ inputs.results }}
+        run: |
+          script=java-spring-boot/tools/review/consolidated_report.py
+          if [[ ! -f "$script" ]]; then
+            echo "The base commit predates the consolidated report." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 -I "$script" "$RUNNER_TEMP/review-report" >> "$GITHUB_STEP_SUMMARY"
