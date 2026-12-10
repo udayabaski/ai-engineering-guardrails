@@ -1,27 +1,14 @@
 {
   "reviewer" : "security-reviewer",
   "status" : "completed",
-  "summary" : "Re-reviewed feat/thin-generator at a1cd7af (round-3 commit). I worked in a fresh clone at /private/tmp/claude-501/s/991660625890/scratchpad/thin-sec-scratch3 and a generated project at /private/tmp/claude-501/s/991660625890/scratchpad/gen3; the worktree was not modified. All three round-2 LOW findings are addressed. (1) Gate shell: ciProblems now allows only name/if/needs/runs-on (must be ubuntu-latest)/timeout-minutes/steps on the gate job, only name/env/run on its single step, and env keys exactly RESULTS and EVENT, and it refuses workflow-level defaults and env. That closes the shell, defaults, BASH_ENV and runner bypasses I demonstrated. The keys a reusable-workflow call job can still set (strategy, concurrency) cannot make the gate pass: a failed or cancelled call still fails the gate. (2) After-failure rule: the validator now reads the whole if: value, including block scalars, and requires the project-path check as a top-level && term, refusing a top-level ||. I verified it flags the !success() || ..., (... && check) || true, quoted ${{ }} and folded always() forms. (3) Fork origin: the generator requires origin to be github.com/udayabaski/ai-engineering-guardrails over https, scp-style or ssh before the ancestry check. I reproduced the refusal for a local-path origin; git remote get-url expands insteadOf, so URL rewriting does not get around it. fill.sh validates every substituted value before the perl substitution reads it from the environment: profile, pin (40 hex plus an optional ' # tag' matching [A-Za-z0-9._-]+), Java version, and OWNER/REPO. So I found no injection into the generated YAML. The generator runs the pinned commit's fill.sh, which is acceptable now that the pin must be on the framework's main (and --verify already runs that commit's mvnw). One LOW edge case remains in the validator's status-function detection; it does not block approval.",
-  "findings" : [ {
-    "policy_id" : "SEC-003",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 364,
-    "category" : "PATH_VALIDATION_RULE_BYPASS",
-    "description" : "AFTER_FAILURE recognises always(), failure(), cancelled() and !success() followed directly by success. In GitHub, a condition that contains any status function gets no implicit success() &&. So a step with `if: success() == false` or `if: !(success())` runs after the project-path check has failed, using the job's default working directory, which is set from the unchecked input. Verified: project_path_problems returns no problem for `if: success() == false`. These forms are contrived, the workflows are code-owned, and the input comes from the caller's own ci.yml, hence LOW.",
-    "recommendation" : "Treat any condition that contains a status function other than a bare top-level `success()` term as after-failure. That means matching success( as well, and only exempting a condition whose top-level && terms include `success()` or the project-path check. Add `success() == false` and `!(success())` to test_every_job_that_reads_the_project_path_checks_it.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  } ],
-  "unverified_areas" : [ "GitHub runtime behaviour (no network): how fork-network SHAs resolve for reusable workflows and actions/checkout, the effective permission ceilings of the called workflows, and how a call job with strategy/concurrency is reported to the gate", "I did not rerun the author's full framework verify (364 tests), the validator suite or the 51 Python tests; I ran only the validator and generator probes described in the summary", "I did not rerun the new PlatformCallerTest weakening fixtures or the ReviewHarnessTest newer-registry tests; I read the code and relied on the author's runs", "step_condition finds if: keys by fixed indentation (first line or eight spaces). I did not check workflows that use other step indentation; none in this repository do", "Unchanged parts of review.yml and report.yml, reviewed when the platform workflows landed on origin/main" ],
+  "summary" : "Round 4 at ff46c40: the only change since my round-3 approval at 70f362d is in scripts/test_validate_configurations.py, and it adds tests only. It adds a bypass case, `if: ${{ always() }} && success() }}`, expected to be refused as a mixed if:. It also asserts that WHOLE_EXPRESSION.fullmatch rejects `${{ a }} && ${{ b }}`, `${{ a }} && b }}`, `${{ a ${{ b }}` and `${{ contains(x, '${{') }}`. The last of these makes it explicit that a ${{ inside a string literal is refused, which is the fail-closed direction. No production code changed, so my round-3 conclusions still hold: the round-1 and round-2 findings stay closed, and the platform-commit record still matches what platform-workflows.md says it does. In a fresh copy of HEAD the 35 tests in scripts/test_validate_configurations.py pass.",
+  "findings" : [ ],
+  "unverified_areas" : [ "Real GitHub runtime evaluation of the refused and allowed if: spellings: reasoned from documented expression and YAML semantics, not run on GitHub (no external hosts contacted)", "I did not run the Maven framework verify myself; I relied on the author's report", "Other validator rules that read steps (maven_fetch_problems, the review and risk-tier rules) have their own step parsing; I did not check them beyond project_path_problems", "CODEOWNERS and hook coverage of .github/workflows/platform-commit in a freshly generated project (checked only in java-spring-boot/)" ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "a1cd7afb5f217770f825fb9d659ff51348310ab8",
-    "base" : "929df6b2a29421438edf2161a356cf616ba5db55",
-    "diff_fingerprint" : "sha256:b8723f1c50f538efba7341483d2a0c015e8d5a5bda8750ca9e00e3c64e0dc94c",
-    "recorded_at" : "2026-12-10T05:13:45.288646Z"
+    "commit" : "ff46c40236eb9cbbce6c91693a334a8f7571c380",
+    "base" : "fe34ee81a47106182ed30be70f1aeeb8be2b5537",
+    "diff_fingerprint" : "sha256:c09c126d55de3112905a24e2a7711620ee248e91d1ca7314fb1370e3a0a9fc70",
+    "recorded_at" : "2026-12-10T17:16:24.706733Z"
   }
 }
