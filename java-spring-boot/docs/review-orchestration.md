@@ -199,7 +199,7 @@ RISK_REVIEWS=reviews.jsonl RISK_PR_BODY=body.md REVIEW_PR_AUTHOR=someone tools/r
 ### Enforcing the route
 
 Advisory mode is safe as it stands. Enforce mode is meant for a project that calls the platform
-workflows (`--platform`; [platform-workflows.md](platform-workflows.md)), where both earlier gaps are
+workflows (`--platform`, documented in the framework repository), where both earlier gaps are
 closed:
 
 - **The pull request does not grade itself.** The job checks out the base commit and the pull
