@@ -927,7 +927,15 @@ class IndependentReviewTest {
 
     @Test
     void aDiffOverTheInputLimitIsNeverSent() throws Exception {
-      setUp("advisory", "", r -> r.replace("max_input_chars: 300000", "max_input_chars: 10"));
+      // The schema's smallest limit, and a change larger than it.
+      Git git =
+          setUp(
+              "advisory", "", r -> r.replace("max_input_chars: 300000", "max_input_chars: 10000"));
+      Path service = project.resolve("src/main/java/a/service/Orders.java");
+      Files.writeString(
+          service,
+          "class Orders {\n  // " + "x".repeat(12_000) + "\n  @Transactional void place() {}\n}\n");
+      git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "big");
       Fake fake = answering("APPROVED");
       assertThat(aiReview(fake, Map.of("AI_REVIEW_API_KEY", "k"))).isZero();
       assertThat(fake.sent).isEmpty();

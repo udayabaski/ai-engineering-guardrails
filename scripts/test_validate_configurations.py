@@ -627,6 +627,26 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
                     self.assertIn(f"job {job_id} uses inputs.project-path without the project path check",
                                   " ".join(vc.project_path_problems(text.replace(job, weakened))), f"{name} {job_id}")
         quality = (repo / ".github/workflows/quality.yml").read_text(encoding="utf-8")
+        step = "      - name: Check the project path\n        id: project-path\n"
+        self.assertIn(step, quality)
+        bypasses = {
+            "if: false": quality.replace(step, step + "        if: false\n"),
+            "continue-on-error": quality.replace(step, step + "        continue-on-error: true\n"),
+            "no id": quality.replace(step, "      - name: Check the project path\n"),
+            "not first": quality.replace(step, "      - run: echo first\n" + step),
+            "upload after a failed check": quality.replace(" && steps.project-path.outcome == 'success'", ""),
+            "failure()": quality.replace("if: always() && steps.project-path.outcome == 'success'", "if: failure()"),
+        }
+        for what, text in bypasses.items():
+            self.assertNotEqual(quality, text, what)
+            self.assertIn("job verify", " ".join(vc.project_path_problems(text)), what)
+        # Every spelling of the input counts as reading it.
+        plain = "name: X\non:\n  workflow_call:\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo %s\n"
+        for spelling in ("${{ inputs.project-path }}", "${{ inputs['project-path'] }}", '${{ INPUTS["project-path"] }}',
+                         "${{ Inputs.Project-Path }}", "${{ inputs . project-path }}"):
+            self.assertIn("job x uses inputs.project-path without the project path check",
+                          " ".join(vc.project_path_problems(plain % spelling)), spelling)
+        self.assertEqual([], vc.project_path_problems(plain % "${{ inputs.project-paths }}"))
         out = self.run_main({".github/workflows/quality.yml": quality.replace(check, "true"),
                              ".github/workflows/ci.yml": FIXTURE_CI.replace("./.github/workflows/build.yml",
                                                                              "./.github/workflows/quality.yml")})

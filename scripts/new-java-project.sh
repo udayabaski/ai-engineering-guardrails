@@ -23,7 +23,11 @@
 #   --platform SHA    Thin CI: call this repository's workflows at commit SHA (a full commit SHA,
 #                       ideally a tagged release on main) instead of copying them, and copy the
 #                       project from that same commit (java-spring-boot/docs/platform-workflows.md).
-#                       Standard and enterprise profiles only.
+#                       Standard and enterprise profiles only. The SHA must be on origin/main:
+#                       GitHub resolves a SHA anywhere in the repository's fork network.
+#   --allow-unreleased-platform
+#                     Accept a --platform SHA that is not on origin/main (this repository's CI,
+#                       which tests the pull request's own commit). Never for a real project.
 #   --verify          Run ./mvnw -B clean verify in the new project when done
 #   --no-git          Do not run git init
 #   -h, --help        Show this help
@@ -42,7 +46,7 @@ old_owner="@udayabaski"
 # scripts/validate-configurations.py); a fork that serves its own callers changes both.
 framework="udayabaski/ai-engineering-guardrails"
 
-group="" artifact="" package="" owner="" dir="" verify=false init_git=true profile=standard java=25 platform=""
+group="" artifact="" package="" owner="" dir="" verify=false init_git=true profile=standard java=25 platform="" platform_set=false allow_unreleased=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --group) group="${2:-}"; shift 2 ;;
@@ -52,7 +56,8 @@ while [[ $# -gt 0 ]]; do
     --dir) dir="${2:-}"; shift 2 ;;
     --profile) profile="${2:-}"; shift 2 ;;
     --java) java="${2:-}"; shift 2 ;;
-    --platform) platform="${2:-}"; shift 2 ;;
+    --platform) platform="${2:-}"; platform_set=true; shift $(( $# > 1 ? 2 : 1 )) ;;
+    --allow-unreleased-platform) allow_unreleased=true; shift ;;
     --verify) verify=true; shift ;;
     --no-git) init_git=false; shift ;;
     -h | --help) usage 0 ;;
@@ -72,7 +77,7 @@ java_id='[a-z_][a-z0-9_]*'
 [[ -z "$owner" || "$owner" =~ ^@[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]] || die "--owner must be a GitHub @user or @org/team"
 [[ "$profile" =~ ^(essential|standard|enterprise)$ ]] || die "--profile must be essential, standard or enterprise"
 [[ "$java" =~ ^(21|25)$ ]] || die "--java must be 21 or 25 (the tested versions)"
-if [[ -n "$platform" ]]; then
+if $platform_set; then
   [[ "$platform" =~ ^[0-9a-f]{40}$ ]] || die "--platform must be a full 40-character commit SHA, never a branch or tag"
   [[ $profile != essential ]] ||
     die "--platform needs --profile standard or enterprise: the platform's security scan includes Trivy, which essential leaves out"
@@ -83,9 +88,22 @@ if [[ -n "$platform" ]]; then
     git -C "$repo_root" cat-file -e "$platform:.github/workflows/$wf.yml" 2>/dev/null ||
       die "--platform $platform has no .github/workflows/$wf.yml: it predates the platform workflows"
   done
-  if ! git -C "$repo_root" merge-base --is-ancestor "$platform" origin/main 2>/dev/null; then
-    echo "warning: $platform is not on origin/main; pin a tagged release on main, which stays reachable" >&2
+  for f in java-spring-boot/src/test/java/example/guardrails/PlatformCaller.java scripts/platform/ci.yml scripts/platform/scheduled-scans.yml; do
+    git -C "$repo_root" cat-file -e "$platform:$f" 2>/dev/null ||
+      die "--platform $platform predates platform mode (no $f), so its project would fail its own build"
+  done
+  if ! $allow_unreleased; then
+    # GitHub resolves a SHA anywhere in the fork network, so a commit that is not on main may be
+    # code nobody here reviewed. A pin must be a released commit.
+    git -C "$repo_root" rev-parse --verify -q origin/main >/dev/null ||
+      die "cannot check that $platform is on main: origin/main does not resolve (git fetch origin main)"
+    git -C "$repo_root" merge-base --is-ancestor "$platform" origin/main ||
+      die "--platform $platform is not on origin/main; pin a released commit on main (git fetch origin main if it is new)"
   fi
+  # A tag on the commit goes next to the pin (@SHA # v1.2.0), for people and for Dependabot.
+  platform_tag=$(git -C "$repo_root" describe --exact-match --tags "$platform" 2>/dev/null || true)
+  [[ -z "$platform_tag" || "$platform_tag" =~ ^[A-Za-z0-9._-]+$ ]] || platform_tag=""
+  pin="$platform${platform_tag:+ # $platform_tag}"
 fi
 [[ -n "$dir" ]] || dir="$(dirname "$repo_root")/$artifact"
 [[ ! -e "$dir" ]] || die "$dir already exists"
@@ -176,142 +194,24 @@ JAVA="$java" perl -pi -e 's|<java.version>\d+</java.version>|<java.version>$ENV{
 done
 
 # 2d. Platform mode: the project keeps its policy (guardrails.yaml, the agents, CODEOWNERS) and its
-#     own scheduled capacity workflow; CI calls the framework's workflows at the pinned commit, so a
-#     pull request here cannot change the gates that judge it (docs/platform-workflows.md in the
-#     framework repository). Only the gate job runs here.
+#     own scheduled capacity workflow; CI calls the framework's workflows at the pinned commit
+#     (docs/platform-workflows.md in the framework repository). Only the gate job runs here.
 if [[ -n "$platform" ]]; then
   rm -f .github/workflows/quality.yml .github/workflows/security.yml .github/workflows/codeql.yml \
     .github/workflows/review.yml
-  enterprise=false
-  [[ $profile == enterprise ]] && enterprise=true
-  {
-    cat <<WORKFLOW
-name: CI
-# Platform mode: every guardrail is a workflow of $framework, called at one
-# pinned commit. A pull request here cannot change the gates that judge it; upgrading them is a
-# reviewed change of that commit in every uses: line at once. The gate job is the only required
-# status check.
-on:
-  push:
-    branches: [main]
-  pull_request:
-permissions:
-  contents: read
-concurrency:
-  # A pull request's superseded runs are cancelled. Each push to main has its own group, so no
-  # commit on main loses its run or its scans (a shared group would replace a pending run).
-  group: \${{ github.workflow }}-\${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
-jobs:
-  quality:
-    name: Quality
-    uses: $framework/.github/workflows/quality.yml@$platform
-    with:
-      project-path: .
-      java-version: '$java'
-  security:
-    name: Security
-    uses: $framework/.github/workflows/security.yml@$platform
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    with:
-      project-path: .
-      java-version: '$java'
-  codeql:
-    name: CodeQL
-    uses: $framework/.github/workflows/codeql.yml@$platform
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    with:
-      project-path: .
-      java-version: '$java'
-WORKFLOW
-    if $enterprise; then
-      cat <<WORKFLOW
-  review:
-    name: Review
-    uses: $framework/.github/workflows/review.yml@$platform
-    permissions:
-      contents: read
-      # read: approval comments; write: only the Risk tier job, which labels and comments.
-      pull-requests: write
-    with:
-      project-path: .
-    secrets:
-      AI_REVIEW_API_KEY: \${{ secrets.AI_REVIEW_API_KEY }}  # used only by the independent AI review job
-  report:
-    name: Consolidated review report
-    # Explains; the gate decides. The script comes from the pinned commit.
-    if: always()
-    needs: [quality, security, codeql, review]
-    uses: $framework/.github/workflows/report.yml@$platform
-    with:
-      results: \${{ toJSON(needs) }}
-WORKFLOW
-    fi
-    needs="quality, security, codeql"
-    $enterprise && needs="$needs, review, report"
-    cat <<WORKFLOW
-  gate:
-    name: Engineering Guardrails Gate
-    # The single required check. always() so it also reports when a dependency failed, was cancelled
-    # or was skipped; every result is checked explicitly, so none of those can count as a pass.
-    if: always()
-    needs: [$needs]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require every guardrail
-        env:
-          RESULTS: \${{ toJSON(needs) }}
-          EVENT: \${{ github.event_name }}
-        run: |
-          { echo '## Engineering Guardrails Gate'; echo '| Workflow | Result |'; echo '|---|---|'
-            echo "\$RESULTS" | jq -r 'to_entries[] | "| \\(.key) | \\(.value.result) |"'; } >> "\$GITHUB_STEP_SUMMARY"
-          # Only the review may be skipped, and only outside pull requests (no diff to review).
-          echo "\$RESULTS" | jq -e --arg event "\$EVENT" '
-            to_entries | length > 0 and all(.[]; .value.result == "success"
-              or (.key == "review" and \$event != "pull_request" and .value.result == "skipped"))'
-WORKFLOW
-  } > .github/workflows/ci.yml
-  cat > .github/workflows/scheduled-scans.yml <<WORKFLOW
-name: Scheduled scans
-# The platform's scans on a schedule as well as on every change: Trivy daily, for newly published
-# CVEs; CodeQL weekly. Pinned to the same commit as ci.yml.
-on:
-  schedule:
-    - cron: '17 4 * * *'
-    - cron: '23 5 * * 1'
-permissions:
-  contents: read
-jobs:
-  security:
-    name: Security
-    if: github.event.schedule == '17 4 * * *'
-    uses: $framework/.github/workflows/security.yml@$platform
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    with:
-      project-path: .
-      java-version: '$java'
-  codeql:
-    name: CodeQL
-    if: github.event.schedule == '23 5 * * 1'
-    uses: $framework/.github/workflows/codeql.yml@$platform
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    with:
-      project-path: .
-      java-version: '$java'
-WORKFLOW
+  # The thin workflows are templates in scripts/platform/ at the pinned commit, so they match the
+  # workflows they call; the framework's own tests check the same templates (PlatformCallerTest).
+  review_needs=""
+  [[ $profile == enterprise ]] && review_needs=", review, report"
+  for wf in ci.yml scheduled-scans.yml; do
+    git -C "$repo_root" show "$platform:scripts/platform/$wf" |
+      FRAMEWORK="$framework" PIN="$pin" JAVA="$java" REVIEW_NEEDS="$review_needs" ENTERPRISE="$profile" perl -0pe '
+        s/[ \t]*# platform:enterprise:begin\n.*?[ \t]*# platform:enterprise:end\n//gs if $ENV{ENTERPRISE} ne "enterprise";
+        s/[ \t]*# platform:enterprise:(?:begin|end)\n//g;
+        s/__FRAMEWORK__/$ENV{FRAMEWORK}/g; s/__PIN__/$ENV{PIN}/g; s/__JAVA__/$ENV{JAVA}/g;
+        s/__REVIEW_NEEDS__/$ENV{REVIEW_NEEDS}/g;' > ".github/workflows/$wf"
+    ! grep -n '__[A-Z_]*__\|platform:enterprise' ".github/workflows/$wf" || die "unfilled placeholder in $wf"
+  done
 fi
 
 # 3. Rename the Java package: move each old package directory aside, remove only the parents it

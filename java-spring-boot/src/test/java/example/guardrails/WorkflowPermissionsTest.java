@@ -230,6 +230,23 @@ class WorkflowPermissionsTest {
                         "./.github/workflows/review.yml",
                         "org/repo/.github/workflows/review.yml@" + "a".repeat(40))))
         .containsExactly("ci.yml:review can write to a pull request but is not the Risk tier job");
+    // A platform-mode project passes the grant to the framework's review.yml, at a full commit
+    // only.
+    String platform =
+        call.replace(
+            "./.github/workflows/review.yml",
+            PlatformCaller.FRAMEWORK + "/.github/workflows/review.yml@" + "a".repeat(40));
+    assertThat(grantProblems("ci.yml", head + platform)).as("the platform's review call").isEmpty();
+    assertThat(grantProblems("ci.yml", head + platform + "      issues: write\n"))
+        .singleElement()
+        .asString()
+        .contains("passes on more than the Risk tier job needs");
+    for (String ref : List.of("main", "a".repeat(12), "A".repeat(40))) {
+      assertThat(grantProblems("ci.yml", head + platform.replace("a".repeat(40), ref)))
+          .as(ref)
+          .containsExactly(
+              "ci.yml:review can write to a pull request but is not the Risk tier job");
+    }
     assertThat(
             grantProblems(
                 "review.yml",

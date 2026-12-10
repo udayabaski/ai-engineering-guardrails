@@ -348,23 +348,46 @@ def schedule_input_problems(text: str, events: "set[str]") -> "list[str]":
 
 
 # A caller's project-path ends up in working directories, artifact paths and SARIF paths. Every job
-# that reads it first checks it is a plain relative path inside the checkout (no '..', no absolute
-# path, no segment starting with a dot), with this exact test on a PROJECT variable set from it.
+# that reads it (inputs.project-path, in any letter case or bracket form) first checks it is a plain
+# relative path inside the checkout (no '..', no absolute path, no segment starting with a dot), with
+# this exact test on a PROJECT variable set from it. In a job not pinned by digest, that check is the
+# job's first step, which cannot be skipped, and a step that runs after a failure (always(),
+# failure(), cancelled()) runs only if the check passed: the job's default working directory is the
+# unchecked path too.
 PROJECT_PATH_CHECK = '[[ "$PROJECT" =~ ^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
 # The check runs as a step's whole run line, or opens a line that stops on a mismatch.
 PROJECT_PATH_RUN = re.compile(r"(?m)^\s+run: '" + re.escape(PROJECT_PATH_CHECK) + r"'\s*$"
                               r"|^\s+" + re.escape(PROJECT_PATH_CHECK) + r" \|\| \{ echo [^\n]*; exit 1; \}\s*$")
 PROJECT_FROM_INPUT = re.compile(r"(?m)^\s+PROJECT: \$\{\{ inputs\.project-path(?: \|\| '[\w./-]+')? \}\}\s*$")
+READS_PROJECT_PATH = re.compile(r"""inputs\s*(?:\.\s*project-path\b|\[\s*['"]project-path['"]\s*\])""", re.I)
+AFTER_FAILURE = re.compile(r"(?m)^\s*if:.*\b(?:always|failure|cancelled)\s*\(")
+CHECK_PASSED = "steps.project-path.outcome == 'success'"
 
 
 def project_path_problems(text: str) -> "list[str]":
     problems = []
+    pinned = {*AI_REVIEW_JOB_SHA256.values(), *RISK_TIER_JOB_SHA256.values(), *PLATFORM_JOB_SHA256.values()}
     for job in workflow_jobs(text):
         body = without_comments(job)
-        if "inputs.project-path" in body and not (PROJECT_PATH_RUN.search(body) and PROJECT_FROM_INPUT.search(body)):
-            name = re.match(r"[\w-]+", job)
-            problems.append(f"job {name.group(0) if name else '?'} uses inputs.project-path without the project path "
-                            "check (a relative path inside the checkout, no '..')")
+        if not READS_PROJECT_PATH.search(body):
+            continue
+        name = re.match(r"[\w-]+", job)
+        where = f"job {name.group(0) if name else '?'}"
+        if not (PROJECT_PATH_RUN.search(body) and PROJECT_FROM_INPUT.search(body)):
+            problems.append(f"{where} uses inputs.project-path without the project path check "
+                            "(a relative path inside the checkout, no '..')")
+            continue
+        if job_digest(job) in pinned:
+            continue  # any edit to a pinned job is reviewed through its digest
+        all_steps = steps(job)
+        first = all_steps[0] if all_steps else ""
+        if not (PROJECT_PATH_RUN.search(first) and PROJECT_FROM_INPUT.search(first)
+                and re.search(r"(?m)^\s+id: project-path\s*$", first) and not SKIPPABLE.search(first)):
+            problems.append(f"{where}: the project path check is not its first step, with id: project-path and "
+                            "no if: or continue-on-error")
+        for st in all_steps[1:]:
+            if AFTER_FAILURE.search(st) and CHECK_PASSED not in st:
+                problems.append(f"{where}: a step runs after a failure without requiring {CHECK_PASSED}")
     return problems
 
 

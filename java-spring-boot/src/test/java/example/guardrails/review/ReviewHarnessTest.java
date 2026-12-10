@@ -1095,6 +1095,28 @@ class ReviewHarnessTest {
           .isTrue();
     }
 
+    /** Anywhere in the registry, a key this harness's schema does not have is refused. */
+    @Test
+    void aRegistryNewerThanTheHarnessIsRefused(@TempDir Path project) throws Exception {
+      String shipped = Files.readString(Path.of("guardrails.yaml"));
+      Files.writeString(project.resolve("guardrails.yaml"), shipped);
+      assertThat(ReviewCli.registry(project)).isEqualTo(REGISTRY);
+      assertThat(ReviewCli.harnessDirectory().resolve("docs/guardrails.schema.json")).exists();
+      for (String newer :
+          List.of(
+              shipped.replace("\nreview:\n", "\nreview:\n  future_setting: true\n"),
+              shipped.replace(
+                  "  - {path: .github/actions/, hook: true, codeowners: true}",
+                  "  - {path: .github/actions/, hook: true, codeowners: true, future: true}"))) {
+        assertThat(newer).isNotEqualTo(shipped);
+        Files.writeString(project.resolve("guardrails.yaml"), newer);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ReviewCli.registry(project))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("does not match this review harness's schema")
+            .hasMessageContaining("future");
+      }
+    }
+
     /** A registry newer than the harness is refused, not half read. */
     @Test
     void aTriggerKeyTheHarnessDoesNotKnowIsRefused() {

@@ -31,25 +31,53 @@ Call each workflow once per run: artifact names (`quality-reports`, `review-evid
 ## Generating a project that calls them
 
 ```sh
+git fetch origin main
 scripts/new-java-project.sh --group com.acme --artifact order-service --profile enterprise \
-  --platform "$(git rev-parse v0.2.0^{commit})" --owner @acme/platform
+  --platform "$(git rev-parse origin/main)" --owner @acme/platform
 ```
 
-`--platform SHA` writes a `ci.yml` like the one below and a `scheduled-scans.yml`, all pinned to
-that commit, and copies the project itself from the same commit, so its policy (`guardrails.yaml`,
-the reviewer agents, the review schema) matches the harness that reads it. The project keeps no
-copy of `quality.yml`, `security.yml`, `codeql.yml` or `review.yml`; `PlatformCallerTest` fails its
-build if it ever has a copy beside the calls, calls a workflow at a branch or tag, or pins two
-commits. The SHA must be a full commit SHA of this repository that has the platform workflows, and
-the generator warns when it is not on `main`. Standard and enterprise profiles only: the platform's
-security scan includes Trivy, which the essential profile leaves out. CI generates and verifies a
-platform-mode project on every pull request (standard on Java 25, enterprise on Java 21).
+`--platform SHA` writes `ci.yml` and `scheduled-scans.yml` from the templates in
+`scripts/platform/` at that commit, every call pinned to it (with the commit's tag as a comment when
+it has one), and copies the project itself from the same commit, so its policy (`guardrails.yaml`,
+the reviewer agents, the review schema) matches the harness that reads it. The project keeps no copy
+of `quality.yml`, `security.yml`, `codeql.yml` or `review.yml`.
+
+The generator refuses a SHA that is not a full commit SHA, that predates platform mode, or that is
+not on `origin/main`: GitHub resolves a SHA anywhere in this repository's fork network, so an
+unmerged commit may be code nobody here reviewed. (`--allow-unreleased-platform` lifts that last
+check for this repository's own CI, which tests a pull request's commit.) No release has been
+tagged since platform mode landed, so pin a commit on `main` for now; once one is, pin the tag's
+commit. Standard and enterprise profiles only: the platform's security scan includes Trivy, which
+the essential profile leaves out. CI generates and verifies a platform-mode project on every pull
+request (standard on Java 25, enterprise on Java 21).
+
+In the project, `PlatformCallerTest` reads its workflows as GitHub does (parsed YAML) and fails the
+build when the gate does not need every job or does not run the one gate script, when a call is
+missing, disabled, at a branch, tag or short SHA, or at a second commit, when a call is granted
+more or other permissions than below, or gets secrets other than the AI review key, and when a
+scheduled scan has no cron of its own. In the framework, the same test runs on the templates. These
+checks catch mistakes; they cannot stop a pull request that edits `ci.yml` on purpose, because GitHub
+runs the pull request's own copy. Code-owner review of `.github/` and the ruleset do that (see
+Limits).
+
+### Upgrading the pin
+
+Move every `uses:` line in `ci.yml` and `scheduled-scans.yml` to the new commit in one pull request,
+and bring along what the new commit expects from the project, since the workflows and harness read
+it from the project: diff `java-spring-boot/` between the old and the new commit and apply the
+changes to `guardrails.yaml`, `docs/*.schema.json`, `.claude/agents/`, `tools/` (`fetch-maven.sh`,
+`review/`), `.mvn/`, `mvnw`, `.trivyignore.yaml`, `pom.xml` and the tests under `src/test/` that
+the diff touches. Then run `./mvnw verify` and let the project's own gates judge the pull request.
+Before merging, check that the new commit is on `main`
+(`gh api repos/udayabaski/ai-engineering-guardrails/compare/main...SHA` reports `behind` or
+`identical`). A Dependabot pull request that moves only the pins is the start of such an upgrade,
+not the whole of it.
 
 ## Calling them
 
 Pin every call to the same full commit SHA of this repository, never a branch or tag: a branch moves
-under you, and a tag can be moved. Pin a release: a tagged commit on `main`, with the tag as a comment
-(`@SHA # v0.2.0`). Such commits stay reachable, and Dependabot (`package-ecosystem: github-actions`)
+under you, and a tag can be moved. Pin a commit on `main` (a tagged release, once there is one, with the tag
+as a comment: `@SHA # v1.2.0`). Such commits stay reachable, and Dependabot (`package-ecosystem: github-actions`)
 can propose the next release as a pull request, which the project's own gates then judge. A commit
 that is later force-pushed away and garbage-collected blocks every pull request until the pin moves.
 
@@ -186,11 +214,12 @@ Until it does, the fork's own CI fails closed (the review jobs ask for the ref
   rulesets' "Require workflows to pass before merging", which GitHub documents for organization
   rulesets on GitHub Enterprise.
 - **The pinned SHA is trusted as a whole.** Review the diff between the old and the new SHA before
-  merging the update.
+  merging the update, and check that the new SHA is on `main`: GitHub resolves a SHA anywhere in the
+  fork network, so a pin to an unmerged fork commit would run code nobody here reviewed.
 - **A newer policy needs a harness that knows it.** The harness reads the project's
-  `guardrails.yaml` from the project and refuses keys it does not know, so a project that adopts a
-  new policy key (for example a trigger's `repository_paths`) must also move its pin to a commit
-  that has it.
+  `guardrails.yaml` from the project and checks it against its own copy of the registry schema, so
+  a key it does not know (for example a trigger's `repository_paths`, at a pin from before it)
+  stops the review instead of being ignored: move the pin to a commit that has it.
 - **`job.workflow_repository` and `job.workflow_sha` are relied on as documented.** If GitHub leaves
   either empty or reports another repository, the harness checkout fails and the check with it; it
   never runs an unpinned harness or the caller's own.

@@ -265,9 +265,10 @@ class GuardrailsRegistryTest {
                   .content()
                   .contains("gitleaks");
             } else {
-              soft.assertThat(PlatformCaller.ciCalls())
+              soft.assertThat(Path.of(".github/workflows/ci.yml"))
                   .as("%s: ci.yml does not call the platform's security workflow", id)
-                  .containsKey("security.yml");
+                  .content()
+                  .contains(PlatformCaller.FRAMEWORK + "/.github/workflows/security.yml@");
             }
           }
           default -> soft.fail("%s: unknown tool in %s", id, ref);

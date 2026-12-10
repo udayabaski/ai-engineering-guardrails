@@ -1,0 +1,86 @@
+name: CI
+# Platform mode: every guardrail is a workflow of __FRAMEWORK__, called at one
+# pinned commit, so the gates' code is not in this repository. This file is: a change to it, like
+# any change to the gates, needs a code owner's approval (.github/CODEOWNERS and the ruleset in
+# .github/rulesets/). Upgrading is a reviewed change of the commit in every uses: line at once,
+# together with the project files that commit expects (see the framework's platform-workflows.md).
+# The gate job is the only required status check.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  # A pull request's superseded runs are cancelled. Each push to main has its own group, so no
+  # commit on main loses its run or its scans (a shared group would replace a pending run).
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  quality:
+    name: Quality
+    uses: __FRAMEWORK__/.github/workflows/quality.yml@__PIN__
+    with:
+      project-path: .
+      java-version: '__JAVA__'
+  security:
+    name: Security
+    uses: __FRAMEWORK__/.github/workflows/security.yml@__PIN__
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      project-path: .
+      java-version: '__JAVA__'
+  codeql:
+    name: CodeQL
+    uses: __FRAMEWORK__/.github/workflows/codeql.yml@__PIN__
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    with:
+      project-path: .
+      java-version: '__JAVA__'
+  # platform:enterprise:begin
+  review:
+    name: Review
+    uses: __FRAMEWORK__/.github/workflows/review.yml@__PIN__
+    permissions:
+      contents: read
+      # read: approval comments; write: only the Risk tier job, which labels and comments.
+      pull-requests: write
+    with:
+      project-path: .
+    secrets:
+      AI_REVIEW_API_KEY: ${{ secrets.AI_REVIEW_API_KEY }}  # used only by the independent AI review job
+  report:
+    name: Consolidated review report
+    # Explains; the gate decides. The script comes from the pinned commit.
+    if: always()
+    needs: [quality, security, codeql, review]
+    uses: __FRAMEWORK__/.github/workflows/report.yml@__PIN__
+    with:
+      results: ${{ toJSON(needs) }}
+  # platform:enterprise:end
+  gate:
+    name: Engineering Guardrails Gate
+    # The single required check. always() so it also reports when a dependency failed, was cancelled
+    # or was skipped; every result is checked explicitly, so none of those can count as a pass.
+    if: always()
+    needs: [quality, security, codeql__REVIEW_NEEDS__]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every guardrail
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          { echo '## Engineering Guardrails Gate'; echo '| Workflow | Result |'; echo '|---|---|'
+            echo "$RESULTS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'; } >> "$GITHUB_STEP_SUMMARY"
+          # Only the review may be skipped, and only outside pull requests (no diff to review).
+          echo "$RESULTS" | jq -e --arg event "$EVENT" '
+            to_entries | length > 0 and all(.[]; .value.result == "success"
+              or (.key == "review" and $event != "pull_request" and .value.result == "skipped"))'

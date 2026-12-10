@@ -25,6 +25,7 @@ jobs:
         working-directory: ${{ inputs.project-path }}
     steps:
       - name: Check the project path
+        id: project-path
         working-directory: .
         env:
           PROJECT: ${{ inputs.project-path }}
@@ -40,7 +41,7 @@ jobs:
           cache: maven
       - run: ./mvnw -B clean verify
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.project-path.outcome == 'success'
         with:
           name: quality-reports
           path: |

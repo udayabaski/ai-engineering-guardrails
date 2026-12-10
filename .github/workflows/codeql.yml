@@ -25,6 +25,7 @@ jobs:
       actions: read # a private calling repository needs it for the run's status
     steps:
       - name: Check the project path
+        id: project-path
         working-directory: .
         env:
           PROJECT: ${{ inputs.project-path || 'java-spring-boot' }}
