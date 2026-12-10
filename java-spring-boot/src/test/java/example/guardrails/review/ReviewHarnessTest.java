@@ -999,6 +999,53 @@ class ReviewHarnessTest {
       }
     }
 
+    /**
+     * The repository's CI is this project's CI too: a change to it needs operations and security,
+     * matched by its path from the repository root however deep the project sits.
+     */
+    @Test
+    void theRepositorysWorkflowsNeedOperationsAndSecurity() {
+      for (String workflow :
+          List.of(
+              "../.github/workflows/review.yml",
+              "../../.github/workflows/ci.yml",
+              ".github/workflows/ci.yml")) {
+        Plan plan = plan(file(workflow, "x"));
+        assertThat(plan.areas()).as(workflow).containsExactly("delivery_pipeline");
+        assertThat(plan.reviewers())
+            .as(workflow)
+            .containsOnlyKeys("operations-reviewer", "security-reviewer", "test-reviewer");
+        assertThat(plan.reviewers().get("security-reviewer"))
+            .as(workflow)
+            .containsExactly(
+                "delivery_pipeline: "
+                    + workflow
+                    + " matches .github/workflows/**"
+                    + (workflow.startsWith("../") ? " from the repository root" : ""));
+      }
+      // A file renamed out of the root's workflows still names them.
+      assertThat(
+              plan(new ChangedFile(
+                      "../ci/old.yml", "../.github/workflows/old.yml", List.of(), List.of(), 1))
+                  .areas())
+          .containsExactly("delivery_pipeline");
+    }
+
+    /**
+     * Only the root's workflows run: another directory's, and the root's other gates, select none.
+     */
+    @Test
+    void otherFilesThereSelectNoArea() {
+      for (String outside :
+          List.of(
+              "../go/.github/workflows/ci.yml",
+              "../.github/CODEOWNERS",
+              "../.github/workflows.md",
+              "../scripts/new-java-project.sh")) {
+        assertThat(plan(file(outside, "x")).areas()).as(outside).isEmpty();
+      }
+    }
+
     @Test
     void anyOtherFileThereKeepsTheChangeFromBeingVeryLow() {
       assertThat(plan(file("README.md"), file("LICENSE")).risk()).isEqualTo(Risk.VERY_LOW);
@@ -1286,7 +1333,7 @@ class ReviewHarnessTest {
       String[] gate = {"gate", "--base", "main"};
       ReviewCli.Env env = env(project, (p, tests, reports, log, timeout) -> {}, "");
       assertThat(ReviewCli.run(project, gate, empty(), env))
-          .as("a workflow change needs the test reviewer")
+          .as("a workflow change needs reviews")
           .isEqualTo(1);
       assertThat(
               ReviewCli.run(
@@ -1295,6 +1342,18 @@ class ReviewHarnessTest {
                   json(review("test-reviewer", "APPROVED")),
                   env))
           .isZero();
+      assertThat(ReviewCli.run(project, gate, empty(), env))
+          .as("the root's workflows also need operations and security")
+          .isEqualTo(1);
+      for (String reviewer : List.of("operations-reviewer", "security-reviewer")) {
+        assertThat(
+                ReviewCli.run(
+                    project,
+                    new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                    json(review(reviewer, "APPROVED")),
+                    env))
+            .isZero();
+      }
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "review");
       assertThat(ReviewCli.run(project, gate, empty(), env)).as("reviewed").isZero();
@@ -1303,13 +1362,15 @@ class ReviewHarnessTest {
       assertThat(ReviewCli.run(project, gate, empty(), env))
           .as("a file outside the project that is not a gate is still in the fingerprint")
           .isEqualTo(1);
-      assertThat(
-              ReviewCli.run(
-                  project,
-                  new String[] {"record", "--reviewer", "test-reviewer", "--base", "main"},
-                  json(review("test-reviewer", "APPROVED")),
-                  env))
-          .isZero();
+      for (String reviewer : List.of("test-reviewer", "operations-reviewer", "security-reviewer")) {
+        assertThat(
+                ReviewCli.run(
+                    project,
+                    new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                    json(review(reviewer, "APPROVED")),
+                    env))
+            .isZero();
+      }
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "again");
       assertThat(ReviewCli.run(project, gate, empty(), env)).as("reviewed again").isZero();

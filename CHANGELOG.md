@@ -66,6 +66,10 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   has no write permission, and no other job reads its key.
 
 ### Changed
+- A change to `.github/workflows/` now needs the operations and security reviewers (the
+  `delivery_pipeline` area), including the repository root's workflows when the project sits in a
+  larger repository: triggers gain `repository_paths`, matched by a file's path from the repository
+  root. Before, the root's workflows were critical but required only test-reviewer.
 - `review.critical_paths` is now `review.high_risk_paths` (it always meant "at least high").
   Test-only changes are `low` (one human) instead of needing no review.
 

@@ -423,6 +423,12 @@
                   "type": "string"
                 }
               },
+              "repository_paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "content": {
                 "type": "array",
                 "items": {
