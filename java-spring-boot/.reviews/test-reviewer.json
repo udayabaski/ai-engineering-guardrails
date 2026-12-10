@@ -1,27 +1,14 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 3 (a1cd7af), reviewed on a fresh copy with its own git. All four round-2 findings are fixed, and the fixes hold under mutation. (1) ciProblems: each of the ten checks I removed one at a time (the gate's key allow-list, ubuntu-latest runner, workflow defaults/env, step key allow-list, env key set, gate if: always(), workflow permissions, scan permissions, EVENT value, single gate step) now fails theTemplatesPassAndEveryWeakeningFails. (2) test_new_java_project.py runs 8 tests on a throwaway repository with its own history, none skipped. These mutants are caught: an origin check that is removed or that accepts suffixed URLs (the fork URL), and a disabled ancestry check. The 'predates' refusals now run whatever the clone depth. (3) everyCommandRefusesANewerRegistry: reverting any of the four registry() call sites (plan/gate, capacity, recall, route-eval) to an unchecked read now fails ReviewHarnessTest. (4) fill.sh is shared by the generator and PlatformCallerTest, so the Java copy of the substitution is gone. Generated platform projects from this commit (standard on Java 25, enterprise on Java 21) pass their full test phase: 88 tests, 2 skips and 364 tests, 21 skips, 0 failures. The framework passes with 364 tests, 1 skip, 0 failures, and Python passes. For the new validator after-failure rule, these mutants are caught: ignoring a top-level ||, dropping !success(), not reading block scalars, matching a substring instead of a top-level term. One small gap remains. Dropping re.I from AFTER_FAILURE survives, so an uppercase spelling such as 'ALWAYS()' has no test, although GitHub expressions are case-insensitive. fill.sh's own unfilled-placeholder check is also unpinned, but PlatformCallerTest's doesNotContain(\"__\") assertion covers the same failure.",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 363,
-    "category" : "MISSING_BOUNDARY_TEST",
-    "description" : "AFTER_FAILURE is compiled with re.I because GitHub expression functions are case-insensitive. No test uses another letter case. Mutant: with re.I removed, every Python test passes. A later edit could then let a step with 'if: ALWAYS()' or 'if: ${{ !Success() }}' run after a failed project-path check without the validator noticing.",
-    "recommendation" : "Add an uppercase or mixed-case bypass, e.g. 'if: ALWAYS()' and 'if: ${{ !Success() }}', to the bypasses dict in test_every_job_that_reads_the_project_path_checks_it.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  } ],
-  "unverified_areas" : [ "I ran no full './mvnw verify' (format, static analysis, coverage, PIT). Only the surefire test phase ran, with spotless skipped.", "I did not run CI or GitHub Actions. That the thin ci.yml and scheduled-scans.yml resolve and run on GitHub is unverified.", "I did not check why the generated enterprise platform project skips 21 tests beyond noting they pass. I assume they are the framework-only assumeTrue tests.", "assertAccepted in test_new_java_project.py checks only that 'Creating svc' is printed, not the exit code or the filled workflows. Generation from the throwaway blueprint is expected to fail later. Fill correctness is covered by PlatformCallerTest and the CI compatibility job instead.", "The documentation and CHANGELOG changes were not reviewed." ],
+  "summary" : "Round 4 re-review of origin/main...ff46c40. Mutants ran in a fresh clone (review-test-copy6); the worktree was not changed. ff46c40 changes only scripts/test_validate_configurations.py: one bypass case and three new assertions that WHOLE_EXPRESSION.fullmatch is None (alongside the existing two-${{ }} one). Both of my round-3 findings are fixed. With (?!\\$\\{\\{) alone or (?!\\}\\}) alone as the lookahead, WorkflowsOutsideTheGate now fails. These mutants of the project-path rule also fail it: a lazy or greedy WHOLE_EXPRESSION, never keeping the block-scalar newline, dropping the '}}' trigger clause, and BARE_SUCCESS search instead of fullmatch. test_validate_configurations passes at HEAD (35 tests OK). No existing assertion was weakened; the single two-${{ }} assertion became a loop over four values that includes it. Every finding from rounds 1-3 now has a test or rule that proves it, and I found no new surviving mutant.",
+  "findings" : [ ],
+  "unverified_areas" : [ "I did not run the framework ./mvnw verify this round. No Java files changed after round 2, where I verified PlatformCallerTest offline.", "I did not run test_new_java_project this round; it has not changed since round 2, where I verified GeneratedReadme.", "I did not check in real GitHub Actions how if: values are evaluated (interpolated strings, block-scalar newlines, letter case of status functions). I relied on the documented behaviour and the code comments.", "No test covers block scalars with indentation indicators (|2, |-2, >+) or a clip scalar at end of file without a final line break, and I did not probe them.", "I did not generate projects or run CI." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "a1cd7afb5f217770f825fb9d659ff51348310ab8",
-    "base" : "929df6b2a29421438edf2161a356cf616ba5db55",
-    "diff_fingerprint" : "sha256:b8723f1c50f538efba7341483d2a0c015e8d5a5bda8750ca9e00e3c64e0dc94c",
-    "recorded_at" : "2026-12-10T05:13:46.750413Z"
+    "commit" : "ff46c40236eb9cbbce6c91693a334a8f7571c380",
+    "base" : "fe34ee81a47106182ed30be70f1aeeb8be2b5537",
+    "diff_fingerprint" : "sha256:c09c126d55de3112905a24e2a7711620ee248e91d1ca7314fb1370e3a0a9fc70",
+    "recorded_at" : "2026-12-10T17:16:24.013145Z"
   }
 }

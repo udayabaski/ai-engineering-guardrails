@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -39,6 +40,42 @@ class PlatformCallerTest {
     Path scheduled = WORKFLOWS.resolve("scheduled-scans.yml");
     assertThat(scheduled).as("the scans also run on a schedule").exists();
     assertThat(PlatformCaller.scheduledProblems(Files.readString(scheduled), pin)).isEmpty();
+    Path source = WORKFLOWS.resolve("platform-commit");
+    Optional<String> recorded =
+        Files.isRegularFile(source) ? Optional.of(Files.readString(source)) : Optional.empty();
+    assertThat(PlatformCaller.sourceProblems(recorded, pin)).isEmpty();
+  }
+
+  /** The recorded source commit must be one full SHA, equal to the pin. */
+  @Test
+  void theProjectFilesComeFromThePinnedCommit() {
+    String other = SHA.replace('0', 'f');
+    assertThat(PlatformCaller.sourceProblems(Optional.of(SHA + "\n"), SHA)).isEmpty();
+    assertThat(PlatformCaller.sourceProblems(Optional.of(SHA), SHA)).isEmpty();
+    assertThat(PlatformCaller.sourceProblems(Optional.empty(), SHA)).isNotEmpty();
+    assertThat(PlatformCaller.sourceProblems(Optional.of(other + "\n"), SHA))
+        .singleElement()
+        .asString()
+        .contains("bring the project files to the new commit");
+    // Malformed: refused for its form, even where it equals the pin.
+    for (String recorded :
+        List.of(
+            SHA.substring(0, 12) + "\n",
+            SHA.toUpperCase(java.util.Locale.ROOT) + "\n",
+            SHA + "\n" + other + "\n",
+            SHA + " \n",
+            SHA + "\r\n",
+            "main\n",
+            "")) {
+      assertThat(PlatformCaller.sourceProblems(Optional.of(recorded), SHA))
+          .as(recorded)
+          .singleElement()
+          .asString()
+          .contains("is not one full commit SHA");
+    }
+    assertThat(PlatformCaller.sourceProblems(Optional.of("main\n"), "main"))
+        .as("a branch pin that equals the record")
+        .isNotEmpty();
   }
 
   /** This repository's own CI, outside the project, has the same gate. */

@@ -641,18 +641,64 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
             "a block scalar": quality.replace("if: always() && steps.project-path.outcome == 'success'",
                                               "if: >-\n          always()"),
             "|| instead of &&": quality.replace("always() && steps.project-path", "always() || steps.project-path"),
+            "success() == false": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                  "if: success() == false"),
+            "!(success())": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                            "if: ${{ !(success()) }}"),
+            "ALWAYS()": quality.replace("if: always() && steps.project-path.outcome == 'success'", "if: ALWAYS()"),
+            "!Success()": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                          "if: ${{ !Success() }}"),
+            "${{ }} beside success()": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                       "if: success() && ${{ always() }}"),
+            "success() beside ${{ }}": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                       "if: ${{ always() }} && success()"),
+            "the check beside ${{ }}": quality.replace("if: always() && steps.project-path",
+                                                       "if: ${{ always() }} && steps.project-path"),
+            "two ${{ }} around success()": quality.replace(
+                "if: always() && steps.project-path.outcome == 'success'",
+                "if: ${{ github.event_name == 'push' }} && success() && ${{ always() }}"),
+            "a stray }} after ${{ }}": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                       "if: ${{ always() }} && success() }}"),
+            "a stray }}": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                          "if: success() && always() }}"),
+            "if: | keeps a newline": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                     "if: |\n          ${{ success() && always() }}"),
+            "if: > keeps a newline": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                     "if: >\n          ${{ success() && always() }}"),
+            "keys after a wider '- '": quality.replace(
+                "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
+                "        if: always() && steps.project-path.outcome == 'success'\n",
+                "      -   uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
+                "          if: always()\n"),
+            "Failure() in a term": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                   "if: Failure() && github.event_name == 'push'"),
         }
         for what, text in bypasses.items():
             self.assertNotEqual(quality, text, what)
             self.assertIn("job verify", " ".join(vc.project_path_problems(text)), what)
         for spelled in ("if: >-\n          always() &&\n          steps.project-path.outcome == 'success'",
-                        "if: ${{ always() && steps.project-path.outcome == 'success' }}"):
+                        "if: ${{ always() && steps.project-path.outcome == 'success' }}",
+                        # Requiring success() at the top level keeps the implicit guard.
+                        "if: success() && github.event_name == 'push'", "if: ${{ SUCCESS() }}",
+                        "if: success ( ) && github.event_name == 'push'",
+                        "if: >-\n          ${{ always() && steps.project-path.outcome == 'success' }}",
+                        "if: github.event_name == 'push'"):
             self.assertEqual([], vc.project_path_problems(
                 quality.replace("if: always() && steps.project-path.outcome == 'success'", spelled)), spelled)
         self.assertEqual("always() && x", vc.step_condition("uses: a\n        if: >-\n          always() &&\n          x\n        with:\n          p: 1\n"))
         self.assertEqual(["always()", "a == 'x || y'", "(b || c)"], vc.top_level_terms("${{ always() && a == 'x || y' && (b || c) }}"))
         self.assertEqual([], vc.top_level_terms("always() || (a && b)"))
+        # One ${{ }} around the whole value: no second ${{ or }} inside it, even in a string literal.
+        for mixed in ("${{ a }} && ${{ b }}", "${{ a }} && b }}", "${{ a ${{ b }}", "${{ contains(x, '${{') }}"):
+            self.assertIsNone(vc.WHOLE_EXPRESSION.fullmatch(mixed), mixed)
+        self.assertEqual("always() && x", vc.step_condition(
+            "  uses: a\n          if: >-\n            always() &&\n            x\n          with:\n            p: 1\n"))
+        self.assertEqual("${{ x }}\n", vc.step_condition("uses: a\n        if: |\n          ${{ x }}\n"))
+        self.assertEqual("${{ x }}", vc.step_condition("uses: a\n        if: |-\n          ${{ x }}\n"))
+        self.assertIsNone(vc.STATUS_FUNCTION.search("hassuccess() && notalways ()"), "only whole function names")
         self.assertEqual("", vc.step_condition("uses: a\n        with:\n          if: always()\n"))
+        self.assertEqual("always()", vc.step_condition("  uses: a\n          if: always()\n          with:\n            p: 1\n"))
+        self.assertEqual("", vc.step_condition("  uses: a\n          with:\n            if: always()\n"))
         # Every spelling of the input counts as reading it.
         plain = "name: X\non:\n  workflow_call:\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo %s\n"
         for spelling in ("${{ inputs.project-path }}", "${{ inputs['project-path'] }}", '${{ INPUTS["project-path"] }}',

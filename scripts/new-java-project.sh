@@ -214,6 +214,9 @@ if [[ -n "$platform" ]]; then
       { rm -f "$fill"; die "could not fill scripts/platform/$wf"; }
   done
   rm -f "$fill"
+  # The commit the project files came from. PlatformCallerTest requires it to equal the pin, so an
+  # upgrade that moves only the pins (a Dependabot pull request) fails until the files follow.
+  printf '%s\n' "$platform" > .github/workflows/platform-commit
 fi
 
 # 3. Rename the Java package: move each old package directory aside, remove only the parents it
@@ -265,7 +268,7 @@ fi
 cat > README.md <<EOF
 # $artifact
 
-Java 25 / Spring Boot service built on the
+Java $java / Spring Boot service built on the
 [AI Engineering Guardrails](https://github.com/udayabaski/ai-engineering-guardrails) blueprint.
 Every change, whether from a person or an AI assistant, goes through the same instructions,
 specialist reviews, quality gates and CI checks.

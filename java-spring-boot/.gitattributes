@@ -1,2 +1,4 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+# Platform mode's recorded source commit: one SHA and LF on every checkout (PlatformCaller).
+/.github/workflows/platform-commit text eol=lf

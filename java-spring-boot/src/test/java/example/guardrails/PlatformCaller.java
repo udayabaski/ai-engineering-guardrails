@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -190,6 +191,33 @@ public final class PlatformCaller {
       problems.add("crons " + crons + " but the jobs run on " + used);
     }
     return problems;
+  }
+
+  /**
+   * What is wrong with .github/workflows/platform-commit, the commit the project files were copied
+   * from (empty when there is none): it must be exactly that one full SHA and equal the pin.
+   */
+  public static List<String> sourceProblems(Optional<String> file, String pin) {
+    if (file.isEmpty()) {
+      return List.of(
+          "no .github/workflows/platform-commit: the commit the project files came from is not recorded");
+    }
+    String recorded = file.get();
+    String commit =
+        recorded.endsWith("\n") ? recorded.substring(0, recorded.length() - 1) : recorded;
+    if (!COMMIT.matcher(commit).matches()) {
+      return List.of(".github/workflows/platform-commit is not one full commit SHA");
+    }
+    if (!commit.equals(pin)) {
+      return List.of(
+          "the calls are pinned to "
+              + pin
+              + " but the project files came from "
+              + commit
+              + ": bring the project files to the new commit (the framework's docs, Upgrading the"
+              + " pin), then record it in .github/workflows/platform-commit");
+    }
+    return List.of();
   }
 
   /** A call's permissions and inputs: what the called workflow needs, on the whole repository. */

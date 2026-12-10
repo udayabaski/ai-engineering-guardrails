@@ -77,6 +77,16 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   has no write permission, and no other job reads its key.
 
 ### Changed
+- Platform mode records the commit the project files came from in
+  `.github/workflows/platform-commit`, and `PlatformCallerTest` requires it to equal the pin, so an
+  upgrade that moves only the pins (a Dependabot pull request) fails until the project files follow
+  ([platform-workflows.md](java-spring-boot/docs/platform-workflows.md#upgrading-the-pin)).
+- The validator's project-path rule treats any condition with a status function as able to run
+  after a failed check (`success() == false`, `!(success())`, in any letter case), unless a
+  top-level `&&` term requires `success()` or the check. It also refuses an `if:` that puts `${{ }}`
+  beside other text, a second `${{ }}` or the final newline of `if: |` and `if: >` (an always-true
+  interpolated string), and reads a step's `if:` at the step's own
+  key column (`-   uses:` included).
 - Every job of the platform workflows that reads `project-path` checks it first (quality, security
   and CodeQL too). The validator requires that check as the job's first step, which cannot be
   skipped, and steps that run after a failure to require that it passed.
@@ -93,6 +103,7 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   Test-only changes are `low` (one human) instead of needing no review.
 
 ### Fixed
+- The generated README named Java 25 whatever `--java` said.
 - Jobs that judge a pull request without a Maven cache (CodeQL, the SBOM scan, review coverage and
   policy, the AI review's harness build) install Maven with `tools/fetch-maven.sh`: up to three
   tries of 60 seconds each, the later ones verbose. One failed download from Maven Central used to
