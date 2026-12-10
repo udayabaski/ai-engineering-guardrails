@@ -1,26 +1,79 @@
 {
   "reviewer" : "security-reviewer",
   "status" : "completed",
+  "summary" : "Round 3, a rebase only: feat/route-root-workflows is now at 62d5764 on origin/main cd5435e (PR #41). It is the same change I approved. `git range-diff 34fe075..ba678eb origin/main..HEAD` reports both commits as identical patches (476ff42 = c7d8fdd, ba678eb = 62d5764), and `git diff origin/main HEAD` touches the same seven files. I checked the new platform-workflow interaction from #41 by reading the code: review.yml, review.sh's GUARDRAILS_PROJECT, ReviewCli and ReviewPlan. I did not run any experiment for round 3. In that mode the harness comes from this repository at job.workflow_sha, and the policy (guardrails.yaml) is read from the caller's checkout. Results by case. (1) A caller with project-path '.': Git.prefix() is empty, so there are no outside files and repository_paths never fires. Its .github/workflows/ changes are inside paths: with the new registry they select delivery_pipeline; with an older registry they still select operations through the old paths entry. Either way the workflow gate makes them CRITICAL. (2) A caller monorepo with a subdirectory project: outside names come from that caller's own git tree, as `../` relative paths. With the new registry, root .github/workflows/** selects delivery_pipeline with operations and security; with an older registry, it is CRITICAL with test-reviewer only, exactly as before. (3) A caller registry that predates repository_paths: ReviewPlan reads trigger.path(\"repository_paths\"), and a missing key is an empty node, so it is ignored safely. Nothing fails, and routing is the caller's previous routing; there is no regression. The harness does not validate the caller's guardrails.yaml against the schema at run time. Schema validation happens only in the caller's own GuardrailsRegistryTest, against the caller's schema copy. There, the new key is optional, and a caller with an older schema copy (additionalProperties:false) would fail loudly rather than silently. (4) The reverse mismatch is the one new gap, reported as a LOW finding: a caller that adopts the new registry but pins an older harness SHA has the key silently ignored. No decision rests on the label or the risk-tier job, so their trust boundary is unchanged. The round-1 and round-2 findings still apply and are repeated so this record stays complete. All are outside the approved scope or predate this diff.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : ".github/workflows/quality.yml",
-    "line" : 195,
-    "category" : "PATH_TRAVERSAL",
-    "description" : "The round-1 project-path check covers only review.yml: evidence, coverage and policy each have their own step, and risk-tier Classify and ai-review Review check it inline. quality.yml, security.yml and codeql.yml still put inputs.project-path unchecked into defaults.run.working-directory, the upload-artifact path: and sarif_file. For example, project-path '../..' makes quality.yml upload files from outside the checkout as quality-reports. The input comes only from the caller's own code-owned workflow, these jobs run caller code anyway, and they hold no model key and no pull-requests: write. So this is consistency and defence in depth, not a credible exploit.",
-    "recommendation" : "Optionally add the same 'Check the project path' step to quality.yml, security.yml and codeql.yml, so that every platform workflow rejects '..', absolute paths and leading dots the same way.",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
+    "line" : 134,
+    "category" : "POLICY_HARNESS_VERSION_SKEW",
+    "description" : "Input: another repository calls review.yml pinned to a guardrails commit from before this change (job.workflow_sha), and its guardrails.yaml already declares repository_paths and delivery_pipeline. State: the older harness's ReviewPlan does not know repository_paths, and the harness never checks the caller's registry against a schema at run time. Wrong outcome: a change to the caller monorepo's root .github/workflows/ is still CRITICAL, as a gate, but the operations and security reviewers that the caller's policy declares are silently not required. The opposite skew is safe: a new harness with an old registry simply ignores the absent key.",
+    "recommendation" : "In a follow-up, have the harness reject unknown trigger keys in the caller's registry, or a registry version newer than the harness. One way is to validate the caller's guardrails.yaml against the harness's own schema copy in ReviewCli before classifying. Also document in the platform-workflows guidance that repository_paths needs a harness pinned at or after this commit.",
     "verification" : {
-      "type" : "static-rule",
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "MEDIUM",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/guardrails.yaml",
+    "line" : 153,
+    "category" : "CI_SCOPE_GAP",
+    "description" : "Repeated from round 1, unchanged. Input: a pull request changes a root composite action, ../.github/actions/x/action.yml, that a workflow uses through `uses: ./.github/actions/x`. State: .github/actions/ is neither a protected path nor on repository_paths. Wrong outcome: the change is LOW tier and selects no area. The reviewers see the file by name only, yet it runs in CI with the workflow's permissions and secrets. Related: tools/ and scripts/, which workflows execute, are CRITICAL gates but route only to test-reviewer. This is outside the approved .github/workflows scope.",
+    "recommendation" : "In a follow-up, add .github/actions/** to delivery_pipeline paths and repository_paths, and add .github/actions/ to protected_paths (hook: true, codeowners: true). Consider routing the CI entry scripts under tools/ to delivery_pipeline.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : ".github/workflows/review.yml",
+    "line" : 257,
+    "category" : "POLICY_SOURCE_TRUST",
+    "description" : "Repeated from round 1; not introduced by this diff. The Review coverage and Risk policy jobs classify with the pull request head's guardrails.yaml: this project's own, or, since #41, the caller's head checkout. A pull request that changes a root workflow and also removes repository_paths or delivery_pipeline from guardrails.yaml would no longer be required to get the operations and security reviews in those jobs. It still stays CRITICAL, because guardrails.yaml is a gate. What stops this is human review and CODEOWNERS.",
+    "recommendation" : "In the long run, have the blocking jobs read review.triggers and required_for from the base commit, as the risk-tier and ai-review jobs do.",
+    "verification" : {
+      "type" : "manual",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "MEDIUM",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/Git.java",
+    "line" : 292,
+    "category" : "PATH_PARSING",
+    "description" : "Repeated from round 1; not introduced by this diff. When a root workflow gate has a name git quotes (non-ASCII, TAB), Git.parse produces a pseudo-file whose path or previousPath is the raw diff --git header text. The classifier treats that pseudo-file as inside the project. Git.withOutside still adds the correct outside name, so routing holds, and the effect can only raise the tier.",
+    "recommendation" : "Unquote quoted diff --git headers in Git.parse, and add a test with a quoted root workflow name.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "LOW",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/ReviewPlan.java",
+    "line" : 137,
+    "category" : "SYMLINK_INDIRECTION",
+    "description" : "Repeated from round 1; a hypothesis. If a root workflow file were a symlink to a file elsewhere, a later edit to the target alone would select neither delivery_pipeline nor a gate. This is exploitable only if GitHub Actions follows symlinked workflow files, which I believe it does not.",
+    "recommendation" : "Either confirm that GitHub Actions ignores symlinked workflow files, or reject symlinks under .github/workflows in scripts/validate-configurations.py.",
+    "verification" : {
+      "type" : "manual",
       "status" : "required"
     }
   } ],
-  "unverified_areas" : [ "GitHub semantics of job.workflow_repository and job.workflow_sha in a cross-repository reusable-workflow call. These are no longer load-bearing for safety: a wrong or empty value now makes the checkout target ref 'unexpected-job-workflow', so the check fails closed and does not run the caller's harness. They are still load-bearing for availability, since every cross-repository review job would fail. Not run on GitHub.", "Whether GitHub rejects duplicate keys in a workflow step's with: mapping. I assumed it does. The validator's set-of-lines check would not notice a second repository: or ref: line, but the digest pins on the evidence, review, policy, risk-tier, ai-review and report jobs now catch any edit.", "I did not run the Java suite (353 tests) or the generated-project verify; I relied on the coordinator's statement. In a fresh scratch clone at dbc07d4 I did run the validator and the Python unit tests: both pass.", "A fork of the framework under another owner fails closed in its own CI until it changes the literal (as documented); I did not exercise this.", "Risk tier: when the harness checkout fails, a stale risk:<tier> label from an earlier push stays on the pull request. It is now reported as 'not updated', and the gate does not depend on it. I accepted this as a residual risk." ],
+  "unverified_areas" : [ "I ran nothing for round 3, not even in a scratch copy. My conclusions on the platform mode ('.' versus a subdirectory project, and a caller registry without repository_paths) come from reading ReviewPlan, Git, ReviewCli, review.sh and review.yml. I rely on the author's report of a full verify (356 tests, 0 failures) and the validator passing.", "The actual reusable-workflow run from another repository on GitHub: job.workflow_sha, job.workflow_repository and the caller's checkout layout. No network access.", "Whether GitHub Actions follows symlinked workflow files.", "Branch rulesets and CODEOWNERS enforcement for guardrails.yaml edits made in the same pull request, in this repository or in callers." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "dbc07d449b876ac6eb652dcb3b5f0f29ec237fbd",
-    "base" : "34fe075d23bd39d1b40933f156cfeddb648dfe4c",
-    "diff_fingerprint" : "sha256:e57b1cf7d731ed4afb3cca10aa8b0080914b3069a7750b9b06a96ee69069aa32",
-    "recorded_at" : "2026-12-09T17:16:41.438575Z"
+    "commit" : "62d5764971b69199e122f3c0b94e923bce9a90d2",
+    "base" : "cd5435e49cb8f7f466f0c5b13135c8736e56c0f8",
+    "diff_fingerprint" : "sha256:b0a4e34887be85eacc4a6600b9ef73e39b6aa3d70086fdc68a1a5fcab7a8456b",
+    "recorded_at" : "2026-12-10T03:42:20.428822Z"
   }
 }
