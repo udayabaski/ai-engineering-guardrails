@@ -654,6 +654,15 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
                                                        "if: ${{ always() }} && success()"),
             "the check beside ${{ }}": quality.replace("if: always() && steps.project-path",
                                                        "if: ${{ always() }} && steps.project-path"),
+            "two ${{ }} around success()": quality.replace(
+                "if: always() && steps.project-path.outcome == 'success'",
+                "if: ${{ github.event_name == 'push' }} && success() && ${{ always() }}"),
+            "a stray }}": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                          "if: success() && always() }}"),
+            "if: | keeps a newline": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                     "if: |\n          ${{ success() && always() }}"),
+            "if: > keeps a newline": quality.replace("if: always() && steps.project-path.outcome == 'success'",
+                                                     "if: >\n          ${{ success() && always() }}"),
             "keys after a wider '- '": quality.replace(
                 "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
                 "        if: always() && steps.project-path.outcome == 'success'\n",
@@ -670,12 +679,18 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
                         # Requiring success() at the top level keeps the implicit guard.
                         "if: success() && github.event_name == 'push'", "if: ${{ SUCCESS() }}",
                         "if: success ( ) && github.event_name == 'push'",
+                        "if: >-\n          ${{ always() && steps.project-path.outcome == 'success' }}",
                         "if: github.event_name == 'push'"):
             self.assertEqual([], vc.project_path_problems(
                 quality.replace("if: always() && steps.project-path.outcome == 'success'", spelled)), spelled)
         self.assertEqual("always() && x", vc.step_condition("uses: a\n        if: >-\n          always() &&\n          x\n        with:\n          p: 1\n"))
         self.assertEqual(["always()", "a == 'x || y'", "(b || c)"], vc.top_level_terms("${{ always() && a == 'x || y' && (b || c) }}"))
         self.assertEqual([], vc.top_level_terms("always() || (a && b)"))
+        self.assertIsNone(vc.WHOLE_EXPRESSION.fullmatch("${{ a }} && ${{ b }}"))
+        self.assertEqual("always() && x", vc.step_condition(
+            "  uses: a\n          if: >-\n            always() &&\n            x\n          with:\n            p: 1\n"))
+        self.assertEqual("${{ x }}\n", vc.step_condition("uses: a\n        if: |\n          ${{ x }}\n"))
+        self.assertEqual("${{ x }}", vc.step_condition("uses: a\n        if: |-\n          ${{ x }}\n"))
         self.assertIsNone(vc.STATUS_FUNCTION.search("hassuccess() && notalways ()"), "only whole function names")
         self.assertEqual("", vc.step_condition("uses: a\n        with:\n          if: always()\n"))
         self.assertEqual("always()", vc.step_condition("  uses: a\n          if: always()\n          with:\n            p: 1\n"))

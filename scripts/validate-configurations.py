@@ -401,8 +401,9 @@ def top_level_terms(condition: str) -> "list[str]":
 
 
 def step_condition(step: str) -> str:
-    """A step's if: value (a step from steps(): its keys are on its first line or at eight spaces),
-    with a block scalar's lines (if: >- and the like) joined and whitespace collapsed."""
+    """A step's if: value (a step from steps(): its keys are on its first line or at the step's key
+    column), with a block scalar's lines joined and whitespace collapsed. A block scalar without the
+    strip indicator (if: | or if: >) keeps its final newline, as GitHub receives it."""
     lines = step.splitlines()
     # The step's keys sit where its first key does: eight spaces, plus any extra after the '- '.
     col = 8 + len(lines[0]) - len(lines[0].lstrip(" ")) if lines else 8
@@ -412,14 +413,16 @@ def step_condition(step: str) -> str:
         if not m:
             continue
         value = m.group(1).strip()
+        newline = ""
         if value[:1] in ("|", ">"):
+            newline = "" if "-" in value else "\n"
             block = []
             for rest in lines[i + 1:]:
                 if rest.strip() and not rest.startswith(" " * (col + 1)):
                     break
                 block.append(rest.strip())
             value = " ".join(block)
-        return " ".join(value.split())
+        return " ".join(value.split()) + newline
     return ""
 
 
@@ -447,7 +450,8 @@ def project_path_problems(text: str) -> "list[str]":
         for st in all_steps[1:]:
             condition = step_condition(st)
             if ("${{" in condition or "}}" in condition) and not WHOLE_EXPRESSION.fullmatch(condition):
-                problems.append(f"{where}: a step's if: mixes ${{{{ }}}} with other text, which is always true")
+                problems.append(f"{where}: a step's if: mixes ${{{{ }}}} with other text (a second ${{{{ }}}}, or the "
+                                "newline that if: | and if: > keep), which is always true")
                 continue
             terms = top_level_terms(condition)
             if STATUS_FUNCTION.search(condition) and CHECK_PASSED not in terms \

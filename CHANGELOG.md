@@ -84,7 +84,8 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 - The validator's project-path rule treats any condition with a status function as able to run
   after a failed check (`success() == false`, `!(success())`, in any letter case), unless a
   top-level `&&` term requires `success()` or the check. It also refuses an `if:` that puts `${{ }}`
-  beside other text (an always-true interpolated string), and reads a step's `if:` at the step's own
+  beside other text, a second `${{ }}` or the final newline of `if: |` and `if: >` (an always-true
+  interpolated string), and reads a step's `if:` at the step's own
   key column (`-   uses:` included).
 - Every job of the platform workflows that reads `project-path` checks it first (quality, security
   and CodeQL too). The validator requires that check as the job's first step, which cannot be
