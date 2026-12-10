@@ -65,7 +65,8 @@ review:
   # .reviews/) are reviewed but are not critical on their own. High and critical also require test-reviewer. A model may suggest a
   # tier (review.sh --suggest), which can raise the tier but never lower it. Content triggers match
   # lines the change adds or removes in src/main; paths match both names of a renamed file. "{,**/}"
-  # also matches nested projects (reference/...).
+  # also matches nested projects (reference/...). A file outside this project (a monorepo) selects
+  # an area only through a trigger's repository_paths, matched by its path from the repository root.
   large_change_lines: 400
   high_risk_paths: ["{,**/}src/main/java/**/api/**", "**/config/Security*.java", "{,**/}src/main/resources/db/migration/**"]
   critical_excludes: ["reference/*/src/test/"]
@@ -141,8 +142,15 @@ review:
       paths: ["pom.xml", ".mvn/**", "**/pom.xml"]
     - area: operations
       level: medium
-      paths: ["src/main/resources/application*.properties", "src/main/resources/application*.yml", "**/src/main/resources/application*.properties", ".github/workflows/**", "Dockerfile", "{,**/}src/main/resources/db/migration/**"]
+      paths: ["src/main/resources/application*.properties", "src/main/resources/application*.yml", "**/src/main/resources/application*.properties", "Dockerfile", "{,**/}src/main/resources/db/migration/**"]
       content: ["@Scheduled", "@KafkaListener", "management\\.", "MeterRegistry", "(Counter|Timer|Gauge|DistributionSummary)\\.builder"]
+    # CI runs every other check: what runs, when and with what limits (operations), and with which
+    # permissions, secrets and untrusted input (security). repository_paths also match files outside
+    # this project by their path from the repository root: a monorepo's CI lives there.
+    - area: delivery_pipeline
+      level: medium
+      paths: [".github/workflows/**"]
+      repository_paths: [".github/workflows/**"]
     - area: untrusted_input
       level: medium
       content: ["ObjectInputStream", "readObject\\(", "DocumentBuilderFactory", "SAXParserFactory", "XMLInputFactory", "TransformerFactory", "ProcessBuilder", "Runtime\\.getRuntime", "\\b(RestClient|WebClient)\\.(create|builder)\\(", "HttpClient\\.new(HttpClient|Builder)\\(", "new RestTemplate\\(", "RestTemplateBuilder", "URI\\.create\\(", "new URL\\(", "openConnection\\(", "Paths?\\.(get|of)\\(", "new File\\(", "createStatement\\(", "executeQuery\\(", "(?i)\"\\s*(select\\s[^\"]*\\sfrom|insert\\s+into|update\\s+\\w+\\s+set|delete\\s+from)\\s[^\"]*\"\\s*\\+"]
@@ -164,6 +172,7 @@ review:
     financial_calculation: [reliability-reviewer, test-reviewer]
     dependencies: [dependency-reviewer]
     operations: [operations-reviewer]
+    delivery_pipeline: [operations-reviewer, security-reviewer]
     untrusted_input: [security-reviewer]
     resilience: [reliability-reviewer]
     spring_proxies: [spring-reviewer]

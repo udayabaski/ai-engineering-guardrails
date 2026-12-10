@@ -92,9 +92,10 @@ final class ReviewPlan {
   /**
    * The tier, areas and reviewers of a change. Paths starting with {@code ../} are outside this
    * project (a monorepo): a gate there makes the change critical, and any other file keeps it from
-   * being very low; neither selects an area, since this project's triggers describe its own code. A
-   * file renamed across the boundary is judged by each name on its side: its inside name selects
-   * areas, and its outside name can be a gate.
+   * being very low. Such a file selects an area only through a trigger's {@code repository_paths},
+   * matched by its path from the repository root (the root's CI); the other triggers describe this
+   * project's own code. A file renamed across the boundary is judged by each name on its side: its
+   * inside name selects areas, and its outside name can be a gate or match repository_paths.
    */
   Plan classify(List<ChangedFile> files) {
     List<ChangedFile> inside =
@@ -126,6 +127,19 @@ final class ReviewPlan {
             reasons.add(file.path() + " matches " + glob.asString());
           }
         }
+      }
+      // A file outside this project selects an area only through repository_paths, by its path
+      // from the repository root (a monorepo's root CI is this project's CI too).
+      for (ChangedFile file : files) {
+        for (JsonNode glob : trigger.path("repository_paths")) {
+          if (file.paths().stream()
+              .filter(ReviewPlan::isOutside)
+              .anyMatch(p -> matches(glob.asString(), fromRoot(p)))) {
+            reasons.add(file.path() + " matches " + glob.asString() + " from the repository root");
+          }
+        }
+      }
+      for (ChangedFile file : inside) {
         if (file.paths().stream().anyMatch(ReviewPlan::isProductionSource)) {
           for (JsonNode regex : trigger.path("content")) {
             Pattern pattern = Pattern.compile(regex.asString());

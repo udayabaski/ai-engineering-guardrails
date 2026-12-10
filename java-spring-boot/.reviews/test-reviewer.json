@@ -1,66 +1,14 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 2 reviews git diff origin/main HEAD (4 commits). All work ran on fresh copies under /private/tmp/claude-501/s/991660625890/scratchpad/test-reuse-scratch/r2 and the worktree was not touched. The round-1 MEDIUM is fixed and verified. The evidence, review and policy jobs and report.yml's report job are now pinned by content, and test_jobs_that_run_the_harness_for_other_repositories_are_pinned kills both round-1 bypasses: the caller's review.sh first on PATH, and GUARDRAILS_PROJECT dropped. Of 25 mutants of the new validator code, 18 are killed by the new tests. Killed: each of the three checkout_path normalisations (quotes, ./, trailing /); disabling the non-checkout-writes-into-harness/ branch; disabling the other-checkout branch; dropping the REPORT_CHECKOUT check as a whole; dropping the if: or repository: line from HARNESS_CHECKOUT; disabling the missing-job and digest checks; unpinning evidence or policy; removing platform_job_problems from main; and four schedule_input_problems mutants (schedule gate, the || lookahead, without_comments, the name-suffix lookahead). The round-1 report.yml head.sha mutant is now caught twice, by harness_problems and by the report job's digest pin. PullRequestStatusTest now pins the exact form for each copy, which restores the strength it had on origin/main. The generator now dies when any file still links to platform-workflows.md, and the CI generate job runs that on every profile. review.sh did not change after round 1, where ReviewScriptProjectTest killed all 7 non-equivalent mutants. The 7 survivors, run against the full Python suite, are all LOW and listed below. 'Check the project path' has no unit test, but I checked its regex by hand: it accepts ., java-spring-boot, a/b and a/b-c_1.2, and rejects .., ../x, a/../b, /abs, a/./b, .hidden, a/.git, the empty string, 'a b', a/ and a//b.",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 733,
-    "category" : "RULE_NOT_WIRED_TEST",
-    "description" : "Deleting the `problems += ... schedule_input_problems(text, events)` line from main() survives the full Python suite, and the validator still passes. test_scheduled_workflows_give_every_input_a_fallback calls the function directly and never through run_main. So if the rule were unhooked, a later edit to security.yml or codeql.yml that drops a `|| 'java-spring-boot'` fallback would pass CI, and only the daily or weekly scheduled scan would break.",
-    "recommendation" : "Add a run_main case, as the harness and platform tests have: security.yml with one fallback removed must produce 'uses inputs.project-path without a fallback'.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "scripts/validate-configurations.py",
-    "line" : 771,
-    "category" : "UNTESTED_CODEOWNERS_COVERAGE",
-    "description" : "Removing PLATFORM_JOB_SHA256's paths from the CODEOWNERS ownership loop survives the full suite. A future CODEOWNERS change that leaves .github/workflows/report.yml unowned would then go unflagged, even though its digest pin is only as strong as review of its update. The shipped files are owned today, and this gap probably already existed for the AI review and Risk tier pins.",
-    "recommendation" : "Add a test that runs main with a CODEOWNERS fixture missing report.yml and expects 'report.yml pins or holds the model key but is not owned'.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "scripts/test_validate_configurations.py",
-    "line" : 560,
-    "category" : "SURVIVING_MUTANTS",
-    "description" : "Three branches of harness_problems' other-checkout rule are not separately tested. (a) Changing the trigger to `FRAMEWORK_REPOSITORY in st` only, or to `\"job.workflow_\" in st` only, survives, because the one negative case ('second', path: framework) contains both. (b) Allowing a non-empty path when the REPORT_CHECKOUT lines are present survives. (c) Dropping a single REPORT_CHECKOUT line (sparse-checkout, persist-credentials or repository) survives in harness_problems. The report job's digest pin still catches (c) in the shipped report.yml, but the pattern rule would accept a new workflow that checks out this repository without sparse-checkout or with persisted credentials.",
-    "recommendation" : "Add negative cases: a checkout with only `repository: <framework>` (no job.workflow_*) into the workspace; a checkout with only a job.workflow_sha ref; the report checkout copied with path: x; and the report checkout without sparse-checkout or without persist-credentials: false.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "scripts/new-java-project.sh",
-    "line" : 108,
-    "category" : "FAIL_OPEN_CHECK",
-    "description" : "The check is `if grep -rIl ... 'platform-workflows\\.md' .; then die`. If grep exits 2 (an unreadable file, for example), the condition is false and generation continues. Only the CI generate job exercises this check; no test does.",
-    "recommendation" : "Optional: capture grep's exit status and die on anything other than 0 (match) or 1 (no match).",
-    "verification" : {
-      "type" : "manual",
-      "status" : "required"
-    }
-  } ],
-  "unverified_areas" : [ "Real cross-repository runs on GitHub Actions: the literal-name if: and ref expressions, job.workflow_repository and job.workflow_sha values, the actions: read permission for private callers, and the fail-closed 'unexpected-job-workflow' ref for forks", "The risk-tier and ai-review jobs use inputs.project-path without the new 'Check the project path' step; I did not assess whether they need it (both are digest-pinned)", "I did not re-run the Java suite (353 tests), the generated essential/standard/enterprise profiles or the generator's new die path; I relied on the stated baseline. PullRequestStatusTest was checked by reading only", "End-to-end ReviewCli with GUARDRAILS_PROJECT against a separate project (ReviewScriptProjectTest uses a stub java)" ],
+  "summary" : "Round 3 (rebase onto cd5435e, now at 62d5764): this is the same change I approved in round 2. `git diff origin/main HEAD` matches the round-2 diff (34fe075..ba678eb) line for line once index and hunk-header lines are ignored. That covers the same 7 files and the same content, CHANGELOG included. I found nothing in #41 that interacts with the new routing or its tests. #41 changes to ReviewHarnessTest touch only the review.yml pr-status launch assertion (GUARDRAILS_PROJECT=. on PATH for the root copy) and review.sh's exec/classpath lines, not ReviewPlan.classify or the OutsideTheProject tests. PullRequestStatusTest and the new ReviewScriptProjectTest test workflow text and how review.sh launches; neither builds a review plan. The validator (scripts/validate-configurations.py) reads workflows and rulesets, not review.triggers or repository_paths. GUARDRAILS_PROJECT only changes the directory the harness runs from. In a caller repository whose project is its root, that repository's .github/workflows/** is inside the project and is routed through `paths`, which is consistent with the new area. On a fresh copy (route-test-scratch/r3), ReviewHarnessTest, GuardrailsRegistryTest, PullRequestStatusTest and ReviewScriptProjectTest pass: 75 tests, 0 failures. I re-ran two mutants on the rebased code and both are still killed. Removing the isOutside filter is caught by repositoryPathsApplyOnlyOutsideTheProject and theRepositorysWorkflowsNeedOperationsAndSecurity. Requiring every name to be outside is caught by the ci/old.yml move case. One expected consequence: from now on, any change to the root's .github/workflows/ (such as #41's quality.yml and report.yml) needs operations-reviewer and security-reviewer as well as test-reviewer. The worktree was not modified.",
+  "findings" : [ ],
+  "unverified_areas" : [ "I did not rerun the full ./mvnw clean verify, the validator, or its 31 Python tests on the rebased branch. I relied on the author's report (356 tests, 0 failures, 1 pre-existing skip; validator passes). I ran only the four test classes listed above.", "I did not re-run the whole round-2 mutant set after the rebase, only two of its mutants (no isOutside filter, all names outside). The rest are inferred from the identical diff.", "The new platform workflows (#41) were not run end to end from a calling repository, so routing for a real caller's diff was checked only by reasoning about GUARDRAILS_PROJECT." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "dbc07d449b876ac6eb652dcb3b5f0f29ec237fbd",
-    "base" : "34fe075d23bd39d1b40933f156cfeddb648dfe4c",
-    "diff_fingerprint" : "sha256:e57b1cf7d731ed4afb3cca10aa8b0080914b3069a7750b9b06a96ee69069aa32",
-    "recorded_at" : "2026-12-09T17:16:42.983579Z"
+    "commit" : "62d5764971b69199e122f3c0b94e923bce9a90d2",
+    "base" : "cd5435e49cb8f7f466f0c5b13135c8736e56c0f8",
+    "diff_fingerprint" : "sha256:b0a4e34887be85eacc4a6600b9ef73e39b6aa3d70086fdc68a1a5fcab7a8456b",
+    "recorded_at" : "2026-12-10T03:42:19.745103Z"
   }
 }

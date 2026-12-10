@@ -999,6 +999,89 @@ class ReviewHarnessTest {
       }
     }
 
+    /**
+     * The repository's CI is this project's CI too: a change to it needs operations and security,
+     * matched by its path from the repository root however deep the project sits.
+     */
+    @Test
+    void theRepositorysWorkflowsNeedOperationsAndSecurity() {
+      for (String workflow :
+          List.of(
+              "../.github/workflows/review.yml",
+              "../../.github/workflows/ci.yml",
+              ".github/workflows/ci.yml")) {
+        Plan plan = plan(file(workflow, "x"));
+        assertThat(plan.areas()).as(workflow).containsExactly("delivery_pipeline");
+        assertThat(plan.reviewers())
+            .as(workflow)
+            .containsOnlyKeys("operations-reviewer", "security-reviewer", "test-reviewer");
+        assertThat(plan.reviewers().get("security-reviewer"))
+            .as(workflow)
+            .containsExactly(
+                "delivery_pipeline: "
+                    + workflow
+                    + " matches .github/workflows/**"
+                    + (workflow.startsWith("../") ? " from the repository root" : ""));
+      }
+      assertThat(plan(file("../.github/workflows/review.yml", "x")).reasons())
+          .as("the area's own level is recorded, though the gate rule decides the tier")
+          .contains(
+              "delivery_pipeline (medium): ../.github/workflows/review.yml matches"
+                  + " .github/workflows/** from the repository root");
+      // A file moved out of the root's workflows still names them: to another outside directory,
+      // or into the project (which removes the root's CI as surely as deleting it).
+      for (String movedTo : List.of("../ci/old.yml", "ci/old.yml")) {
+        Plan moved =
+            plan(new ChangedFile(movedTo, "../.github/workflows/old.yml", List.of(), List.of(), 1));
+        assertThat(moved.areas()).as(movedTo).containsExactly("delivery_pipeline");
+        assertThat(moved.reviewers())
+            .as(movedTo)
+            .containsKeys("operations-reviewer", "security-reviewer");
+      }
+    }
+
+    /**
+     * repository_paths apply only outside the project, and paths only inside it: a trigger whose
+     * two lists differ shows each is matched on its own side.
+     */
+    @Test
+    void repositoryPathsApplyOnlyOutsideTheProject() {
+      ObjectNode registry = (ObjectNode) REGISTRY.deepCopy();
+      ObjectNode review = (ObjectNode) registry.get("review");
+      ObjectNode trigger = review.withArray("triggers").addObject();
+      trigger.put("area", "root_only");
+      trigger.put("level", "low");
+      trigger.putArray("paths").add("inside-only/**");
+      trigger.putArray("repository_paths").add("root-only/**");
+      review.withObject("required_for").putArray("root_only").add("architecture-reviewer");
+      ReviewPlan plan = new ReviewPlan(registry);
+      assertThat(plan.classify(List.of(file("root-only/a.txt", "x"))).areas())
+          .as("an inside file matching only repository_paths")
+          .doesNotContain("root_only");
+      assertThat(plan.classify(List.of(file("../inside-only/a.txt", "x"))).areas())
+          .as("an outside file matching only paths")
+          .doesNotContain("root_only");
+      assertThat(plan.classify(List.of(file("../root-only/a.txt", "x"))).areas())
+          .containsExactly("root_only");
+      assertThat(plan.classify(List.of(file("inside-only/a.txt", "x"))).areas())
+          .containsExactly("root_only");
+    }
+
+    /**
+     * Only the root's workflows run: another directory's, and the root's other gates, select none.
+     */
+    @Test
+    void otherFilesThereSelectNoArea() {
+      for (String outside :
+          List.of(
+              "../go/.github/workflows/ci.yml",
+              "../.github/CODEOWNERS",
+              "../.github/workflows.md",
+              "../scripts/new-java-project.sh")) {
+        assertThat(plan(file(outside, "x")).areas()).as(outside).isEmpty();
+      }
+    }
+
     @Test
     void anyOtherFileThereKeepsTheChangeFromBeingVeryLow() {
       assertThat(plan(file("README.md"), file("LICENSE")).risk()).isEqualTo(Risk.VERY_LOW);
@@ -1286,7 +1369,7 @@ class ReviewHarnessTest {
       String[] gate = {"gate", "--base", "main"};
       ReviewCli.Env env = env(project, (p, tests, reports, log, timeout) -> {}, "");
       assertThat(ReviewCli.run(project, gate, empty(), env))
-          .as("a workflow change needs the test reviewer")
+          .as("a workflow change needs reviews")
           .isEqualTo(1);
       assertThat(
               ReviewCli.run(
@@ -1295,6 +1378,18 @@ class ReviewHarnessTest {
                   json(review("test-reviewer", "APPROVED")),
                   env))
           .isZero();
+      assertThat(ReviewCli.run(project, gate, empty(), env))
+          .as("the root's workflows also need operations and security")
+          .isEqualTo(1);
+      for (String reviewer : List.of("operations-reviewer", "security-reviewer")) {
+        assertThat(
+                ReviewCli.run(
+                    project,
+                    new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                    json(review(reviewer, "APPROVED")),
+                    env))
+            .isZero();
+      }
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "review");
       assertThat(ReviewCli.run(project, gate, empty(), env)).as("reviewed").isZero();
@@ -1303,13 +1398,15 @@ class ReviewHarnessTest {
       assertThat(ReviewCli.run(project, gate, empty(), env))
           .as("a file outside the project that is not a gate is still in the fingerprint")
           .isEqualTo(1);
-      assertThat(
-              ReviewCli.run(
-                  project,
-                  new String[] {"record", "--reviewer", "test-reviewer", "--base", "main"},
-                  json(review("test-reviewer", "APPROVED")),
-                  env))
-          .isZero();
+      for (String reviewer : List.of("test-reviewer", "operations-reviewer", "security-reviewer")) {
+        assertThat(
+                ReviewCli.run(
+                    project,
+                    new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                    json(review(reviewer, "APPROVED")),
+                    env))
+            .isZero();
+      }
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
       top.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "again");
       assertThat(ReviewCli.run(project, gate, empty(), env)).as("reviewed again").isZero();
