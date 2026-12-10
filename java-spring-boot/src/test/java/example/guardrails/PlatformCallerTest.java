@@ -52,24 +52,30 @@ class PlatformCallerTest {
     String other = SHA.replace('0', 'f');
     assertThat(PlatformCaller.sourceProblems(Optional.of(SHA + "\n"), SHA)).isEmpty();
     assertThat(PlatformCaller.sourceProblems(Optional.of(SHA), SHA)).isEmpty();
-    Map<String, String> wrong =
-        Map.of(
-            "none", "\0",
-            "an older commit (only the pins moved)", other + "\n",
-            "a short SHA", SHA.substring(0, 12) + "\n",
-            "uppercase", SHA.toUpperCase(java.util.Locale.ROOT) + "\n",
-            "two lines", SHA + "\n" + other + "\n",
-            "a trailing space", SHA + " \n",
-            "a branch", "main\n",
-            "empty", "");
-    wrong.forEach((what, recorded) ->
-        assertThat(
-                PlatformCaller.sourceProblems(
-                    recorded.equals("\0") ? Optional.empty() : Optional.of(recorded), SHA))
-            .as(what)
-            .isNotEmpty());
-    assertThat(PlatformCaller.sourceProblems(Optional.of(other + "\n"), SHA).get(0))
+    assertThat(PlatformCaller.sourceProblems(Optional.empty(), SHA)).isNotEmpty();
+    assertThat(PlatformCaller.sourceProblems(Optional.of(other + "\n"), SHA))
+        .singleElement()
+        .asString()
         .contains("bring the project files to the new commit");
+    // Malformed: refused for its form, even where it equals the pin.
+    for (String recorded :
+        List.of(
+            SHA.substring(0, 12) + "\n",
+            SHA.toUpperCase(java.util.Locale.ROOT) + "\n",
+            SHA + "\n" + other + "\n",
+            SHA + " \n",
+            SHA + "\r\n",
+            "main\n",
+            "")) {
+      assertThat(PlatformCaller.sourceProblems(Optional.of(recorded), SHA))
+          .as(recorded)
+          .singleElement()
+          .asString()
+          .contains("is not one full commit SHA");
+    }
+    assertThat(PlatformCaller.sourceProblems(Optional.of("main\n"), "main"))
+        .as("a branch pin that equals the record")
+        .isNotEmpty();
   }
 
   /** This repository's own CI, outside the project, has the same gate. */

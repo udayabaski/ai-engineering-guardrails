@@ -669,12 +669,14 @@ class WorkflowsOutsideTheGate(unittest.TestCase):
                         "if: ${{ always() && steps.project-path.outcome == 'success' }}",
                         # Requiring success() at the top level keeps the implicit guard.
                         "if: success() && github.event_name == 'push'", "if: ${{ SUCCESS() }}",
+                        "if: success ( ) && github.event_name == 'push'",
                         "if: github.event_name == 'push'"):
             self.assertEqual([], vc.project_path_problems(
                 quality.replace("if: always() && steps.project-path.outcome == 'success'", spelled)), spelled)
         self.assertEqual("always() && x", vc.step_condition("uses: a\n        if: >-\n          always() &&\n          x\n        with:\n          p: 1\n"))
         self.assertEqual(["always()", "a == 'x || y'", "(b || c)"], vc.top_level_terms("${{ always() && a == 'x || y' && (b || c) }}"))
         self.assertEqual([], vc.top_level_terms("always() || (a && b)"))
+        self.assertIsNone(vc.STATUS_FUNCTION.search("hassuccess() && notalways ()"), "only whole function names")
         self.assertEqual("", vc.step_condition("uses: a\n        with:\n          if: always()\n"))
         self.assertEqual("always()", vc.step_condition("  uses: a\n          if: always()\n          with:\n            p: 1\n"))
         self.assertEqual("", vc.step_condition("  uses: a\n          with:\n            if: always()\n"))

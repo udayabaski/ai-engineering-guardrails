@@ -128,5 +128,19 @@ class PlatformPinRefusals(unittest.TestCase):
             run(self.root, "git", "update-ref", "refs/remotes/origin/main", self.on_main)
 
 
+class GeneratedReadme(unittest.TestCase):
+    def test_names_the_java_version_asked_for(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for java in ("21", "25"):
+                target = Path(tmp) / f"svc{java}"
+                result = run(REPO, "bash", "scripts/new-java-project.sh", "--group", "com.acme", "--artifact", "svc",
+                             "--dir", str(target), "--profile", "essential", "--java", java, "--no-git")
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                readme = (target / "README.md").read_text(encoding="utf-8")
+                with self.subTest(java=java):
+                    self.assertIn(f"Java {java} / Spring Boot service", readme)
+                    self.assertIn(f"Requires JDK {java}.", readme)
+
+
 if __name__ == "__main__":
     unittest.main()
