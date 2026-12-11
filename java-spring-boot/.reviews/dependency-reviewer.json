@@ -1,7 +1,7 @@
 {
   "reviewer" : "dependency-reviewer",
   "status" : "completed",
-  "summary" : "Round 2 at 396ccf7, checked in a fresh clone with offline Maven only. All four round-1 findings are fixed. intervalMax=60000 bounds each retry wait, including one a Retry-After header asks for. The worst case per request is 10+20+30+40+50+60 = 210 s without Retry-After, or 6 x 60 s = 360 s with it, inside the shortest Maven job (15 min). The reference order-service PMD now uses xdoc: offline compile pmd:check passes and writes target/pmd.xml and target/reports/pmd.xdoc. The changelog and adoption.md are accurate. The new test GuardrailsRegistryTest.rateLimitedDownloadsAreRetriedAndPmdNeedsNoSiteDescriptor passes. It fails when xdoc is removed from the reference POM, when intervalMax is removed, or when intervalMax is set to 300000. ./mvnw -o -B clean verify passes. Nothing weakens a gate, and no dependency, repository, plugin version or CI permission changes. Two LOW gaps remain in the new test.",
+  "summary" : "Round 3 at 6312c97, a merge of origin/main (f84fb6c, PR #48 quality floors) into the approved 396ccf7. Checked in a fresh clone (m429-dep-copy3), offline only. The change is the one I approved in round 2. With **/.reviews/** excluded, the added and removed lines of git diff origin/main 6312c97 are identical to git diff e2dbccd 396ccf7: CHANGELOG.md, .mvn/maven.config, docs/adoption.md, pom.xml, reference/order-service/pom.xml and GuardrailsRegistryTest. Only CHANGELOG context differs, from #48's nearby entry. #48 does not interact with this change. QualityFloors.lowered reads only guardrails.yaml /quality/coverage/line, /quality/coverage/branch, /quality/mutation and /quality/spotbugs/threshold and /effort, from the merge base and the head. This branch does not touch guardrails.yaml (empty diff from e2dbccd), so no floor is reported. The retry settings in .mvn/maven.config and PMD outputFormat are not floors and are pinned by GuardrailsRegistryTest. ./mvnw -o -B clean verify passes at 6312c97: 378 tests, 1 skipped. GuardrailsRegistryTest 9/9, QualityFloorsTest 7/7 and ReviewHarnessTest 62/62 pass. The two round-2 LOW test gaps still apply unchanged.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "LOW",
@@ -29,12 +29,12 @@
       "status" : "required"
     }
   } ],
-  "unverified_areas" : [ "Did not reproduce the local 429 server. I did not check the author's log ('Retrying in 1000 ms ... capped at max value') or the zero PMD requests with xdoc. The cap behaviour matches the disassembled resolver 2.0.26 ResolverServiceUnavailableRetryStrategy (Retry-After or interval x n, then capped at intervalMax).", "Whether Maven Central sends Retry-After on 429 was not checked (no network). The 360 s bound holds either way.", "Did not run the reference order-service's full verify (its tests need Docker and Testcontainers). Only an offline compile pmd:check was run there.", "Did not run the framework validator or the 54 script tests the author reports.", "Did not check code-owner approval for the protected paths (.mvn/, pom.xml, src/test/)." ],
+  "unverified_areas" : [ "Did not run the review gate (tools/review/review.sh gate) on this merge. That no floor is reported is inferred from reading QualityFloors and ReviewCli and from guardrails.yaml being unchanged, not observed in a gate run.", "Did not review the content of PR #48 itself (QualityFloors, Approvals, ReviewCli), only whether it interacts with this change.", "Did not inspect the merged .reviews/ records beyond confirming they are excluded from the comparison; the recorder rebinds them.", "Did not reproduce the local 429 server. I did not check the author's log ('Retrying in 1000 ms ... capped at max value') or the zero PMD requests with xdoc. The cap behaviour matches the disassembled resolver 2.0.26 ResolverServiceUnavailableRetryStrategy (Retry-After or interval x n, then capped at intervalMax).", "Whether Maven Central sends Retry-After on 429 was not checked (no network). The 360 s bound holds either way.", "Did not run the reference order-service's full verify (its tests need Docker and Testcontainers). Only an offline compile pmd:check was run there.", "Did not run the framework validator or the 54 script tests the author reports.", "Did not check code-owner approval for the protected paths (.mvn/, pom.xml, src/test/)." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "396ccf712ceb1bb4d109e170362b3dae002dfba4",
-    "base" : "e2dbccd17bdec179a08bde8c7ee27d3ba95635dd",
-    "diff_fingerprint" : "sha256:3c460307ff410f2a88a58767bc53ea13cceefc58db4cbfef7a420dcc374b94ea",
-    "recorded_at" : "2026-12-11T14:44:01.291759Z"
+    "commit" : "6312c97b5c7a72cd481fa5dc176a90b810d4ca75",
+    "base" : "f84fb6c6c3c2de7b8fa35b1e1fefced582c1f6f1",
+    "diff_fingerprint" : "sha256:38ec07e877ac0cc78eb94a9912dd6a30028b5c825414b39fddd2a5c866110db2",
+    "recorded_at" : "2026-12-11T15:28:40.260673Z"
   }
 }
