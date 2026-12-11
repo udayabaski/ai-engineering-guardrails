@@ -44,6 +44,7 @@ assistants:
     - test-reviewer
     - operations-reviewer
     - dependency-reviewer
+    - code-reviewer
   skills:
     - implement-feature
     - quality-gate
@@ -161,6 +162,12 @@ review:
     - area: spring_proxies
       level: medium
       content: ["@Async", "@Cacheable", "@CacheEvict", "@CachePut", "@Transactional", "@EventListener", "@Retryable"]
+    # Every production change gets at least one AI reviewer: the specialist triggers match paths and
+    # patterns, and miss defects that are behaviour, not location (docs/routing-evaluation.md). Low
+    # level: it adds a reviewer, never a tier.
+    - area: production_code
+      level: low
+      paths: ["{,**/}src/main/**"]
   required_for:
     authentication: [security-reviewer]
     authorization: [security-reviewer]
@@ -177,6 +184,7 @@ review:
     untrusted_input: [security-reviewer]
     resilience: [reliability-reviewer]
     spring_proxies: [spring-reviewer]
+    production_code: [code-reviewer]
 
 # Protected paths. A trailing "/" means a directory. hook: the edit hook (.claude/hooks/protect-gates.sh)
 # asks for approval. codeowners: .github/CODEOWNERS requires code-owner review.

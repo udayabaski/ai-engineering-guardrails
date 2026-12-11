@@ -59,12 +59,17 @@ class ReviewHarnessTest {
             file("src/main/java/a/service/OrderService.java", "  @Transactional", "  @Async"),
             file("pom.xml", "<dependency>"));
     assertThat(plan.areas())
-        .containsExactly("concurrency", "dependencies", "persistence", "spring_proxies");
+        .containsExactly(
+            "concurrency", "dependencies", "persistence", "production_code", "spring_proxies");
     // pom.xml is also a gate (the build defines the quality checks): critical, so test-reviewer
-    // too.
+    // too; and every src/main change gets code-reviewer.
     assertThat(plan.reviewers())
         .containsOnlyKeys(
-            "spring-reviewer", "reliability-reviewer", "dependency-reviewer", "test-reviewer");
+            "spring-reviewer",
+            "reliability-reviewer",
+            "dependency-reviewer",
+            "test-reviewer",
+            "code-reviewer");
     assertThat(plan.risk()).isEqualTo(Risk.CRITICAL);
     assertThat(plan(file("src/main/java/a/service/OrderService.java", "  @Transactional")).risk())
         .isEqualTo(Risk.MEDIUM);
@@ -223,9 +228,12 @@ class ReviewHarnessTest {
       }
     }
 
-    /** Ordinary code still gets only the human approval of the low tier. */
+    /**
+     * Ordinary code stays low (one human approval); the only AI reviewer it gets is the general one
+     * every production change gets.
+     */
     @Test
-    void plainCodeIsStillLowWithNoReviewer() {
+    void plainCodeIsStillLowWithOnlyTheGeneralReviewer() {
       Plan plan =
           plan(
               file(
@@ -234,7 +242,7 @@ class ReviewHarnessTest {
                   "    builder.tag(\"region\", region);",
                   "    return orders.stream().map(Order::total).toList();"));
       assertThat(plan.risk()).isEqualTo(Risk.LOW);
-      assertThat(plan.reviewers()).isEmpty();
+      assertThat(plan.reviewers()).containsOnlyKeys("code-reviewer");
     }
   }
 
@@ -738,7 +746,7 @@ class ReviewHarnessTest {
     String[] gate = {"gate", "--base", "main"};
     ReviewCli.Env env = env(repo, (p, tests, reports, log, timeout) -> {}, "");
     assertThat(ReviewCli.run(repo, gate, empty(), env)).as("no reviews yet").isEqualTo(1);
-    for (String reviewer : List.of("spring-reviewer", "reliability-reviewer")) {
+    for (String reviewer : List.of("spring-reviewer", "reliability-reviewer", "code-reviewer")) {
       assertThat(
               ReviewCli.run(
                   repo,
@@ -916,7 +924,8 @@ class ReviewHarnessTest {
     ObjectNode spring = review("spring-reviewer", "APPROVED");
     finding(spring, "HIGH", "passed", "OrdersTest#placesOnce");
     ObjectNode reliability = review("reliability-reviewer", "ESCALATE");
-    for (ObjectNode review : List.of(spring, reliability)) {
+    ObjectNode code = review("code-reviewer", "APPROVED");
+    for (ObjectNode review : List.of(spring, reliability, code)) {
       String reviewer = review.get("reviewer").asString();
       assertThat(
               ReviewCli.run(

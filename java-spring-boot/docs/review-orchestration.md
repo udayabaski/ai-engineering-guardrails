@@ -7,7 +7,7 @@ returned a valid review **of this exact change**.
 ```
 git diff (merge base..HEAD)
   -> risk classifier        tools/review/review.sh plan     (guardrails.yaml: review.triggers)
-  -> reviewer agents        security, performance, spring, reliability, architecture, test, operations, dependency
+  -> reviewer agents        security, performance, spring, reliability, architecture, test, operations, dependency, code (every src/main change)
   -> recorder               tools/review/review.sh record   (schema check, binding to the diff)
   -> aggregator and gate    tools/review/review.sh gate     (CI check "Review coverage")
   -> decision               accept | changes required | escalate to a human

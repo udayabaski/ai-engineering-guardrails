@@ -46,7 +46,7 @@ Create your own project with `scripts/new-java-project.sh --group com.acme --art
 |---|---|---|
 | 1. Engineering instructions | `AGENTS.md`, `CLAUDE.md`, Copilot instructions, `docs/policy.md` | Tell the AI how to work: constructor injection, validated inputs, no suppressed findings, never weaken a test |
 | 2. Skills | Six repeatable procedures (below) | Step-by-step playbooks the AI follows for common tasks |
-| 3. Specialist reviewers | Eight read-only AI reviewer agents (below) | Review risky changes and require the test that proves a fix |
+| 3. Specialist reviewers | Nine read-only AI reviewer agents (below) | Review risky changes and require the test that proves a fix |
 | 4. Quality gates | One command: `./mvnw -B clean verify` | Block the change if any check fails |
 | 5. CI enforcement | GitHub Actions, CODEOWNERS, branch protection | Block the merge; gate files need human approval |
 
@@ -70,7 +70,7 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | Gate-file protection: Claude Code hook + CODEOWNERS | Operational | Edits to gate files trigger a prompt; CODEOWNERS needs a branch rule to take effect |
 | Required checks and code-owner review on `main` | Repository setting | Rulesets ship in `.github/rulesets/`; apply them once per repository with `gh api` (see [policy](java-spring-boot/docs/policy.md#protecting-the-gates)) |
 | Candidate-rule evaluation: a rule enters the gate only if it catches a seeded defect with no false positives | Operational | [CANDIDATES.md](java-spring-boot/examples/rule-candidates/CANDIDATES.md): of PMD quickstart (~200 rules), 20 targeted rules and every Error Prone warning, 10 were promoted |
-| Instructions, 8 reviewer agents, 6 skills for Claude Code, Codex and Copilot | Provided, not validated | Definitions ship for all three assistants; whether each one loads and follows them is not tested |
+| Instructions, 9 reviewer agents, 6 skills for Claude Code, Codex and Copilot | Provided, not validated | Definitions ship for all three assistants; whether each one loads and follows them is not tested |
 | Edit hooks for Codex and Copilot | Planned | Only Claude Code has hooks |
 | AI reviewer effectiveness (recall, test yield, false positives, token cost) | Planned | Protocol defined in [measurement-protocol.md](shared-engineering-policies/measurement-protocol.md), not yet run |
 | End-to-end A/B/C/D experiment | Pilot run (A, C, D; one task) | 9 runs with Claude Code and Opus 5.5: every run passed all hidden checks, so no measurable difference on that task; the full framework cost about 7× as much. A ceiling, not a verdict: [RESULTS.md](java-spring-boot/examples/experiment-b/RESULTS.md). Condition B, other tasks and other models not run |

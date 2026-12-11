@@ -818,7 +818,7 @@ class IndependentReviewTest {
       Files.copy(
           Path.of("docs/review-result.schema.json"),
           project.resolve("docs/review-result.schema.json"));
-      for (String agent : List.of("spring-reviewer", "reliability-reviewer")) {
+      for (String agent : List.of("spring-reviewer", "reliability-reviewer", "code-reviewer")) {
         Files.writeString(
             project.resolve(".claude/agents/" + agent + ".md"),
             "---\nname: " + agent + "\n---\nReview.\n");
@@ -867,10 +867,12 @@ class IndependentReviewTest {
             URI uri, Map<String, String> headers, String body, Duration timeout)
             throws IOException {
           super.post(uri, headers, body, timeout);
-          String reviewer =
-              JSON.readTree(body).path("system").asString().contains("You are spring-reviewer")
-                  ? "spring-reviewer"
-                  : "reliability-reviewer";
+          // Answer as whichever reviewer the request is for, named in its system prompt.
+          java.util.regex.Matcher name =
+              java.util.regex.Pattern.compile("You are ([a-z]+-reviewer)")
+                  .matcher(JSON.readTree(body).path("system").asString());
+          assertThat(name.find()).as("the request names its reviewer").isTrue();
+          String reviewer = name.group(1);
           ObjectNode review =
               review(reviewer, "spring-reviewer".equals(reviewer) ? springDecision : "APPROVED");
           if (unverifiedHigh && "spring-reviewer".equals(reviewer)) {
@@ -886,7 +888,8 @@ class IndependentReviewTest {
       Git git = setUp("advisory");
       Fake fake = answering("CHANGES_REQUIRED");
       assertThat(aiReview(fake, Map.of("AI_REVIEW_API_KEY", "k"))).isZero();
-      assertThat(fake.sent).hasSize(2);
+      // spring and reliability (the triggers) and code-reviewer (every src/main change)
+      assertThat(fake.sent).hasSize(3);
       JsonNode manifest = JSON.readTree(Files.readString(out.resolve("ai-review.json")));
       assertThat(manifest.path("tier").asString()).isEqualTo("medium");
       assertThat(manifest.path("decision").asString()).isEqualTo("would-block");

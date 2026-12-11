@@ -259,7 +259,7 @@ case $profile in
     reviewers="- Reviewers: none in the essential profile (regenerate with --profile standard to add them)" ;;
   *)
     gate_desc="compile checks (Error Prone, NullAway), tests, ArchUnit, PMD, SpotBugs, coverage, SBOM"
-    reviewers="- Reviewers (read-only): security, performance, reliability, spring, architecture, test, operations, dependency" ;;
+    reviewers="- Reviewers (read-only): security, performance, reliability, spring, architecture, test, operations, dependency, code" ;;
 esac
 platform_note=""
 if [[ -n "$platform" ]]; then

@@ -47,7 +47,7 @@ With the classifier as it shipped in step 1 (risk tiers):
   path and by a few line patterns (annotations, API names); most of these defects are ordinary code
   in ordinary service files, which it cannot tell apart from their fixes.
 - Where it does route, it is cheap: the 66 defect pull requests ask for 51 reviews, against 528 if
-  all 8 reviewers reviewed every one.
+  all 8 reviewers reviewed every one (the specialists; the general reviewer came later).
 
 So the routing worked for what it was written for (security configuration, migrations, messaging,
 money, public API), and missed defects that are a matter of behaviour, not location.
@@ -86,6 +86,29 @@ so its cost is AI review calls, not people. Two broader patterns (`Duration.of`,
 `.tag(`) changed no result here and were dropped: a rule earns its cost on the cases or goes.
 `ReviewHarnessTest` pins every new pattern with an example line only that pattern matches, and
 lines that must not match.
+
+## A general reviewer for every production change
+
+The rules above still left 27 of 66 defect pull requests, 19 of the 33 held out, with no AI reviewer
+at all: a single human approval was all that stood in their way. The missed defects are behaviour,
+so no further path or pattern rule finds them reliably. Instead, every change under `src/main/`
+now requires `code-reviewer`, a general correctness reviewer (`production_code` in `guardrails.yaml`,
+level low: it adds a reviewer, never a tier).
+
+| Measure | Specialist rules | Plus general reviewer |
+| --- | ---: | ---: |
+| Any AI reviewer, all 66 | 39 (59%) | 66 (100%) |
+| Any AI reviewer, held out | 14 of 33 (42%) | 33 of 33 (100%) |
+| Any AI reviewer, held-out defects no gate catches | 7 of 14 | 14 of 14 |
+| Owning specialist, held out | 12 of 33 (36%) | 12 of 33 (36%) |
+| Reviews requested by the 66 pull requests | 76 | 142 (594 if all 9 reviewed every one) |
+| Clean controls sent to a reviewer | 4 of 6 | 6 of 6 |
+
+It does not change who owns a defect: routing to the right specialist stays at 36% of the held-out
+cases. What it changes is that no production change reaches a human with no AI review. The cost is
+one more AI review per production change, about 1.9 times the review calls on these cases, and
+every clean control reviewed too. Whether the general reviewer finds these defects is a recall
+question ([reviewer-recall.md](reviewer-recall.md)), not a routing one.
 
 ## Limits
 
