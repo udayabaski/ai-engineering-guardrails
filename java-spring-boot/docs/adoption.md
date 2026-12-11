@@ -79,8 +79,8 @@ the ratchet.
 
 ## Existing project without the generator
 
-1. Merge the POM plugins, `.mvn/jvm.config` (needed by Error Prone), the PMD ruleset and the SpotBugs
-   filter into your build; keep your parent and dependency management.
+1. Merge the POM plugins, `.mvn/jvm.config` (needed by Error Prone), `.mvn/maven.config` (longer
+   retries when Maven Central rate-limits), the PMD ruleset and the SpotBugs filter into your build; keep your parent and dependency management.
 2. Copy the contract (`AGENTS.md`, `CLAUDE.md`), `docs/`, the assistant directories and hooks you
    want for your profile, `tools/baseline/` and the tests in `src/test/java/.../` that guard the
    configuration (`SuppressionRegistryTest`, `AgentSecurityPolicyTest`, `BaselineDebtTest`).

@@ -1,53 +1,40 @@
 {
   "reviewer" : "dependency-reviewer",
   "status" : "completed",
-  "summary" : "Whole change origin/main...HEAD at 7e08f76. No dependency, plugin, version or repository change. The only POM change is still the surefire.reportsDirectory property wired to Surefire <reportsDirectory>, with no clash with Surefire, Failsafe, JaCoCo or PIT parameters. Round-5 MEDIUM CI_CACHE_POISONING is resolved: in both copies, security.yml's SBOM/Trivy job and codeql.yml no longer restore the Maven cache, and the Review coverage job still restores none. The remaining cache: maven users run the PR's code anyway, and no job that only judges the PR restores what they save. Rule 10 rejects a cache in any job containing review.sh gate, trivy or github/codeql-action; scripts/test_validate_configurations.py covers the gate and SBOM jobs, and ReviewHarnessTest#theGatesJobRunsNoPullRequestCodeAndRestoresNoCache pins the gate job in Java. Round-5 LOW DEPENDENCY_INTEGRITY_CLAIM is resolved. The SBOM job and CodeQL's build compile but do not execute src/main. Action pins are unchanged. Remaining findings are LOW only.",
+  "summary" : "Round 3 at 6312c97, a merge of origin/main (f84fb6c, PR #48 quality floors) into the approved 396ccf7. Checked in a fresh clone (m429-dep-copy3), offline only. The change is the one I approved in round 2. With **/.reviews/** excluded, the added and removed lines of git diff origin/main 6312c97 are identical to git diff e2dbccd 396ccf7: CHANGELOG.md, .mvn/maven.config, docs/adoption.md, pom.xml, reference/order-service/pom.xml and GuardrailsRegistryTest. Only CHANGELOG context differs, from #48's nearby entry. #48 does not interact with this change. QualityFloors.lowered reads only guardrails.yaml /quality/coverage/line, /quality/coverage/branch, /quality/mutation and /quality/spotbugs/threshold and /effort, from the merge base and the head. This branch does not touch guardrails.yaml (empty diff from e2dbccd), so no floor is reported. The retry settings in .mvn/maven.config and PMD outputFormat are not floors and are pinned by GuardrailsRegistryTest. ./mvnw -o -B clean verify passes at 6312c97: 378 tests, 1 skipped. GuardrailsRegistryTest 9/9, QualityFloorsTest 7/7 and ReviewHarnessTest 62/62 pass. The two round-2 LOW test gaps still apply unchanged.",
   "findings" : [ {
     "policy_id" : "OTHER",
     "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : ".github/workflows/java-spring-boot.yml",
-    "line" : 27,
-    "category" : "IN_JOB_ANALYSIS_TAMPERING",
-    "description" : "Predates the branch and is unchanged by it. The Java jobs run ./mvnw verify, which runs the PR's tests and so its src/main code, before PMD, SpotBugs, the JaCoCo thresholds and similar checks in the same job and JVM user. PR code could overwrite a plugin jar under ~/.m2/repository or write into target/ during a test, so a later static-analysis or coverage verdict in the same job passes on tampered inputs. The cache also carries such tampering into later runs of the same PR's Java jobs. Rule 10 covers jobs that judge without running PR code, not jobs that test PR code and then judge it.",
-    "recommendation" : "For a follow-up issue: run the static-analysis and coverage verdicts in a job that does not execute PR code, or document this as a limit alongside 'a test result is only as honest as the code under test'. Make the PR-code jobs restore-only.",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/GuardrailsRegistryTest.java",
+    "line" : 237,
+    "category" : "INCOMPLETE_CONFIGURATION_PIN",
+    "description" : "setting() takes the first matching line (findFirst), but Maven applies the last one. With a second line '-Daether.transport.http.retryHandler.intervalMax=999999' appended to .mvn/maven.config, the test still passed (exit 0), while help:evaluate showed the effective value as 999999. A later duplicate line can therefore lift the cap and the test will not catch it.",
+    "recommendation" : "Fail on duplicate retryHandler keys, or read the last occurrence (as Maven does) before checking the bound.",
     "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable"
+      "type" : "unit-test",
+      "status" : "required"
     }
   }, {
     "policy_id" : "OTHER",
     "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/docs/review-orchestration.md",
-    "line" : 124,
-    "category" : "EVIDENCE_TRUST_UNENFORCED",
-    "description" : "The documentation says a passing cited test does not replace a code owner's review of a HIGH or CRITICAL fix, but code ownership does not cover src/main, so a src/main fix for a HIGH finding merges with a passing, possibly forged, cited test and no required code-owner review. The protection depends on reviewers following the documentation.",
-    "recommendation" : "Optionally enforce this: list the HIGH and CRITICAL findings closed by test evidence in the gate summary, or require a maintainer approval comment for them.",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/GuardrailsRegistryTest.java",
+    "line" : 225,
+    "category" : "INCOMPLETE_CONFIGURATION_PIN",
+    "description" : "The test bounds intervalMax but checks only count >= 6, with no upper bound. The worst-case wait per request is about count x intervalMax. With count=50 the test passed (exit 0), but one rate-limited request could then wait about 50 minutes, longer than every Maven CI job. The assertion message 'a Retry-After cannot outlast the CI job' therefore holds only while count stays small.",
+    "recommendation" : "Also bound count, or assert count x intervalMax below the shortest Maven job budget (the 15-minute SBOM job), for example <= 10 minutes.",
     "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/pom.xml",
-    "line" : 165,
-    "category" : "BUILD_CONTRACT_UNGUARDED",
-    "description" : "Evidence runs need every Maven project with src/test/java to set <reportsDirectory>${surefire.reportsDirectory}</reportsDirectory>. If a POM edit or a new module drops the wiring, the gate reports its cited tests as 'did not run'. That fails closed (a false block, not a bypass), and nothing checks that the wiring is present.",
-    "recommendation" : "Add a check in scripts/validate-configurations.py, or a TestEvidenceTest case, that every pom.xml next to src/test/java (examples excluded) sets Surefire reportsDirectory from ${surefire.reportsDirectory}.",
-    "verification" : {
-      "type" : "static-rule",
+      "type" : "unit-test",
       "status" : "required"
     }
   } ],
-  "unverified_areas" : [ "That 9000827ccba6bdab643e8b6fd33ac0654aef8333 is the commit for actions/download-artifact tag v8.0.2, and its CVE, licence and provenance (no network)", "That download-artifact v8 reads artifacts from upload-artifact v7, including on 're-run failed jobs' with overwrite: true (expected; not run)", "setup-java v6.3.0 cache semantics and GitHub's PR-ref cache scoping (documented behaviour assumed)", "Runtimes of the SBOM, CodeQL and Review coverage jobs without a Maven cache (author reports 33 s and 79 s with a cache against limits of 15 and 30 minutes; uncached runs not observed)", "./mvnw -B clean verify and python3 -I scripts/test_validate_configurations.py passing at 7e08f76 (not run)", "Whether rule 10's markers match every verdict job, for example a dependency-review or gitleaks job that resolves Maven artifacts (only the SBOM and CodeQL jobs were checked)", "A real two-job Review run on GitHub Actions (not observed)", "A project generated by scripts/new-java-project.sh (enterprise level) verifying with these workflows (not observed)", "The claim that Surefire 3.6.1 ignores -Dsurefire.reportsDirectory without the POM wiring (not checked against the plugin descriptor)", "That no declared dependency jar contains classes in the example.guardrails package (jar contents not inspected)" ],
+  "unverified_areas" : [ "Did not run the review gate (tools/review/review.sh gate) on this merge. That no floor is reported is inferred from reading QualityFloors and ReviewCli and from guardrails.yaml being unchanged, not observed in a gate run.", "Did not review the content of PR #48 itself (QualityFloors, Approvals, ReviewCli), only whether it interacts with this change.", "Did not inspect the merged .reviews/ records beyond confirming they are excluded from the comparison; the recorder rebinds them.", "Did not reproduce the local 429 server. I did not check the author's log ('Retrying in 1000 ms ... capped at max value') or the zero PMD requests with xdoc. The cap behaviour matches the disassembled resolver 2.0.26 ResolverServiceUnavailableRetryStrategy (Retry-After or interval x n, then capped at intervalMax).", "Whether Maven Central sends Retry-After on 429 was not checked (no network). The 360 s bound holds either way.", "Did not run the reference order-service's full verify (its tests need Docker and Testcontainers). Only an offline compile pmd:check was run there.", "Did not run the framework validator or the 54 script tests the author reports.", "Did not check code-owner approval for the protected paths (.mvn/, pom.xml, src/test/)." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "7e08f76bfe05327258d748a92022d02878824a40",
-    "base" : "6c02b2302932b23d6cb614765a4c32a7c344f6ab",
-    "diff_fingerprint" : "sha256:abb95b2c9c5d0d87d0ce70f334ff5de105a3036207d72ff385738a19c9c6d9ec",
-    "recorded_at" : "2026-12-01T14:17:31.423304Z"
+    "commit" : "6312c97b5c7a72cd481fa5dc176a90b810d4ca75",
+    "base" : "f84fb6c6c3c2de7b8fa35b1e1fefced582c1f6f1",
+    "diff_fingerprint" : "sha256:38ec07e877ac0cc78eb94a9912dd6a30028b5c825414b39fddd2a5c866110db2",
+    "recorded_at" : "2026-12-11T15:28:40.260673Z"
   }
 }
