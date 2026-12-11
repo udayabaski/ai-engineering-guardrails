@@ -117,8 +117,10 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 - Maven Central rate limits (HTTP 429) no longer fail the build as easily. PMD renders its report
   as a plain file (`outputFormat` xdoc) instead of a site page, so it no longer looks up the parent
   POM's site descriptor, a file Maven Central does not have: a 429 on that lookup failed the
-  Quality job twice on the demo project. `.mvn/maven.config` raises Maven's own retries for 429 and
-  503 from 3 to 6, 10 seconds apart and growing, with no change of repository. Reproduced and
+  Quality job twice on the demo project. `.mvn/maven.config` raises Maven's own retries for the
+  resolver's retryable statuses, 429 among them, from 3 to 6 on the same repository: 10, 20, 30
+  seconds and so on, each wait (including one a Retry-After header asks for) capped at 60 seconds,
+  so one request gives up after at most 6 minutes of waiting rather than the default cap's 30. Reproduced and
   verified against a local server that answers every request with 429.
 - Enforcing the route: the docs said to set the code-owner ruleset's approval count to 0 under
   enforce. A test showed GitHub then stops requiring code-owner review, so the count stays at 1. The

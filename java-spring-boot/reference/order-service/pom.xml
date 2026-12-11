@@ -271,6 +271,9 @@
         <configuration>
           <rulesets><ruleset>${project.basedir}/../../config/pmd/ruleset.xml</ruleset></rulesets>
           <failOnViolation>true</failOnViolation>
+          <!-- A plain report file, not a site page: no lookup of the parent POM's site descriptor, which
+               a rate-limited (HTTP 429) Maven Central turned into a failed build. -->
+          <outputFormat>xdoc</outputFormat>
         </configuration>
         <executions>
           <execution><phase>verify</phase><goals><goal>check</goal></goals></execution>
