@@ -755,6 +755,70 @@ class ReviewHarnessTest {
         .isEqualTo(1);
   }
 
+  /**
+   * Lowering a floor in pom.xml and guardrails.yaml together passes every test; the gate compares
+   * the registry with the merge base and blocks, however the reviews decide, until a maintainer
+   * approves that floor for this diff.
+   */
+  @Test
+  void aLoweredQualityFloorBlocksUntilAMaintainerApprovesIt(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Files.createDirectories(repo.resolve("docs"));
+    Path registry = repo.resolve("guardrails.yaml");
+    Files.copy(Path.of("guardrails.yaml"), registry);
+    Files.copy(
+        Path.of("docs/review-result.schema.json"), repo.resolve("docs/review-result.schema.json"));
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    String yaml = Files.readString(registry);
+    String lowered = yaml.replaceFirst("(?m)^(    branch: )\\d+$", "$150");
+    assertThat(lowered).as("the registry has a branch floor to lower").isNotEqualTo(yaml);
+    commit(git, registry, lowered);
+
+    ReviewCli.Env env = env(repo, (p, tests, reports, log, timeout) -> {}, "");
+    Plan plan =
+        new ReviewPlan(ReviewCli.registry(repo))
+            .classify(Git.parse(git.diff(git.mergeBase("main"))));
+    for (String reviewer : plan.reviewers().keySet()) {
+      assertThat(
+              ReviewCli.run(
+                  repo,
+                  new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                  json(review(reviewer, "APPROVED")),
+                  env))
+          .isZero();
+    }
+    String fingerprint = Git.fingerprint(git.diff(git.mergeBase("main")));
+    String[] gate = {"gate", "--base", "main"};
+
+    assertThat(ReviewCli.run(repo, gate, empty(), env))
+        .as("every reviewer approved, but the floor went down")
+        .isEqualTo(1);
+    String approval =
+        comment(
+            "maintainer",
+            Approvals.comment(fingerprint, Approvals.floor("quality.coverage.branch")),
+            "2026-11-28T00:00:00Z",
+            "2026-11-28T00:00:00Z");
+    assertThat(
+            ReviewCli.run(
+                repo,
+                gate,
+                empty(),
+                env(
+                    repo,
+                    (p, t, r, l, d) -> {},
+                    approval.replace(fingerprint, "sha256:" + "0".repeat(64)))))
+        .as("the approval names another diff")
+        .isEqualTo(1);
+    assertThat(ReviewCli.run(repo, gate, empty(), env(repo, (p, t, r, l, d) -> {}, approval)))
+        .as("a maintainer approved lowering this floor for this diff")
+        .isZero();
+  }
+
   @Test
   void thePolicyCommandChecksTheRouteAndHonoursTheMode(@TempDir Path repo) throws Exception {
     Git git = new Git(repo);

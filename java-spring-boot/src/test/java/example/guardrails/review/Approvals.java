@@ -9,14 +9,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A maintainer's decisions that the gate cannot make: resolving an escalation, or accepting the
- * risk of a HIGH or CRITICAL finding set aside as not-applicable. Each is a pull request comment by
- * someone with admin or maintain permission who is not the pull request author, naming the exact
- * diff it approves:
+ * A maintainer's decisions that the gate cannot make: resolving an escalation, accepting the risk
+ * of a HIGH or CRITICAL finding set aside as not-applicable, or lowering a quality floor ({@link
+ * QualityFloors}). Each is a pull request comment by someone with admin or maintain permission who
+ * is not the pull request author, naming the exact diff it approves:
  *
  * <pre>
  *   /approve-review sha256:&lt;diff fingerprint&gt; escalation &lt;reviewer&gt;
  *   /approve-review sha256:&lt;diff fingerprint&gt; finding &lt;file&gt;:&lt;line&gt; &lt;CATEGORY&gt;
+ *   /approve-review sha256:&lt;diff fingerprint&gt; floor quality.&lt;floor&gt;
  * </pre>
  *
  * Text after the approval line (a reason) is kept in the comment, not parsed. Any change to the
@@ -26,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 final class Approvals {
   private static final Pattern LINE =
       Pattern.compile(
-          "^/approve-review\\s+(sha256:[0-9a-f]{64})\\s+(escalation\\s+(\\S+)|finding\\s+(\\S+:\\d+\\s+[A-Z0-9_]+))\\s*$",
+          "^/approve-review\\s+(sha256:[0-9a-f]{64})\\s+(escalation\\s+(\\S+)|finding\\s+(\\S+:\\d+\\s+[A-Z0-9_]+)|floor\\s+(quality(?:\\.[a-z_]+)+))\\s*$",
           Pattern.MULTILINE);
 
   private Approvals() {}
@@ -39,6 +40,13 @@ final class Approvals {
   /** The approval key for a finding ({@code file:line CATEGORY}). */
   static String finding(String key) {
     return "finding " + key;
+  }
+
+  /**
+   * The approval key for lowering the quality floor {@code key} ({@code quality.coverage.line}).
+   */
+  static String floor(String key) {
+    return "floor " + key;
   }
 
   /** The comment line that approves {@code key} for the diff with {@code fingerprint}. */
@@ -86,7 +94,9 @@ final class Approvals {
           approved.putIfAbsent(
               m.group(3) != null
                   ? escalation(m.group(3))
-                  : finding(m.group(4).replaceAll("\\s+", " ")),
+                  : m.group(4) != null
+                      ? finding(m.group(4).replaceAll("\\s+", " "))
+                      : floor(m.group(5)),
               author);
         }
       }
