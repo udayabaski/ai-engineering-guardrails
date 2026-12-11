@@ -131,6 +131,14 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   Test-only changes are `low` (one human) instead of needing no review.
 
 ### Fixed
+- `tools/fetch-maven.sh`'s retry from the mirror never helped the caller. The wrapper installs Maven
+  in a directory named after a hash of the download URL, so the copy from the mirror landed beside
+  the one a plain `./mvnw` looks for, and the caller's next `./mvnw` (review.sh, the CodeQL and SBOM
+  builds) downloaded from Maven Central again: on ai-guardrails-lab/order-service#9 Central failed
+  both times and Review coverage failed twice. After a try from the mirror succeeds, the script now
+  links the plain directory to that copy and runs a plain `./mvnw` once to show it finds it, or
+  fails. The tests run the real `mvnw` with a stub `wget`; the earlier ones used a stub `mvnw` that
+  could not show where Maven is installed.
 - Maven Central rate limits (HTTP 429) no longer fail the build as easily. PMD renders its report
   as a plain file (`outputFormat` xdoc) instead of a site page, so it no longer looks up the parent
   POM's site descriptor, a file Maven Central does not have: a 429 on that lookup failed the
