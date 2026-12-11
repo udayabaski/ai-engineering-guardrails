@@ -239,8 +239,14 @@ review jobs do not run there (no review event to judge); the route was enforced 
 itself, at its head commit. A request for changes after a pull request joined the queue fails its
 own check, but whether that removes it from the queue is GitHub's behaviour and is not verified: the
 test needs a reviewer other than the author. Until it is, treat the window between queueing and
-merging as open. Add a `merge_queue` rule to the ruleset, keep
-"Engineering Guardrails Gate" as the required check, and set `check_response_timeout_minutes` above
+merging as open. Put the `merge_queue` rule in a ruleset of its own, not in the one that requires
+the gate: with the queue in a ruleset nobody may bypass, a sole maintainer cannot merge a code-owned
+change at all (the queue waits for the code-owner approval they cannot give themselves, and an admin
+merge is refused with "Changes must be made through the merge queue"). Give the queue ruleset an
+admin bypass for pull requests if the team has a single maintainer, and leave the gate's ruleset with
+no bypass: a bypass lifts only the ruleset that lists it, so an admin merge still needs a green gate
+on an up-to-date branch and skips only the queue's second run. Keep "Engineering Guardrails Gate" as
+the required check, and set `check_response_timeout_minutes` above
 the longest `timeout-minutes` of a job the gate waits for (the framework's jobs allow from 30 to 60
 minutes, so a value above 60 covers them all). A slower run drops the pull request from the queue. Each queue entry runs the whole CI again.
 
