@@ -114,6 +114,9 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   Test-only changes are `low` (one human) instead of needing no review.
 
 ### Fixed
+- A project that switched to `policy_mode: enforce`, as review-orchestration.md describes, failed
+  three of its own tests: they read the project's `guardrails.yaml` and expected advisory mode. They
+  now set the mode they test (found upgrading the demo project to enforce).
 - `tools/fetch-maven.sh` downloads its second and third tries from Google's mirror of Maven Central
   (`maven-central.storage-download.googleapis.com`): Maven Central answered every try with HTTP 429
   on #43 and #44. The wrapper still checks the pinned SHA-256. A `MVNW_REPOURL` the caller set is

@@ -77,9 +77,15 @@ class PullRequestStatusTest {
   void theModeDecidesWhetherTheCommentSaysAdvisory() {
     Plan plan = classify(new ChangedFile("go.txt", List.of("x"), 1));
     String advisory = "The risk policy is in advisory mode";
-    assertThat(comment(plan)).as("this repository's registry").contains(advisory);
+    // Each mode set explicitly, whatever this project's own guardrails.yaml says.
+    String yaml = read("guardrails.yaml");
+    assertThat(yaml).containsPattern("(?m)^  policy_mode: (advisory|enforce)$");
+    JsonNode advise =
+        registry(yaml.replaceAll("(?m)^  policy_mode: \\w+$", "  policy_mode: advisory"));
     JsonNode enforce =
-        registry(read("guardrails.yaml").replace("policy_mode: advisory", "policy_mode: enforce"));
+        registry(yaml.replaceAll("(?m)^  policy_mode: \\w+$", "  policy_mode: enforce"));
+    assertThat(PullRequestStatus.comment(plan, new RiskPolicy(advise).route(plan)))
+        .contains(advisory);
     assertThat(PullRequestStatus.comment(plan, new RiskPolicy(enforce).route(plan)))
         .doesNotContain(advisory);
   }

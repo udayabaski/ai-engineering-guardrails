@@ -763,7 +763,7 @@ class ReviewHarnessTest {
     Files.writeString(
         repo.resolve("guardrails.yaml"),
         Files.readString(Path.of("guardrails.yaml"))
-            .replace("policy_mode: advisory", "policy_mode: enforce"));
+            .replaceAll("(?m)^  policy_mode: \\w+$", "  policy_mode: enforce"));
     Path service = repo.resolve("src/main/java/a/service/Orders.java");
     Files.createDirectories(service.getParent());
     Files.writeString(service, "class Orders {}\n");
@@ -829,8 +829,11 @@ class ReviewHarnessTest {
     Path pr = Files.createDirectories(dir.resolve("pr"));
     Git git = new Git(pr);
     assumeTrue(gitAvailable(git), "git is required");
-    String registry = Files.readString(Path.of("guardrails.yaml"));
-    assertThat(registry).contains("policy_mode: advisory");
+    // The pull request's own registry advises, whatever this project's guardrails.yaml says.
+    String registry =
+        Files.readString(Path.of("guardrails.yaml"))
+            .replaceAll("(?m)^  policy_mode: \\w+$", "  policy_mode: advisory");
+    assertThat(registry).contains("  policy_mode: advisory");
     Files.writeString(
         trusted.resolve("guardrails.yaml"),
         registry.replace("policy_mode: advisory", "policy_mode: enforce"));
