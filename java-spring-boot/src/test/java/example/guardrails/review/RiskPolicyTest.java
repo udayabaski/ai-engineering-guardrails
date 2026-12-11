@@ -69,8 +69,16 @@ class RiskPolicyTest {
 
   /** The registry with policy_mode set to enforce. */
   private static RiskPolicy enforcing() {
+    return withMode("enforce");
+  }
+
+  /**
+   * The registry with the given policy_mode, whatever this project's own guardrails.yaml says: a
+   * project that switches to enforce keeps passing its tests.
+   */
+  private static RiskPolicy withMode(String mode) {
     JsonNode copy = REGISTRY.deepCopy();
-    ((ObjectNode) copy.at("/review")).put("policy_mode", "enforce");
+    ((ObjectNode) copy.at("/review")).put("policy_mode", mode);
     return new RiskPolicy(copy);
   }
 
@@ -412,7 +420,7 @@ class RiskPolicyTest {
 
     @Test
     void advisoryModeReportsWhatIsMissingButPasses() {
-      Result result = new RiskPolicy(REGISTRY).check(high, "", "author", HEAD, "", Path.of("."));
+      Result result = withMode("advisory").check(high, "", "author", HEAD, "", Path.of("."));
       assertThat(result.route().enforce()).isFalse();
       assertThat(result.missing()).isNotEmpty();
       assertThat(result.passed()).isTrue();
