@@ -1,6 +1,7 @@
 package example.guardrails.review;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import example.guardrails.SchemaValidator;
@@ -21,6 +22,8 @@ import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -753,6 +756,112 @@ class ReviewHarnessTest {
     assertThat(ReviewCli.run(repo, gate, empty(), env))
         .as("code changed after review")
         .isEqualTo(1);
+  }
+
+  /**
+   * Lowering a floor in pom.xml and guardrails.yaml together passes every test; the gate compares
+   * the registry with the merge base and blocks, however the reviews decide, until a maintainer
+   * approves each lowered floor for this diff. Also in a project in a subdirectory (a monorepo).
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"", "services/orders"})
+  void aLoweredQualityFloorBlocksUntilAMaintainerApprovesIt(String subdirectory, @TempDir Path root)
+      throws Exception {
+    Git rootGit = new Git(root);
+    assumeTrue(gitAvailable(rootGit), "git is required");
+    Path repo = subdirectory.isEmpty() ? root : root.resolve(subdirectory);
+    Files.createDirectories(repo.resolve("docs"));
+    Path registry = repo.resolve("guardrails.yaml");
+    Files.copy(Path.of("guardrails.yaml"), registry);
+    Files.copy(
+        Path.of("docs/review-result.schema.json"), repo.resolve("docs/review-result.schema.json"));
+    rootGit.run("init", "-q", "-b", "main");
+    rootGit.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    rootGit.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    rootGit.run("checkout", "-q", "-b", "feature");
+    Git git = new Git(repo);
+    String yaml = Files.readString(registry);
+    String lowered =
+        yaml.replaceFirst("(?m)^(    branch: )\\d+$", "$150")
+            .replaceFirst("(?m)^(    line: )\\d+$", "$160");
+    assertThat(lowered)
+        .as("the registry has line and branch floors to lower")
+        .doesNotContain("    branch: 70")
+        .contains("    branch: 50", "    line: 60");
+    commit(git, registry, lowered);
+
+    ReviewCli.Env env = env(repo, (p, tests, reports, log, timeout) -> {}, "");
+    Plan plan =
+        new ReviewPlan(ReviewCli.registry(repo))
+            .classify(Git.parse(git.diff(git.mergeBase("main"))));
+    for (String reviewer : plan.reviewers().keySet()) {
+      assertThat(
+              ReviewCli.run(
+                  repo,
+                  new String[] {"record", "--reviewer", reviewer, "--base", "main"},
+                  json(review(reviewer, "APPROVED")),
+                  env))
+          .isZero();
+    }
+    String fingerprint = Git.fingerprint(git.diff(git.mergeBase("main")));
+    String[] gate = {"gate", "--base", "main"};
+    String branch = floorApproval(fingerprint, "quality.coverage.branch");
+    String line = floorApproval(fingerprint, "quality.coverage.line");
+
+    assertThat(ReviewCli.run(repo, gate, empty(), env))
+        .as("every reviewer approved, but two floors went down")
+        .isEqualTo(1);
+    assertThat(ReviewCli.run(repo, gate, empty(), env(repo, (p, t, r, l, d) -> {}, branch)))
+        .as("one lowered floor approved, the other not")
+        .isEqualTo(1);
+    String both = branch + "\n" + line;
+    assertThat(
+            ReviewCli.run(
+                repo,
+                gate,
+                empty(),
+                env(
+                    repo,
+                    (p, t, r, l, d) -> {},
+                    both.replace(fingerprint, "sha256:" + "0".repeat(64)))))
+        .as("the approvals name another diff")
+        .isEqualTo(1);
+    assertThat(ReviewCli.run(repo, gate, empty(), env(repo, (p, t, r, l, d) -> {}, both)))
+        .as("a maintainer approved lowering each floor for this diff")
+        .isZero();
+  }
+
+  /** The base registry decides the floors: one that does not parse fails the gate, closed. */
+  @Test
+  void anUnreadableBaseRegistryFailsTheGate(@TempDir Path repo) throws Exception {
+    Git git = new Git(repo);
+    assumeTrue(gitAvailable(git), "git is required");
+    Files.createDirectories(repo.resolve("docs"));
+    Path registry = repo.resolve("guardrails.yaml");
+    Files.writeString(registry, "quality: [unclosed\n");
+    Files.copy(
+        Path.of("docs/review-result.schema.json"), repo.resolve("docs/review-result.schema.json"));
+    git.run("init", "-q", "-b", "main");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", "-A");
+    git.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base");
+    git.run("checkout", "-q", "-b", "feature");
+    commit(git, registry, Files.readString(Path.of("guardrails.yaml")));
+
+    assertThatThrownBy(() ->
+            ReviewCli.run(
+                repo,
+                new String[] {"gate", "--base", "main"},
+                empty(),
+                env(repo, (p, t, r, l, d) -> {}, "")))
+        .isInstanceOf(RuntimeException.class);
+  }
+
+  private static String floorApproval(String fingerprint, String floor) {
+    return comment(
+        "maintainer",
+        Approvals.comment(fingerprint, Approvals.floor(floor)),
+        "2026-11-28T00:00:00Z",
+        "2026-11-28T00:00:00Z");
   }
 
   @Test

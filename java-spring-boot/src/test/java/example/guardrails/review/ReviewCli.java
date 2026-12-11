@@ -210,7 +210,15 @@ public final class ReviewCli {
       }
       case "gate" -> {
         String dir = option(args, "--evidence-dir", "");
-        yield gate(project, registry, plan, diff, env, dir.isEmpty() ? null : Path.of(dir));
+        yield gate(
+            project,
+            git,
+            mergeBase,
+            registry,
+            plan,
+            diff,
+            env,
+            dir.isEmpty() ? null : Path.of(dir));
       }
       default -> {
         System.err.println(
@@ -351,8 +359,15 @@ public final class ReviewCli {
   }
 
   private static int gate(
-      Path project, JsonNode registry, Plan plan, String diff, Env env, @Nullable Path evidenceDir)
-      throws IOException {
+      Path project,
+      Git git,
+      String mergeBase,
+      JsonNode registry,
+      Plan plan,
+      String diff,
+      Env env,
+      @Nullable Path evidenceDir)
+      throws IOException, InterruptedException {
     Map<String, JsonNode> reviews = reviews(project);
     Set<String> policyIds = new HashSet<>();
     registry.at("/policies").forEach(p -> policyIds.add(p.get("id").asString()));
@@ -401,14 +416,44 @@ public final class ReviewCli {
             .append(safe(key))
             .append('\n'));
     decision.warnings().forEach(w -> report.append("- warning: ").append(safe(w)).append('\n'));
+    // Quality floors may only rise: compared with the merge base, whatever the reviews say.
+    List<String> floorProblems = new ArrayList<>();
+    baseRegistry(git, mergeBase)
+        .ifPresent(base -> {
+          for (String lowered : QualityFloors.lowered(base, registry)) {
+            String key = lowered.substring(0, lowered.indexOf(':'));
+            if (!approvals.containsKey(Approvals.floor(key))) {
+              floorProblems.add(
+                  "quality floor lowered, "
+                      + lowered
+                      + ": floors may only rise; a maintainer who is not the author may approve"
+                      + " it with: "
+                      + Approvals.comment(fingerprint, Approvals.floor(key)));
+            }
+          }
+        });
+    floorProblems.forEach(p -> report.append("- **blocking:** ").append(safe(p)).append('\n'));
+    boolean passed = decision.passed() && floorProblems.isEmpty();
     decision
         .problems()
         .forEach(p -> report.append("- **blocking:** ").append(safe(p)).append('\n'));
-    report.append(
-        decision.passed() ? "\nDecision: **accept**\n" : "\nDecision: **changes required**\n");
+    report.append(passed ? "\nDecision: **accept**\n" : "\nDecision: **changes required**\n");
     System.out.print(report);
     appendSummary(report, env.variables());
-    return decision.passed() ? 0 : 1;
+    return passed ? 0 : 1;
+  }
+
+  /**
+   * The registry at the merge base, if the project had one there. A registry the base does not have
+   * (a new project) has no floors to keep; one it has but that does not parse fails the gate.
+   */
+  private static Optional<JsonNode> baseRegistry(Git git, String mergeBase)
+      throws IOException, InterruptedException {
+    if (git.run("ls-tree", "--name-only", mergeBase, "--", "guardrails.yaml").isBlank()) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        YAMLMapper.builder().build().readTree(git.run("show", mergeBase + ":./guardrails.yaml")));
   }
 
   /**

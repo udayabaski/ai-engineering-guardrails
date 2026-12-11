@@ -1,14 +1,40 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Final confirmation on feat/auto-merge (origin/main...f6b2821). Mutants ran in a fresh clone (review-am-copy4); the worktree was not changed. Since 503ac3d, the only change adds an author_association check to the changes_requested clause of cancel-in-progress in all three ci.yml copies, updates the PlatformCaller.CANCEL pin and two weakenings, and edits comments, docs and changelog. CANCEL is still compared for exact equality, so any edit to the expression in any copy is refused. Two spot-check mutants that change the association list, a case the weakenings do not list, both fail the checks: MEMBER dropped from the root ci.yml, and CONTRIBUTOR added to the template ci.yml. Each is refused by validate-configurations.py or ./mvnw -o PlatformCallerTest. Baseline passes. The changed weakening now removes the whole author-checked clause, and the new one ('anyone's request for changes cancels') drops only the author check. No test was weakened. Design note, not a finding: the association list is not the same signal as the Risk policy's collaborator role (admin/write). A MEMBER without write access can therefore still cancel a run in progress, which costs at most one extra run and cannot turn the gate green. The two LOW findings from round 2 stay as accepted follow-ups.",
-  "findings" : [ ],
-  "unverified_areas" : [ "I did not run the full framework ./mvnw verify (367 tests) or the Python unit suite this round. I ran validate-configurations.py and PlatformCallerTest offline on the baseline and the two mutants.", "I did not check in real GitHub Actions that github.event.review.author_association and fromJSON/contains evaluate as expected in the concurrency key, or that OWNER/MEMBER/COLLABORATOR matches who counts in the Risk policy.", "Two follow-ups accepted in round 2 remain open: the review.yml event conditions and fallback snippet are covered only by digests, and the Trivy fork-guard mutant survives.", "I did not review the docs and changelog changes for accuracy." ],
+  "summary" : "Round 2 of the framework branch feat/floor-only-rises at 5dcb36c, in a fresh clone (floor-copy2). I ran 11 mutants against QualityFloorsTest and ReviewHarnessTest (./mvnw -o); the baseline passes. Both MEDIUM findings from round 1 are fixed. The 'any floor approval unblocks all' mutant now fails the end-to-end test (line and branch lowered, only branch approved, exit 1), and so does ls-tree --full-tree (the test is parameterized over the root and services/orders). The round-1 LOWs are fixed too: flagging any SpotBugs change, skipping an unknown base effort, and skipping an unparsable base registry (a try/catch that returns empty) each fail the tests. Also failing: >= in ranked, <= in number(), and git show without './'. Three mutants survive, all LOW gaps in how base values and the SpotBugs efforts are ranked. None weakens the main guarantees: a lowered numeric floor is still caught, every approval is scoped to one floor and one diff, and the monorepo works. No test was weakened; the end-to-end test now covers more (two floors, two project locations).",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/QualityFloorsTest.java",
+    "line" : 76,
+    "category" : "WEAK_FAIL_CLOSED_TEST",
+    "description" : "anUnreadableBaseFloorCountsAsLowered uses a quoted base line: \"80\" with head 10. Jackson coerces the text \"80\" to 80.0 in asDouble(), so 10 < 80 reports it even without the new '!was.isNumber()' clause. Changing the clause so that a non-number base is never reported on its own (was.isNumber() && !now.isNumber() || now < was) passes every test (I ran it). Under that mutant a base value that is not a number, e.g. line: eighty, has asDouble() 0, so no head value is reported. That breaks the documented 'a base value this cannot read counts as lowered'.",
+    "recommendation" : "Make the test's base value non-numeric text, or keep \"80\" with a head that is not lower. E.g. base line: \"eighty\" and head line: 10, or base \"80\" and head 80, each expecting 'quality.coverage.line' to be reported.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  }, {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/review/QualityFloors.java",
+    "line" : 27,
+    "category" : "MISSING_BOUNDARY_CASE",
+    "description" : "Two effort-rank mutants pass every test (I ran both). Ranking default as 2, the same as min, means Default -> Min is no longer reported. Ranking more as 0, the same as max, means Max -> More is no longer reported. The tests check Max -> Default, More -> Min, Default -> More and Default -> Max, but neither of those lowering steps.",
+    "recommendation" : "In stricterSpotBugsSettingsAreNotLowered or everyLoweredFloorIsReported, add Default -> Min and Max -> More, each expected to be reported.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "I did not run the full ./mvnw verify; I ran QualityFloorsTest and ReviewHarnessTest offline for the baseline and each mutant.", "I did not check that SpotBugs really treats Default as More, or that Max, More, Default and Min are all the efforts the spotbugs-maven-plugin version in use accepts. 'Less' is not ranked, so a Less base is reported (fail closed).", "I did not review the docs change (item 7: the rule truly holds only in platform mode) for accuracy, nor where CI's gate harness comes from.", "I did not check how approval comments are filtered for maintain or admin permission before Approvals.parse (unchanged)." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "f6b28213848453c582ed2c30cc8db34b859d5a97",
-    "base" : "a53bedb8dedb8db6b0fef6f208a3df8eee0c4a9f",
-    "diff_fingerprint" : "sha256:3dcb4fb626ffb27c17c5ef0f21515c7cc584282c59edafc2fb84194497ea0c27",
-    "recorded_at" : "2026-12-10T23:40:53.994826Z"
+    "commit" : "5dcb36c83b52eb31823d2b76bab161f6750d6f6a",
+    "base" : "e2dbccd17bdec179a08bde8c7ee27d3ba95635dd",
+    "diff_fingerprint" : "sha256:44e01a5e3614404fbb4df1ed1877e0a67641113a600a5e270a711032e13cdda4",
+    "recorded_at" : "2026-12-11T06:43:09.209863Z"
   }
 }
