@@ -203,6 +203,41 @@ class GuardrailsRegistryTest {
 
   // ---- Policies: every enforcement named in the registry exists and, where measured, works ----
 
+  /**
+   * Maven Central rate-limits CI (HTTP 429). PMD must not render a site page, which looks up the
+   * parent POM's site descriptor, and Maven must retry with a bounded wait. Dropping either keeps
+   * every other test green and brings back intermittent CI failures, so both are pinned here.
+   */
+  @Test
+  void rateLimitedDownloadsAreRetriedAndPmdNeedsNoSiteDescriptor() throws IOException {
+    for (Path pom : List.of(Path.of("pom.xml"), Path.of("reference/order-service/pom.xml"))) {
+      if (!Files.exists(pom)) {
+        continue; // a generated project has no reference service
+      }
+      String text = Files.readString(pom);
+      int pmd = text.indexOf("<artifactId>maven-pmd-plugin</artifactId>");
+      assertThat(pmd).as(pom + " configures PMD").isNotNegative();
+      assertThat(text.substring(pmd, text.indexOf("</plugin>", pmd)))
+          .as(pom + ": PMD renders a plain report, not a site page")
+          .contains("<outputFormat>xdoc</outputFormat>");
+    }
+    List<String> config = Files.readAllLines(Path.of(".mvn/maven.config"));
+    assertThat(setting(config, "count")).as("retries").isGreaterThanOrEqualTo(6);
+    assertThat(setting(config, "intervalMax"))
+        .as("each wait is capped, so a Retry-After cannot outlast the CI job")
+        .isBetween(1L, 60_000L);
+  }
+
+  private static long setting(List<String> config, String name) {
+    String prefix = "-Daether.transport.http.retryHandler." + name + "=";
+    return config.stream()
+        .map(String::strip)
+        .filter(line -> line.startsWith(prefix))
+        .mapToLong(line -> Long.parseLong(line.substring(prefix.length())))
+        .findFirst()
+        .orElse(-1L);
+  }
+
   @Test
   void everyPolicyIsEnforcedAsDeclared() throws IOException {
     String ruleset = read("config/pmd/ruleset.xml");
