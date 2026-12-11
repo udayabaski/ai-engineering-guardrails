@@ -1,14 +1,27 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Final confirmation on feat/auto-merge (origin/main...f6b2821). Mutants ran in a fresh clone (review-am-copy4); the worktree was not changed. Since 503ac3d, the only change adds an author_association check to the changes_requested clause of cancel-in-progress in all three ci.yml copies, updates the PlatformCaller.CANCEL pin and two weakenings, and edits comments, docs and changelog. CANCEL is still compared for exact equality, so any edit to the expression in any copy is refused. Two spot-check mutants that change the association list, a case the weakenings do not list, both fail the checks: MEMBER dropped from the root ci.yml, and CONTRIBUTOR added to the template ci.yml. Each is refused by validate-configurations.py or ./mvnw -o PlatformCallerTest. Baseline passes. The changed weakening now removes the whole author-checked clause, and the new one ('anyone's request for changes cancels') drops only the author check. No test was weakened. Design note, not a finding: the association list is not the same signal as the Risk policy's collaborator role (admin/write). A MEMBER without write access can therefore still cancel a run in progress, which costs at most one extra run and cannot turn the gate green. The two LOW findings from round 2 stay as accepted follow-ups.",
-  "findings" : [ ],
-  "unverified_areas" : [ "I did not run the full framework ./mvnw verify (367 tests) or the Python unit suite this round. I ran validate-configurations.py and PlatformCallerTest offline on the baseline and the two mutants.", "I did not check in real GitHub Actions that github.event.review.author_association and fromJSON/contains evaluate as expected in the concurrency key, or that OWNER/MEMBER/COLLABORATOR matches who counts in the Risk policy.", "Two follow-ups accepted in round 2 remain open: the review.yml event conditions and fallback snippet are covered only by digests, and the Trivy fork-guard mutant survives.", "I did not review the docs and changelog changes for accuracy." ],
+  "summary" : "Round 2 of the framework branch fix/maven-429 at 396ccf7, in a fresh clone (m429-copy2). The new GuardrailsRegistryTest.rateLimitedDownloadsAreRetriedAndPmdNeedsNoSiteDescriptor fails as intended when either setting is dropped. I ran 11 mutants against GuardrailsRegistryTest offline; the baseline passes. These fail the test: outputFormat removed from the root pom.xml; outputFormat removed from reference/order-service/pom.xml; outputFormat changed to html; the retryHandler.count line removed; count=3; the intervalMax line removed; intervalMax=600000; .mvn/maven.config deleted. Two survive, both LOW: outputFormat wrapped in an XML comment, and the retryHandler.interval line removed. The plugin-block slicing (from the PMD artifactId to the next </plugin>) keeps another plugin's outputFormat from satisfying the check. The generated-project skip applies only to the reference pom, while the root pom and maven.config are always checked. My round-1 answers still hold: the PMD check fails on violations with xdoc, and only target/pmd.xml is read downstream. No test was weakened.",
+  "findings" : [ {
+    "policy_id" : "OTHER",
+    "severity" : "LOW",
+    "confidence" : "HIGH",
+    "file" : "java-spring-boot/src/test/java/example/guardrails/GuardrailsRegistryTest.java",
+    "line" : 220,
+    "category" : "SURVIVING_MUTANT",
+    "description" : "Two edits pass the new test (I ran both). (1) <outputFormat>xdoc</outputFormat> wrapped in an XML comment inside the PMD plugin block: the test only looks for the substring, so a commented-out setting still passes while PMD goes back to rendering a site page and looking up the site descriptor. (2) The -Daether.transport.http.retryHandler.interval=10000 line removed: the test checks count and intervalMax but not interval, so the first retry waits the resolver's default instead of 10 s. The first is unlikely but costs one line to close. The second only matters if a short first wait still loses to Maven Central's rate limit, and with 6 retries it is a minor loss of resilience.",
+    "recommendation" : "Remove <!-- ... --> comments from the plugin block before the contains check (e.g. replaceAll(\"(?s)<!--.*?-->\", \"\")). Optionally assert setting(config, \"interval\") >= 10_000, or a range consistent with intervalMax.",
+    "verification" : {
+      "type" : "unit-test",
+      "status" : "required"
+    }
+  } ],
+  "unverified_areas" : [ "I did not reproduce the 429 or Retry-After behaviour, or check that intervalMax caps a 600 s Retry-After. That comes from the author's local server check, and I contacted no host.", "I did not run the full ./mvnw verify or the reference service's build. I ran GuardrailsRegistryTest offline for the baseline and each mutant.", "I did not review the CHANGELOG and adoption.md updates for accuracy.", "I did not check that the reference service, built from java-spring-boot/reference/order-service with no .mvn of its own, picks up java-spring-boot/.mvn/maven.config through Maven's upward .mvn search when CI runs it. That is how Maven normally works, but I did not observe it in CI." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "f6b28213848453c582ed2c30cc8db34b859d5a97",
-    "base" : "a53bedb8dedb8db6b0fef6f208a3df8eee0c4a9f",
-    "diff_fingerprint" : "sha256:3dcb4fb626ffb27c17c5ef0f21515c7cc584282c59edafc2fb84194497ea0c27",
-    "recorded_at" : "2026-12-10T23:40:53.994826Z"
+    "commit" : "396ccf712ceb1bb4d109e170362b3dae002dfba4",
+    "base" : "e2dbccd17bdec179a08bde8c7ee27d3ba95635dd",
+    "diff_fingerprint" : "sha256:3c460307ff410f2a88a58767bc53ea13cceefc58db4cbfef7a420dcc374b94ea",
+    "recorded_at" : "2026-12-11T14:44:01.970783Z"
   }
 }
