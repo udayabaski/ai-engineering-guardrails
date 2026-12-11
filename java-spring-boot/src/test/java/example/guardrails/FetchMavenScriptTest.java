@@ -138,7 +138,8 @@ class FetchMavenScriptTest {
   /**
    * The wrapper installs Maven in a directory named after a hash of the URL it came from, so a copy
    * from the mirror is not where a plain ./mvnw looks. Without the link, the caller's next ./mvnw
-   * (review.sh, the CodeQL build) downloads from Maven Central again and fails as the first try did.
+   * (review.sh, the CodeQL build) downloads from Maven Central again and fails as the first try
+   * did.
    */
   @Test
   void theCallersPlainMvnwFindsTheCopyFromTheMirror() throws Exception {
@@ -159,7 +160,9 @@ class FetchMavenScriptTest {
     assertThat(Files.readAllLines(stub.resolve("calls"))).containsExactly("mvn -B -q --version");
   }
 
-  /** A plain ./mvnw that still cannot run Maven fails the script, rather than the caller's build. */
+  /**
+   * A plain ./mvnw that still cannot run Maven fails the script, rather than the caller's build.
+   */
   @Test
   void failsWhenAPlainMvnwStillCannotRunTheCopy() throws Exception {
     Wrapper wrapper = realWrapper();
@@ -167,7 +170,8 @@ class FetchMavenScriptTest {
     Files.createDirectories(wrapper.plainHome());
     Run run = run(0, true);
     assertThat(run.exit()).as(run.log()).isEqualTo(1);
-    assertThat(run.log()).contains("Maven came from " + MIRROR + ", but a plain ./mvnw does not find it");
+    assertThat(run.log())
+        .contains("Maven came from " + MIRROR + ", but a plain ./mvnw does not find it");
     assertThat(Files.isSymbolicLink(wrapper.plainHome())).isFalse();
   }
 
@@ -218,7 +222,20 @@ class FetchMavenScriptTest {
             "wget " + CENTRAL_ZIP, "sleep 20", "mvn -B -q --version", "mvn -B -q --version");
   }
 
-  /** A repository the caller set is where its own ./mvnw looks too: nothing to link, no extra run. */
+  /** A link an earlier run left at the plain directory, whose copy is gone, is replaced. */
+  @Test
+  void aDanglingLinkAtThePlainDirectoryIsReplaced() throws Exception {
+    Wrapper wrapper = realWrapper();
+    Files.createDirectories(wrapper.plainHome().getParent());
+    Files.createSymbolicLink(wrapper.plainHome(), dir.resolve("gone"));
+    Run run = run(0, true);
+    assertThat(run.exit()).as(run.log()).isZero();
+    assertThat(Files.readSymbolicLink(wrapper.plainHome())).isEqualTo(wrapper.mirrorHome());
+  }
+
+  /**
+   * A repository the caller set is where its own ./mvnw looks too: nothing to link, no extra run.
+   */
   @Test
   void aCopyFromTheCallersRepositoryNeedsNoLink() throws Exception {
     String own = "https://repo.example.invalid/maven2";
@@ -233,12 +250,21 @@ class FetchMavenScriptTest {
             "mvnw -B -q --version verbose=true repo=" + own);
   }
 
-  /** The real mvnw and its properties, a stub wget that fails, and a copy of Maven as if from the mirror. */
+  /**
+   * The real mvnw and its properties, a stub wget that fails, and a copy of Maven as if from the
+   * mirror.
+   */
   private record Wrapper(Path mirrorHome, Path plainHome) {}
 
   private Wrapper realWrapper() throws Exception {
     List<String> tools = List.of("uname", "basename", "tr", "mktemp", "mkdir", "rm", "ln", "unzip");
-    assumeTrue(tools.stream().allMatch(FetchMavenScriptTest::available), String.join(", ", tools));
+    List<String> missing = tools.stream().filter(tool -> !available(tool)).toList();
+    // On a developer machine a missing tool skips these tests; on CI it fails them, so the only
+    // tests that run the real wrapper cannot quietly stop running.
+    if (System.getenv("CI") != null) {
+      assertThat(missing).as("tools the real-wrapper tests need on CI").isEmpty();
+    }
+    assumeTrue(missing.isEmpty(), "missing " + missing);
     Files.copy(Path.of("mvnw"), project.resolve("mvnw"), StandardCopyOption.REPLACE_EXISTING);
     Path props = Path.of(".mvn/wrapper/maven-wrapper.properties");
     Files.createDirectories(project.resolve(props).getParent());
@@ -274,7 +300,8 @@ class FetchMavenScriptTest {
   }
 
   private void environment(ProcessBuilder pb, String repoUrl) {
-    // Only the stubs and the tools the scripts need: no real sleep, timeout or download can be reached.
+    // Only the stubs and the tools the scripts need: no real sleep, timeout or download can be
+    // reached.
     pb.environment().put("PATH", bin.toString());
     pb.environment().put("STUB", stub.toString());
     pb.environment().put("MAVEN_USER_HOME", dir.resolve("m2").toString());

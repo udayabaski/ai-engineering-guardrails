@@ -59,6 +59,10 @@ link_plain_install() {
     echo "fetch-maven: the copy from $1 is not at $from" >&2
     return 1
   fi
+  # A link left by an earlier run whose copy is gone points nowhere: replace it rather than fail.
+  if [[ -L $to && ! -e $to ]]; then
+    rm -f "$to"
+  fi
   [[ -e $to ]] || ln -s "$from" "$to"
 }
 
