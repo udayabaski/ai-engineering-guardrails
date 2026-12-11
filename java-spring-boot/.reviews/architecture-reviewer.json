@@ -1,40 +1,14 @@
 {
   "reviewer" : "architecture-reviewer",
   "status" : "completed",
-  "summary" : "Delta 8f620a7 adds a package-private constructor to OrderCacheEvictions so tests can pass the retry delay used after an unexpected sweep failure. The public constructor is marked @Autowired and passes MAX_BACK_OFF (30 s). The test uses 100 ms, and test-only orders.cache.bypass-for drops from 3 s to 2 s. Production behaviour does not change: Spring picks the @Autowired public constructor, sweep() falls back to the same 30 s as before, and the bean's public API and package structure are unchanged. Constructor injection is preserved, so the CONSTRUCTOR_INJECTION_ONLY / ARCH-001 rule is still met. anUnexpectedErrorDoesNotStopEvictions still fails if the finally-based rescheduling is removed, because the later key would never be evicted. Only that test's wait bound changed. One LOW hypothesis: the shorter bypass window narrows the timing margin in one integration test. Follow-ups listed in the round-6 summary are still LOW and are not repeated.",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "LOW",
-    "file" : "java-spring-boot/reference/order-service/src/test/resources/application-test.properties",
-    "line" : 9,
-    "category" : "TEST_TIMING_MARGIN",
-    "description" : "OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown asserts that cache 'get' errors rose by exactly 1 while Redis is paused. The bypass window now starts at the first degrade and lasts 2 s instead of 3 s. If the rest of the first read plus the five timed reads take longer than about 2 s on a slow CI runner, the bypass ends mid-loop. The next read then probes Redis again, waits the 500 ms timeout and records a second 'get' error, and the test fails (flaky) with no defect in the code. The test's own bound is 'under 2 s' for the five reads, so it now equals the bypass window and leaves no slack.",
-    "recommendation" : "Keep bypass-for comfortably above the loop's 2 s assertion bound (for example 2.5 s), or lower the loop's bound, so the two do not coincide. Alternatively inject a controllable Clock into CacheErrorPolicy in that test instead of relying on wall time.",
-    "verification" : {
-      "type" : "integration-test",
-      "status" : "not-applicable"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "MEDIUM",
-    "file" : "java-spring-boot/reference/order-service/src/main/java/example/orders/service/OrderCacheEvictions.java",
-    "line" : 73,
-    "category" : "TEST_ONLY_CONSTRUCTOR",
-    "description" : "The 4-argument constructor exists only for tests. No test covers the production wiring, which uses the @Autowired 3-argument constructor with a 30 s delay after an unexpected failure. If someone later changes the delegated value, or removes @Autowired so Spring cannot choose between the two constructors, the unit tests still pass. Only context startup would catch the missing @Autowired, and nothing pins the value. This is a design preference rather than a defect.",
-    "recommendation" : "Optional: give the delay a name (for example a static final AFTER_UNEXPECTED_FAILURE = MAX_BACK_OFF) so its meaning is clear at the call site. Rely on the existing Spring context tests to cover constructor selection.",
-    "verification" : {
-      "type" : "manual",
-      "status" : "not-applicable"
-    }
-  } ],
-  "unverified_areas" : [ "Did not run ./mvnw -B clean verify (author reports it passing with 88 tests) or the seeded-defect harness; could not confirm the CI seeded-defect job now finishes within its 60-minute limit.", "Did not measure how long OrderCacheTest.readsFallBackToTheDatabaseWhileRedisIsDown takes on CI, so the timing-margin hypothesis is unconfirmed.", "Did not observe Spring constructor selection at runtime; relied on @Autowired on the public constructor and the reported passing integration tests.", "Rest of the diff (63 files) was not re-reviewed beyond what the delta touches; relied on the round-7 approval of 00e5d71." ],
+  "summary" : "Round 3, framework repository, feat/code-reviewer at 289936a: a merge of main (f84fb6c, PR #48, quality floors may only rise) into d207834, which I approved in round 2. Reviewed in a fresh clone. SAME CHANGE: excluding .reviews, the added and removed lines of 'git diff f84fb6c 289936a' are identical to those of 'git diff e2dbccd d207834', with the same 18 files and 404 insertions and 225 deletions. e2dbccd is an ancestor of f84fb6c, and both CHANGELOG entries are kept (code-reviewer, then quality floors). INTERACTION WITH #48: the two rules are orthogonal and compose conjunctively. QualityFloors.lowered reads only /quality/* (line and branch coverage, mutation, SpotBugs threshold and effort), while production_code lives under /review/triggers, and this branch changes no floor. In ReviewCli.gate the floor check compares the merge-base registry with the pull request's registry regardless of the plan or the reviews. The gate has no early return before it, so it applies even when no reviewer is required. The result is passed = decision.passed() && floorProblems.isEmpty(). A code-reviewer APPROVED, or any reviewer's approval, therefore cannot waive a lowered floor, and a floor approval cannot stand in for a missing or blocking code-reviewer review. Approval keys are separate namespaces ('floor quality.*' vs 'escalation <reviewer>' / 'finding ...' in Approvals), so a maintainer's escalation approval for code-reviewer cannot approve a floor, and the reverse is also true. A pull request that lowers a floor and touches src/main needs both a current code-reviewer review and the floor approval. A floor-only change (guardrails.yaml or pom.xml, not src/main) does not require code-reviewer and is still blocked by the floor check and routed critical. Both checks read the pull request's own registry in Review coverage. The independent review still plans from the base registry, which is unaffected by #48. Run offline at 289936a, all of these pass: ReviewHarnessTest 63 (including #48's floor tests next to the code-reviewer requirement), IndependentReviewTest 44, QualityFloorsTest 7, RoutingEvaluationTest 14, GuardrailsRegistryTest 8, AssistantCompatibilityTest 5. Round-2 approval confirmed.",
+  "findings" : [ ],
+  "unverified_areas" : [ "The full './mvnw -B clean verify' and scripts/validate-configurations.py were not run on the merge. Only the test classes listed in the summary were run, offline. The coordinator's report that they pass was not independently confirmed.", "PR #48 itself was not re-reviewed beyond its interaction with code-reviewer: QualityFloors ranking and parsing, and the Approvals comment validation. It was reviewed and merged separately.", "CI behaviour on GitHub for the merge commit was not run.", "code-reviewer's precision remains unmeasured; the user accepted this in round 2." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "8f620a7e7006c4752218489bcee7b22edc1f4504",
-    "base" : "df0514aaca033ed62441f751b7aa99acb0b8839c",
-    "diff_fingerprint" : "sha256:e5d2a1d3973cb89703fd42b55e594bb08bc7d2a1461a181c83125c5047bc9a3b",
-    "recorded_at" : "2026-12-01T02:23:29.962113Z"
+    "commit" : "289936a27bdafe82298dcadb6bda9292cf879db4",
+    "base" : "f84fb6c6c3c2de7b8fa35b1e1fefced582c1f6f1",
+    "diff_fingerprint" : "sha256:f5767e03fb25f0123ab4ea58d90d0c439e34a1082a2c58e4edb2fefcacdb387e",
+    "recorded_at" : "2026-12-11T15:30:28.393001Z"
   }
 }

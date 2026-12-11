@@ -1,40 +1,14 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Round 2 of the framework branch feat/floor-only-rises at 5dcb36c, in a fresh clone (floor-copy2). I ran 11 mutants against QualityFloorsTest and ReviewHarnessTest (./mvnw -o); the baseline passes. Both MEDIUM findings from round 1 are fixed. The 'any floor approval unblocks all' mutant now fails the end-to-end test (line and branch lowered, only branch approved, exit 1), and so does ls-tree --full-tree (the test is parameterized over the root and services/orders). The round-1 LOWs are fixed too: flagging any SpotBugs change, skipping an unknown base effort, and skipping an unparsable base registry (a try/catch that returns empty) each fail the tests. Also failing: >= in ranked, <= in number(), and git show without './'. Three mutants survive, all LOW gaps in how base values and the SpotBugs efforts are ranked. None weakens the main guarantees: a lowered numeric floor is still caught, every approval is scoped to one floor and one diff, and the monorepo works. No test was weakened; the end-to-end test now covers more (two floors, two project locations).",
-  "findings" : [ {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/QualityFloorsTest.java",
-    "line" : 76,
-    "category" : "WEAK_FAIL_CLOSED_TEST",
-    "description" : "anUnreadableBaseFloorCountsAsLowered uses a quoted base line: \"80\" with head 10. Jackson coerces the text \"80\" to 80.0 in asDouble(), so 10 < 80 reports it even without the new '!was.isNumber()' clause. Changing the clause so that a non-number base is never reported on its own (was.isNumber() && !now.isNumber() || now < was) passes every test (I ran it). Under that mutant a base value that is not a number, e.g. line: eighty, has asDouble() 0, so no head value is reported. That breaks the documented 'a base value this cannot read counts as lowered'.",
-    "recommendation" : "Make the test's base value non-numeric text, or keep \"80\" with a head that is not lower. E.g. base line: \"eighty\" and head line: 10, or base \"80\" and head 80, each expecting 'quality.coverage.line' to be reported.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  }, {
-    "policy_id" : "OTHER",
-    "severity" : "LOW",
-    "confidence" : "HIGH",
-    "file" : "java-spring-boot/src/test/java/example/guardrails/review/QualityFloors.java",
-    "line" : 27,
-    "category" : "MISSING_BOUNDARY_CASE",
-    "description" : "Two effort-rank mutants pass every test (I ran both). Ranking default as 2, the same as min, means Default -> Min is no longer reported. Ranking more as 0, the same as max, means Max -> More is no longer reported. The tests check Max -> Default, More -> Min, Default -> More and Default -> Max, but neither of those lowering steps.",
-    "recommendation" : "In stricterSpotBugsSettingsAreNotLowered or everyLoweredFloorIsReported, add Default -> Min and Max -> More, each expected to be reported.",
-    "verification" : {
-      "type" : "unit-test",
-      "status" : "required"
-    }
-  } ],
-  "unverified_areas" : [ "I did not run the full ./mvnw verify; I ran QualityFloorsTest and ReviewHarnessTest offline for the baseline and each mutant.", "I did not check that SpotBugs really treats Default as More, or that Max, More, Default and Min are all the efforts the spotbugs-maven-plugin version in use accepts. 'Less' is not ranked, so a Less base is reported (fail closed).", "I did not review the docs change (item 7: the rule truly holds only in platform mode) for accuracy, nor where CI's gate harness comes from.", "I did not check how approval comments are filtered for maintain or admin permission before Approvals.parse (unchanged)." ],
+  "summary" : "Confirmation of the framework branch feat/code-reviewer at 289936a, the merge of origin/main f84fb6c (PR #48, the floor check) into the approved d207834. I worked in a fresh clone (cr-copy3). Excluding :(exclude,glob)**/.reviews/**, the added and removed lines of git diff f84fb6c 289936a are identical to those of git diff e2dbccd d207834. ReviewHarnessTest kept both sets of tests through the automatic merge. Its @Test/@ParameterizedTest count is 59 at the base, 61 on main (#48 added 2) and 60 on the branch (1 added), and the merge has 62 = 59 + 2 + 1, so nothing was dropped or duplicated. Still present from #48: the parameterized aLoweredQualityFloorBlocksUntilAMaintainerApprovesIt, whose loop records a review for every reviewer the plan requires and so adapts to code-reviewer. Still present from this branch: productionCodeInAnyModuleGetsTheGeneralReviewer, the production_code and code-reviewer expectations in addedAnnotationsAndPathsSelectReviewers, plainCodeIsStillLowWithOnlyTheGeneralReviewer, and the code-reviewer reviews in the gate tests. Offline, ReviewHarnessTest (63 runs), QualityFloorsTest (7), IndependentReviewTest (44), GuardrailsRegistryTest (8) and RoutingEvaluationTest (14) pass together: 136 tests, 0 failures, BUILD SUCCESS. My round-2 assessment stands, including its LOW (the 'none' case and a specialist's 'Other reviewers' line are not asserted).",
+  "findings" : [ ],
+  "unverified_areas" : [ "I did not run the full ./mvnw verify on the merge commit; the author reports it passes. I ran the five test classes above offline.", "I did not re-run the round-2 mutants on the merge commit. The diff under review is unchanged, so I rely on the round-2 results.", "I did not check the CHANGELOG.md conflict resolution beyond the coordinator's statement that both entries were kept; it is not code under test.", "The round-2 LOW finding (the 'Other reviewers' line's 'none' case and a specialist's line are not asserted) is unchanged and is left to the team." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "5dcb36c83b52eb31823d2b76bab161f6750d6f6a",
-    "base" : "e2dbccd17bdec179a08bde8c7ee27d3ba95635dd",
-    "diff_fingerprint" : "sha256:44e01a5e3614404fbb4df1ed1877e0a67641113a600a5e270a711032e13cdda4",
-    "recorded_at" : "2026-12-11T06:43:09.209863Z"
+    "commit" : "289936a27bdafe82298dcadb6bda9292cf879db4",
+    "base" : "f84fb6c6c3c2de7b8fa35b1e1fefced582c1f6f1",
+    "diff_fingerprint" : "sha256:f5767e03fb25f0123ab4ea58d90d0c439e34a1082a2c58e4edb2fefcacdb387e",
+    "recorded_at" : "2026-12-11T15:30:29.087854Z"
   }
 }
