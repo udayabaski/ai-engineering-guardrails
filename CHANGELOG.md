@@ -17,6 +17,12 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   the Review coverage gate reads the pull request's registry and does. Each independent review
   request now names the other reviewers on the change, so `code-reviewer` leaves a topic to its
   specialist when that specialist is listed.
+- Quality floors may only rise, now enforced: the review gate compares the quality floors in
+  `guardrails.yaml` (line and branch coverage, mutation score, SpotBugs threshold and effort) with
+  the merge base and blocks any lower one, whatever the reviews decide, unless a maintainer who is
+  not the author approves it for that diff (`/approve-review ... floor quality.<floor>`). Lowering
+  a floor in `pom.xml` and `guardrails.yaml` together used to pass every test (found on the demo
+  project, ai-guardrails-lab/order-service#8).
 - Enforcing the route ([review-orchestration.md](java-spring-boot/docs/review-orchestration.md#enforcing-the-route)):
   the Risk policy job judges the pull request by the base commit's `guardrails.yaml` and harness
   (`review.sh policy --project`), with the pull request's project as data, so a pull request cannot
