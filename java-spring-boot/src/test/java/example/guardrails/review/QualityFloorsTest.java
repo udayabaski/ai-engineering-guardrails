@@ -52,6 +52,39 @@ class QualityFloorsTest {
             "quality.spotbugs.effort: Max -> Default");
   }
 
+  /** Stricter SpotBugs settings raise the floor; Default and More are the same effort. */
+  @Test
+  void stricterSpotBugsSettingsAreNotLowered() {
+    JsonNode base = yaml("quality:\n  spotbugs: {threshold: High, effort: Default}\n");
+
+    assertThat(
+            QualityFloors.lowered(
+                base, yaml("quality:\n  spotbugs: {threshold: Medium, effort: More}\n")))
+        .isEmpty();
+    assertThat(
+            QualityFloors.lowered(
+                base, yaml("quality:\n  spotbugs: {threshold: Low, effort: Max}\n")))
+        .isEmpty();
+    assertThat(
+            QualityFloors.lowered(
+                yaml("quality:\n  spotbugs: {effort: More}\n"),
+                yaml("quality:\n  spotbugs: {effort: Min}\n")))
+        .containsExactly("quality.spotbugs.effort: More -> Min");
+  }
+
+  /** A base value the check cannot read fails closed: it is reported, never skipped. */
+  @Test
+  void anUnreadableBaseFloorCountsAsLowered() {
+    JsonNode base =
+        yaml("quality:\n  coverage: {line: \"80\", branch: 70}\n  spotbugs: {effort: Extreme}\n");
+    JsonNode head =
+        yaml("quality:\n  coverage: {line: 10, branch: 70}\n  spotbugs: {effort: Max}\n");
+
+    assertThat(QualityFloors.lowered(base, head))
+        .containsExactly(
+            "quality.coverage.line: 80 -> 10", "quality.spotbugs.effort: Extreme -> Max");
+  }
+
   /** Deleting a floor, or replacing it with something that is not a floor, lowers it. */
   @Test
   void aRemovedOrUnreadableFloorCountsAsLowered() {

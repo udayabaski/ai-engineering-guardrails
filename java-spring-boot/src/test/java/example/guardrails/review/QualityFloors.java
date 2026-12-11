@@ -2,6 +2,9 @@ package example.guardrails.review;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -12,14 +15,16 @@ import tools.jackson.databind.JsonNode;
  * who is not the pull request author approves it for this exact diff ({@link Approvals}).
  *
  * <p>A floor present at the base and missing from the pull request counts as lowered. A floor the
- * base does not have is new and never counts.
+ * base does not have is new and never counts. A base value this cannot read (a quoted number, an
+ * unknown SpotBugs setting) counts as lowered too: the check fails closed rather than skip it.
  */
 final class QualityFloors {
-  /** Strictest first: a SpotBugs threshold of Low reports the most bugs. */
-  private static final List<String> THRESHOLD = List.of("low", "medium", "high");
+  /** Rank of each SpotBugs threshold, strictest (lowest rank) first: Low reports the most bugs. */
+  private static final Map<String, Integer> THRESHOLD = Map.of("low", 0, "medium", 1, "high", 2);
 
-  /** Strongest first. */
-  private static final List<String> EFFORT = List.of("max", "default", "min");
+  /** Rank of each SpotBugs effort, strongest first; SpotBugs treats Default as More. */
+  private static final Map<String, Integer> EFFORT =
+      Map.of("max", 0, "more", 1, "default", 1, "min", 2);
 
   private QualityFloors() {}
 
@@ -41,24 +46,29 @@ final class QualityFloors {
 
   private static void number(JsonNode base, JsonNode head, String pointer, List<String> lowered) {
     JsonNode was = base.at(pointer);
-    if (was.isMissingNode() || !was.isNumber()) {
+    if (was.isMissingNode()) {
       return;
     }
     JsonNode now = head.at(pointer);
-    if (!now.isNumber() || now.asDouble() < was.asDouble()) {
+    if (!was.isNumber() || !now.isNumber() || now.asDouble() < was.asDouble()) {
       lowered.add(key(pointer) + ": " + was.asString() + " -> " + shown(now));
     }
   }
 
   private static void ranked(
-      JsonNode base, JsonNode head, String pointer, List<String> order, List<String> lowered) {
-    int was = order.indexOf(base.at(pointer).asString("").toLowerCase(java.util.Locale.ROOT));
-    if (was < 0) {
+      JsonNode base,
+      JsonNode head,
+      String pointer,
+      Map<String, Integer> rank,
+      List<String> lowered) {
+    JsonNode wasNode = base.at(pointer);
+    if (wasNode.isMissingNode()) {
       return;
     }
+    @Nullable Integer was = rank.get(wasNode.asString("").toLowerCase(Locale.ROOT));
     JsonNode now = head.at(pointer);
-    int is = order.indexOf(now.asString("").toLowerCase(java.util.Locale.ROOT));
-    if (is < 0 || is > was) {
+    @Nullable Integer is = rank.get(now.asString("").toLowerCase(Locale.ROOT));
+    if (was == null || is == null || is > was) {
       lowered.add(key(pointer) + ": " + base.at(pointer).asString() + " -> " + shown(now));
     }
   }
