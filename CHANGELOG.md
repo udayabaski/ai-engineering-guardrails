@@ -11,8 +11,8 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   (`review.sh policy --project`), with the pull request's project as data, so a pull request cannot
   relax its own route. `ci.yml` runs again on `pull_request_review` (submitted, dismissed), and the
   gate refuses a skipped review on that event, so an approval or a request for changes always shows.
-  With `policy_mode: enforce`, the tier replaces the ruleset's fixed approval count: very-low pull
-  requests merge on green checks once their author turns on auto-merge. `ci.yml` also runs on
+  With `policy_mode: enforce`, the tier adds to the ruleset's approval count; the count stays at 1,
+  because GitHub enforces code-owner review only at 1 or more. `ci.yml` also runs on
   `merge_group` for a merge queue. An approval's or a comment's run waits for the run in progress
   (a dismissal, or a request for changes from an owner, member or collaborator, cancels it), and
   `PlatformCallerTest` requires the triggers and concurrency, so an upgraded pin brings them along.
@@ -114,6 +114,10 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   Test-only changes are `low` (one human) instead of needing no review.
 
 ### Fixed
+- Enforcing the route: the docs said to set the code-owner ruleset's approval count to 0 under
+  enforce. A test showed GitHub then stops requiring code-owner review, so the count stays at 1. The
+  merge-queue timeout advice names the real job limits, and the docs say a request for changes
+  removing a queued pull request is not verified.
 - A project that switched to `policy_mode: enforce`, as review-orchestration.md describes, failed
   three of its own tests: they read the project's `guardrails.yaml` and expected advisory mode. They
   now set the mode they test (found upgrading the demo project to enforce).
