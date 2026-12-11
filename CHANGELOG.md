@@ -10,10 +10,13 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
   (`production_code` in `guardrails.yaml`). The specialist rules left 27 of 66 seeded-defect pull
   requests with no AI reviewer; now none. Routing to the owning specialist is unchanged (36% of the
   held-out cases); review calls on the benchmark go from 76 to 142
-  ([routing-evaluation.md](java-spring-boot/docs/routing-evaluation.md)). The independent AI review reads
-  reviewer definitions from the base commit, so on the pull request that adds `code-reviewer` to a
-  project it reports that reviewer as not run: a warning in advisory mode, a block in enforce mode
-  for that one pull request.
+  ([routing-evaluation.md](java-spring-boot/docs/routing-evaluation.md)). Its verdict counts like
+  every other required reviewer's, and like theirs its precision is not measured yet (the recall
+  harness asks only each defect's owner). On the pull request that adds the rule, the independent AI
+  review plans from the base commit's `guardrails.yaml`, so it does not request `code-reviewer` yet;
+  the Review coverage gate reads the pull request's registry and does. Each independent review
+  request now names the other reviewers on the change, so `code-reviewer` leaves a topic to its
+  specialist when that specialist is listed.
 - Enforcing the route ([review-orchestration.md](java-spring-boot/docs/review-orchestration.md#enforcing-the-route)):
   the Risk policy job judges the pull request by the base commit's `guardrails.yaml` and harness
   (`review.sh policy --project`), with the pull request's project as data, so a pull request cannot

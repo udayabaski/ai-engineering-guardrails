@@ -24,7 +24,8 @@ tools/review/review.sh recall --run --case sql-injection --case order-service/cr
   one retry. Provider, model and key come from the same settings and repository variables
   (`AI_REVIEW_PROVIDER`, `AI_REVIEW_MODEL`, `AI_REVIEW_API_KEY`), so any supported vendor works.
 - **Only the owner reviews**, whether or not routing would have chosen it: this measures the
-  reviewer, not the routing. RECALL.md also reports **end to end**: routed to the owner, and found.
+  reviewer, not the routing. `code-reviewer`, the general reviewer every production change gets, owns no
+  case, so this does not measure it yet; its precision, like the specialists', is unmeasured. RECALL.md also reports **end to end**: routed to the owner, and found.
 - **Two pull requests per case:** the defect (`src/`) and the fix (`fix/src/` plus the case's
   test). A fix identical to the project's own code is not a pull request and is skipped.
 - **Found:** a finding of medium severity or above on a production file the change touches. On the

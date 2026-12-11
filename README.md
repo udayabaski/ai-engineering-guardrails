@@ -10,9 +10,9 @@ seeded-defect experiment.
 ![Java 21 | 25](https://img.shields.io/badge/Java-21%20%7C%2025-orange)
 ![Spring Boot 4.2](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F)
 
-| 8 | 6 | 66 + 6 | 38 | 7.4 s |
+| 9 | 6 | 66 + 6 | 38 | 7.4 s |
 |:---:|:---:|:---:|:---:|:---:|
-| specialist reviewer agents | engineering skills | seeded defects + clean controls | policies in the registry | full local quality gate |
+| reviewer agents (8 specialist, 1 general) | engineering skills | seeded defects + clean controls | policies in the registry | full local quality gate |
 
 > **Use AI for engineering judgment. Use deterministic tools for enforcement. Use tests and measurements for evidence.**
 
@@ -77,7 +77,7 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | Reference order service: Spring Security (ownership, tenants), transactions, idempotency, PostgreSQL + Flyway, Kafka outbox and idempotent consumer, Redis cache, bounded async, timeouts, observability | Operational | [`reference/order-service`](java-spring-boot/reference/order-service/): a guard test or static rule for each Spring Boot rule, proven by 20 seeded cases; integration tests on real containers (Testcontainers) |
 | Risk-based review orchestration: diff classifier selects reviewers; reviewers return a common JSON schema; each review is bound to the exact diff; CI gate requires them | Operational (version 1) | [review-orchestration.md](java-spring-boot/docs/review-orchestration.md); required check `Review coverage`. Reviewers' output is relayed by the coding agent; running reviewers in CI is the next step |
 | Independent AI review in CI: the reviewers the plan requires run against a model with no tools, from the base commit's reviewers and policy; the pipeline binds each review to the diff. Any vendor: Anthropic, OpenAI or compatible, Gemini, or a command. A consolidated report joins every check, the tier, the AI review and the route | Built, advisory mode; not yet run with a key | [review-orchestration.md](java-spring-boot/docs/review-orchestration.md#independent-ai-review); `Independent AI review` and `Consolidated review report` jobs inside the required gate. Add the `AI_REVIEW_API_KEY` secret to run it |
-| Routing evaluation: every seeded defect opened as a pull request through the risk classifier, with a hash-based tune/held-out split | Measured | Owning reviewer required: before 15 of 66; after new rules designed on the tune half, tune 21% to 67%, **held-out 24% to 36%**, for 76 reviews instead of 51 (528 to review everything). Behaviour defects (mass assignment, N+1, races) still need a reviewer that reads every change: [ROUTING.md](java-spring-boot/examples/defects/ROUTING.md), [routing-evaluation.md](java-spring-boot/docs/routing-evaluation.md). Checked in `./mvnw verify` |
+| Routing evaluation: every seeded defect opened as a pull request through the risk classifier, with a hash-based tune/held-out split | Measured | Owning reviewer required: before 15 of 66; after new rules designed on the tune half, tune 21% to 67%, **held-out 24% to 36%**, for 76 reviews instead of 51 (528 to review everything). Behaviour defects (mass assignment, N+1, races) are not routed by path or pattern, so every production change also gets the general `code-reviewer`: any AI reviewer 59% to 100%, owning specialist unchanged, 142 reviews: [ROUTING.md](java-spring-boot/examples/defects/ROUTING.md), [routing-evaluation.md](java-spring-boot/docs/routing-evaluation.md). Checked in `./mvnw verify` |
 | AI reviewer recall: the owning reviewer reviews each seeded defect and its fix, through the CI's independent review, with any provider | Built, not yet run | Needs a key: `review.sh recall` estimates first (114 reviews, about 690k input tokens), `--run` sends them: [reviewer-recall.md](java-spring-boot/docs/reviewer-recall.md) |
 | Agent capacity controller: review demand (rho, weighted by risk tier), CI queue time and change failure rate set a pressure; bands with hysteresis decide whether agents may start new work | Built, advisory | [capacity-controller.md](java-spring-boot/docs/capacity-controller.md); `Agent capacity` workflow (hourly, read-only), `tools/review/capacity-status.sh` for agents. Admission is an instruction plus an exit code, not yet enforced |
 | Risk tiers and routing: five tiers (very low to critical); only documentation is very low, unknown changes get a human, gate changes are critical, a model can raise a tier but never lower it; each tier's route (approvals of the head commit, a maintainer, a design proposal) is checked against the pull request | Operational, advisory mode | [review-orchestration.md](java-spring-boot/docs/review-orchestration.md#risk-tiers); `Risk policy` job inside the required gate; a `risk:<tier>` label and comment on each pull request. Advisory here (a sole maintainer cannot approve their own PRs); `policy_mode: enforce` blocks. Auto-merge, team approvers and merge queue are next |
@@ -92,7 +92,7 @@ This is a reference blueprint. Each control below is in one of three states. **O
 | Mutation testing (PIT), enterprise profile | Operational | `./mvnw verify -Pmutation`, floor 70%; found two boundary gaps behind 100% line coverage |
 | Python / FastAPI, TypeScript / Node.js, Go | Planned | Folders and a candidate tool mapping only |
 
-## Agents (specialist reviewers)
+## Agents (reviewers)
 
 Read-only: they can read and search code but cannot edit it. Each finding includes severity, file and line, a failure scenario, a fix, and the test or measurement that verifies it.
 
@@ -106,6 +106,7 @@ Read-only: they can read and search code but cannot edit it. Each finding includ
 | `test-reviewer` | Missing negative, boundary and integration tests; tests that cannot fail |
 | `operations-reviewer` | Health probes, metrics, safe logging, graceful shutdown, configuration |
 | `dependency-reviewer` | New dependencies, versions, licenses, build and supply-chain integrity |
+| `code-reviewer` | General correctness on every production change: logic and boundaries, error handling, input validation, sensitive data; specialist topics when that specialist is not on the change |
 
 ## Skills
 

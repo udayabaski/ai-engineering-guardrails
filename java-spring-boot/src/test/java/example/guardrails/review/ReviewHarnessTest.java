@@ -52,6 +52,17 @@ class ReviewHarnessTest {
 
   // ---- Classifier ----
 
+  /** The general reviewer covers production code in nested modules too, never test code. */
+  @Test
+  void productionCodeInAnyModuleGetsTheGeneralReviewer() {
+    assertThat(plan(file("orders/src/main/java/a/service/Orders.java", "  int x;")).reviewers())
+        .containsKey("code-reviewer");
+    assertThat(plan(file("src/main/java/a/service/Orders.java", "  int x;")).reviewers())
+        .containsKey("code-reviewer");
+    assertThat(plan(file("orders/src/test/java/a/service/OrdersTest.java", "  int x;")).reviewers())
+        .doesNotContainKey("code-reviewer");
+  }
+
   @Test
   void addedAnnotationsAndPathsSelectReviewers() {
     Plan plan =

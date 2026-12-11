@@ -900,6 +900,14 @@ class IndependentReviewTest {
       assertThat(prompt)
           .contains("@Transactional void place()")
           .contains("path=\"src/main/java/a/service/Orders.java\"");
+      // Each request names the other reviewers, so the general reviewer can leave their topics to
+      // them.
+      assertThat(fake.sent)
+          .anySatisfy(s -> {
+            assertThat(s.body().path("system").asString()).contains("You are code-reviewer");
+            assertThat(s.body().at("/messages/0/content").asString())
+                .contains("Other reviewers on this change: reliability-reviewer, spring-reviewer.");
+          });
     }
 
     @Test
@@ -1087,6 +1095,66 @@ class IndependentReviewTest {
       Fake fake = new Fake();
       assertThat(aiReview(fake, Map.of("AI_REVIEW_API_KEY", "k"))).isZero();
       assertThat(fake.sent).isEmpty();
+    }
+
+    /**
+     * The pull request that adds a reviewer rule is planned by the trusted (base) registry, so the
+     * independent review does not request the new reviewer yet.
+     */
+    @Test
+    void aReviewerThePullRequestAddsIsNotRequestedYet(@TempDir Path pr) throws Exception {
+      setUp(
+          "advisory",
+          "",
+          r ->
+              r.replaceAll(
+                      "(?s)    # Every production change gets at least one AI reviewer.*?\n    - area:"
+                          + " production_code\n      level: low\n      paths: \\[[^\\]]*\\]\n",
+                      "")
+                  .replace("    production_code: [code-reviewer]\n", ""));
+      assertThat(Files.readString(project.resolve("guardrails.yaml")))
+          .as("the base registry has no production_code rule")
+          .doesNotContain("production_code");
+      Git prGit = new Git(pr);
+      prGit.run("clone", "-q", "--branch", "feature", repo.toString(), ".");
+      prGit.run("branch", "-q", "main", "origin/main");
+      Files.copy(
+          Path.of("guardrails.yaml"),
+          pr.resolve("guardrails.yaml"),
+          java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      prGit.run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "x");
+      Fake fake = answering("APPROVED");
+      ReviewCli.Env env =
+          new ReviewCli.Env(
+              (p, t, r, l, d) -> {},
+              "",
+              "author",
+              Duration.ofMinutes(1),
+              repo.resolve("target/logs"),
+              "",
+              "",
+              "",
+              Map.of("AI_REVIEW_API_KEY", "k"),
+              fake);
+      assertThat(
+              ReviewCli.run(
+                  repo,
+                  new String[] {
+                    "ai-review",
+                    "--base",
+                    "main",
+                    "--project",
+                    pr.toString(),
+                    "--out",
+                    out.toString()
+                  },
+                  new ByteArrayInputStream(new byte[0]),
+                  env))
+          .isZero();
+      assertThat(fake.sent)
+          .hasSize(2)
+          .noneSatisfy(s ->
+              assertThat(s.body().path("system").asString()).contains("You are code-reviewer"));
     }
 
     @Test
