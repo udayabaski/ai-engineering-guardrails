@@ -119,8 +119,47 @@ class PlatformCallerTest {
             Map.entry(
                 "any skip allowed",
                 ci.replace(
-                    "(.key == \"review\" and $event != \"pull_request\" and .value.result == \"skipped\")",
+                    "(.key == \"review\" and ($event | IN(\"pull_request\", \"pull_request_review\") | not)"
+                        + " and .value.result == \"skipped\")",
                     ".value.result == \"skipped\"")),
+            Map.entry(
+                "a skipped review allowed on a review event",
+                ci.replace(
+                    "IN(\"pull_request\", \"pull_request_review\")", "IN(\"pull_request\")")),
+            Map.entry(
+                "no re-run on a review",
+                ci.replace("  pull_request_review:\n    types: [submitted, dismissed]\n", "")),
+            Map.entry(
+                "a re-run on comments only",
+                ci.replace("types: [submitted, dismissed]", "types: [submitted]")),
+            Map.entry("no merge queue", ci.replace("  merge_group:\n", "")),
+            Map.entry(
+                "every review cancels the run in progress",
+                ci.replace(
+                    "cancel-in-progress: " + PlatformCaller.CANCEL, "cancel-in-progress: true")),
+            Map.entry(
+                "a request for changes waits while a green run finishes",
+                ci.replace(
+                    " || (github.event.review.state == 'changes_requested' && contains(fromJSON("
+                        + "'[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'),"
+                        + " github.event.review.author_association))",
+                    "")),
+            Map.entry(
+                "anyone's request for changes cancels",
+                ci.replace(
+                    " && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'),"
+                        + " github.event.review.author_association)",
+                    "")),
+            Map.entry(
+                "only a push cancels",
+                ci.replace(
+                    "cancel-in-progress: " + PlatformCaller.CANCEL,
+                    "cancel-in-progress: ${{ github.event_name == 'pull_request' }}")),
+            Map.entry(
+                "reviews in a group of their own",
+                ci.replace(
+                    " || github.event_name == 'pull_request_review') && github.ref",
+                    ") && github.ref")),
             Map.entry(
                 "a disabled call",
                 ci.replace("    name: Quality\n", "    name: Quality\n    if: false\n")),

@@ -24,7 +24,7 @@ permissions:
 jobs:
   evidence:
     name: Review evidence
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -42,8 +42,9 @@ jobs:
           java-version: '25'
           cache: maven
       # Runs the pull request's code: nothing from this job is trusted but the test results.
-      - run: tools/review/review.sh evidence --base "origin/${{ github.base_ref }}" --out "$RUNNER_TEMP/review-evidence"
+      - run: tools/review/review.sh evidence --base "origin/$BASE_REF" --out "$RUNNER_TEMP/review-evidence"
         env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           # Shared by all evidence runs; below the job limit, so the reports are always uploaded.
           REVIEW_EVIDENCE_MINUTES: '20'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -58,7 +59,7 @@ jobs:
     name: Review coverage
     needs: [evidence]
     # Decides even when the evidence job failed: missing reports mean the evidence does not hold.
-    if: always() && github.event_name == 'pull_request'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
     permissions:
       contents: read
       pull-requests: read
@@ -108,8 +109,9 @@ jobs:
           name: review-evidence
           path: ${{ runner.temp }}/review-evidence
       - run: mkdir -p "$RUNNER_TEMP/review-report"
-      - run: tools/review/review.sh gate --base "origin/${{ github.base_ref }}" --evidence-dir "$RUNNER_TEMP/review-evidence"
+      - run: tools/review/review.sh gate --base "origin/$BASE_REF" --evidence-dir "$RUNNER_TEMP/review-evidence"
         env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           REVIEW_APPROVALS: ${{ runner.temp }}/review-approvals.jsonl
           REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/coverage.md
@@ -125,9 +127,11 @@ jobs:
     name: Risk policy
     # The change's risk tier decides what it needs before merge (guardrails.yaml: review.tiers):
     # human approvals of the head commit, a maintainer, a design proposal. Reviews and the description
-    # are read when the job runs, so after approving, re-run this job. In advisory mode
-    # (review.policy_mode) it reports what is missing and passes.
-    if: github.event_name == 'pull_request'
+    # are read when the job runs; a submitted or dismissed review runs it again (ci.yml). In advisory
+    # mode (review.policy_mode) it reports what is missing and passes. Here the registry and harness
+    # come from the pull request itself, so keep advisory mode or the ruleset's approval count; the
+    # platform workflows judge a pull request by its base commit's.
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     permissions:
       contents: read
       pull-requests: read
@@ -178,8 +182,9 @@ jobs:
           done
           gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/risk-pr-body.md"
       - run: mkdir -p "$RUNNER_TEMP/review-report"
-      - run: tools/review/review.sh policy --base "origin/${{ github.base_ref }}"
+      - run: tools/review/review.sh policy --base "origin/$BASE_REF"
         env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           RISK_REVIEWS: ${{ runner.temp }}/risk-reviews.jsonl
           RISK_PR_BODY: ${{ runner.temp }}/risk-pr-body.md
           RISK_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -202,7 +207,7 @@ jobs:
     # pull request. It explains; the Risk policy and Review coverage jobs decide, so it never fails the
     # check: every step and the job continue on error, with step limits inside the job's. A fork's
     # pull request gets a read-only token: the tier is then only in this job's summary.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     continue-on-error: true
     permissions:
       contents: read
@@ -240,7 +245,7 @@ jobs:
         timeout-minutes: 12
         continue-on-error: true
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           OUT: ${{ runner.temp }}/risk-tier
         run: |
           mkdir -p "$OUT"
@@ -285,7 +290,7 @@ jobs:
     # BASE commit, so a pull request cannot change what reviews it, and no pull request code runs in
     # the job that holds the key; the diff and the changed files are read as data. Advisory mode
     # reports; enforce mode blocks. It can block a change, never approve one.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -329,7 +334,7 @@ jobs:
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
           REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/ai-review.md
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           BUILD_OUTCOME: ${{ steps.build.outcome }}
           # Shared by all reviewers, below this step's 22 minutes, so the report is always written.
           AI_REVIEW_MINUTES: '20'

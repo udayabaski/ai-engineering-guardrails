@@ -146,12 +146,15 @@ def gate_problems(body: str, needs: "set[str]") -> "list[str]":
     cases = [("all succeeded", {**ok, "review": {"result": "success"}}, "pull_request", True),
              ("no jobs", {}, "pull_request", False),
              ("review skipped on push", {**ok, "review": {"result": "skipped"}}, "push", True),
-             ("review skipped on a pull request", {**ok, "review": {"result": "skipped"}}, "pull_request", False)]
+             ("review skipped on a pull request", {**ok, "review": {"result": "skipped"}}, "pull_request", False),
+             # A submitted or dismissed review runs the checks again: the Risk policy must run then too.
+             ("review skipped on a review", {**ok, "review": {"result": "skipped"}}, "pull_request_review", False),
+             ("review skipped in the merge queue", {**ok, "review": {"result": "skipped"}}, "merge_group", True)]
     for job in others + ["review"]:
         for outcome in ("failure", "cancelled", "skipped"):
             if job == "review" and outcome == "skipped":
                 continue
-            for event in ("pull_request", "push"):
+            for event in ("pull_request", "pull_request_review", "merge_group", "push"):
                 cases.append((f"{job} {outcome}", {**ok, "review": {"result": "success"}, job: {"result": outcome}},
                               event, False))
     for label, results, event, expected in cases:
@@ -316,9 +319,9 @@ def harness_problems(text: str) -> "list[str]":
 # job at the caller's own copy (a PATH or HARNESS reassigned in a script, a direct call), so any edit
 # needs a reviewed digest update.
 PLATFORM_JOB_SHA256 = {
-    (".github/workflows/review.yml", "evidence"): "3e288f1d698f06b7eae51c3062f029331b9c7b6525614c5a8de9993593469825",
-    (".github/workflows/review.yml", "review"): "4d9b7129dda8719576591e9f32b571e3a21e0248fa86fbc7942bff0181510480",
-    (".github/workflows/review.yml", "policy"): "d946817ad20a293c05382238b1d8b06fe9ed35eda5d976abea3a682cad1dbe06",
+    (".github/workflows/review.yml", "evidence"): "ee6b4bc5c2c35a0f733acc6d38e688f50d65f608182336a8da48474fa3bd6645",
+    (".github/workflows/review.yml", "review"): "e513fe41534de53bfe75f7e6322dc55177fd4c0ae341cea172c3010b707d5ed1",
+    (".github/workflows/review.yml", "policy"): "3beac669ecf5a2a0ab34134d8ca039915e2e0b4321b0f7aff369ee7091c8dbd2",
     (".github/workflows/report.yml", "report"): "faebca0eb29e372dde8d1c6697e4186fa2a211579fa86c06e1e84727cb7b791a",
 }
 
@@ -465,8 +468,8 @@ def project_path_problems(text: str) -> "list[str]":
 # pull request code (a shell glob, an expression in a path), so any edit to this job, in either copy,
 # fails here until a maintainer reviews it and records the new digest (printed in the problem).
 AI_REVIEW_JOB_SHA256 = {
-    ".github/workflows/review.yml": "9753130b76d6a2a8550b528524e42448eff3758e4b9f8e41e4aac909472c67ac",
-    "java-spring-boot/.github/workflows/review.yml": "871518488ff48551e03399a257ff391fb32c75bb76d4966a69db6f04499ed22e",
+    ".github/workflows/review.yml": "48c46c6ed65774fee2e2d1274fc29220b5b9339025fb7dc068c4ce9b13c9b91d",
+    "java-spring-boot/.github/workflows/review.yml": "6bb8cac91aa6bbeece99d55adf482695c47ac031ccae85a0b70a8fabfa517b88",
 }
 
 
@@ -511,8 +514,8 @@ def ai_review_problems(job: str) -> "list[str]":
 # every way to run pull request code (a variable that spells pr/, a checkout without path: pr), so it
 # is pinned by content as the independent AI review is: any edit needs a reviewed digest update.
 RISK_TIER_JOB_SHA256 = {
-    ".github/workflows/review.yml": "65f58329c5916528901ae33ea6c72a58af073b5fc6c7eacd2b6a650cd9baf4ce",
-    "java-spring-boot/.github/workflows/review.yml": "abe67218202299c5125bedcf042aba65951d0658cccc37c4eeaa869f5709a07d",
+    ".github/workflows/review.yml": "ada6729b02980f8508113bb837ba84ffae8fa2feb5b7ea66b6a4f61566089e62",
+    "java-spring-boot/.github/workflows/review.yml": "70a41c130236c1145f06d42709850629343068dade42aa40adbae26f173086b5",
 }
 PERMISSION_LINE = re.compile(r"^\s+[a-z-]+: (?:read|write|none)$")
 YAML_REFERENCE = re.compile(r"(?::|^\s*-)\s+[&*][\w-]+|<<\s*:")
@@ -851,7 +854,8 @@ def main() -> int:
                 problems += [f"{wf.relative_to(ROOT)}:{line}: run script {p}" for p in script_problems(script)]
             if "pull_request" in events:
                 names |= job_names(wf)
-            if wf.name != "ci.yml" and events & {"push", "pull_request", "pull_request_target", "merge_group"}:
+            if wf.name != "ci.yml" and events & {"push", "pull_request", "pull_request_target", "pull_request_review",
+                                                 "merge_group"}:
                 problems.append(f"{wf.relative_to(ROOT)}: runs on push or pull_request outside ci.yml, so the "
                                 "gate does not cover it (make it workflow_call and call it from ci.yml)")
             if "workflow_call" in events and wf.name not in called:

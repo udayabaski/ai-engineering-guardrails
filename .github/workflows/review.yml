@@ -35,7 +35,7 @@ permissions:
 jobs:
   evidence:
     name: Review evidence
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -76,7 +76,7 @@ jobs:
             --base "origin/$BASE_REF" --out "$RUNNER_TEMP/review-evidence"
         env:
           HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           # Shared by all evidence runs; below the job limit, so the reports are always uploaded.
           REVIEW_EVIDENCE_MINUTES: '20'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -91,7 +91,7 @@ jobs:
     name: Review coverage
     needs: [evidence]
     # Decides even when the evidence job failed: missing reports mean the evidence does not hold.
-    if: always() && github.event_name == 'pull_request'
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
     permissions:
       contents: read
       pull-requests: read
@@ -164,7 +164,7 @@ jobs:
             --base "origin/$BASE_REF" --evidence-dir "$RUNNER_TEMP/review-evidence"
         env:
           HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           REVIEW_APPROVALS: ${{ runner.temp }}/review-approvals.jsonl
           REVIEW_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/coverage.md
@@ -180,9 +180,11 @@ jobs:
     name: Risk policy
     # The change's risk tier decides what it needs before merge (guardrails.yaml: review.tiers):
     # human approvals of the head commit, a maintainer, a design proposal. Reviews and the description
-    # are read when the job runs, so after approving, re-run this job. In advisory mode
-    # (review.policy_mode) it reports what is missing and passes.
-    if: github.event_name == 'pull_request'
+    # are read when the job runs; a submitted or dismissed review runs it again (the caller's
+    # pull_request_review trigger), so a result cannot go stale. The base commit's guardrails.yaml
+    # (tiers, policy_mode) and harness decide, with the pull request's project as data, so a pull
+    # request cannot relax its own route. In advisory mode it reports what is missing and passes.
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     permissions:
       contents: read
       pull-requests: read
@@ -190,21 +192,27 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: project/${{ inputs.project-path }}
+        working-directory: trusted/${{ inputs.project-path }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-          path: project
+          path: pr
       - name: Check the project path
         working-directory: .
         env:
           PROJECT: ${{ inputs.project-path }}
         # A relative path inside the checkout: '.' or plain segments, none starting with a dot (no '..').
         run: '[[ "$PROJECT" =~ ^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$ ]]'
-      # From another repository, the policy check is this one's at the commit the caller pinned.
+      # From another repository, the policy check is this one's at the commit the caller pinned; the
+      # caller's base commit supplies only its policy (guardrails.yaml).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.repository != 'udayabaski/ai-engineering-guardrails'
         with:
@@ -252,10 +260,30 @@ jobs:
           gh api "repos/$REPO/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/risk-pr-body.md"
       - run: mkdir -p "$RUNNER_TEMP/review-report"
       - run: |
-          PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF"
+          export PATH="$GITHUB_WORKSPACE/$HARNESS/tools/review:$PATH"
+          rc=0
+          GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF" --project "$GITHUB_WORKSPACE/pr/$PROJECT" \
+            2> "$RUNNER_TEMP/policy.err" || rc=$?
+          cat "$RUNNER_TEMP/policy.err" >&2
+          # A harness from before policy --project refuses the flag with exactly this message. Only
+          # this repository's pull request that adds the flag meets one (its base is the old harness),
+          # and only while the base's policy is advisory; anywhere else that is a failure.
+          if [[ $rc == 2 ]] && grep -qx -- '--project is only for ai-review and pr-status' "$RUNNER_TEMP/policy.err"; then
+            if [[ "$REPOSITORY" != udayabaski/ai-engineering-guardrails ]] || ! grep -qx '  policy_mode: advisory' guardrails.yaml; then
+              echo "::error::The base commit's harness predates policy --project; upgrade the pin." >&2
+              exit 1
+            fi
+            echo "::warning::The base commit's harness predates policy --project: judged by the pull request's own registry (advisory)."
+            cd "$GITHUB_WORKSPACE/pr/$PROJECT"
+            PATH="$GITHUB_WORKSPACE/pr/java-spring-boot/tools/review:$PATH" GUARDRAILS_PROJECT=. review.sh policy --base "origin/$BASE_REF"
+            exit $?
+          fi
+          exit $rc
         env:
-          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'project/java-spring-boot' || 'harness/java-spring-boot' }}
-          BASE_REF: ${{ github.base_ref }}
+          HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
+          PROJECT: ${{ inputs.project-path }}
+          REPOSITORY: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           RISK_REVIEWS: ${{ runner.temp }}/risk-reviews.jsonl
           RISK_PR_BODY: ${{ runner.temp }}/risk-pr-body.md
           RISK_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -278,7 +306,7 @@ jobs:
     # pull request. It explains; the Risk policy and Review coverage jobs decide, so it never fails the
     # check: every step and the job continue on error, with step limits inside the job's. A fork's
     # pull request gets a read-only token: the tier is then only in this job's summary.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     continue-on-error: true
     permissions:
       contents: read
@@ -329,7 +357,7 @@ jobs:
         env:
           HARNESS: ${{ github.repository == 'udayabaski/ai-engineering-guardrails' && 'trusted/java-spring-boot' || 'harness/java-spring-boot' }}
           PROJECT: ${{ inputs.project-path }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           OUT: ${{ runner.temp }}/risk-tier
         run: |
           mkdir -p "$OUT"
@@ -386,7 +414,7 @@ jobs:
     # BASE commit, so a pull request cannot change what reviews it, and no pull request code runs in
     # the job that holds the key; the diff and the changed files are read as data. Advisory mode
     # reports; enforce mode blocks. It can block a change, never approve one.
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -444,7 +472,7 @@ jobs:
           AI_REVIEW_MODEL: ${{ vars.AI_REVIEW_MODEL }}
           AI_REVIEW_BASE_URL: ${{ vars.AI_REVIEW_BASE_URL }}
           REVIEW_REPORT_OUT: ${{ runner.temp }}/review-report/ai-review.md
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           BUILD_OUTCOME: ${{ steps.build.outcome }}
           # Shared by all reviewers, below this step's 22 minutes, so the report is always written.
           AI_REVIEW_MINUTES: '20'

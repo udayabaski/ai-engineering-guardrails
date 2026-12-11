@@ -35,7 +35,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
  *   gate   [--evidence-dir DIR] [--base REF]
  *                                          fail unless every required review is present, current and
  *                                          clean; reads the reports in DIR, or runs the tests itself
- *   policy [--base REF] [--suggest TIER]   the tier's route (approvals, maintainer, design proposal)
+ *   policy [--base REF] [--suggest TIER] [--project DIR]   the tier's route (approvals, maintainer, design proposal)
  *                                          checked against the pull request's reviews
  *   capacity --input FILE --out DIR [--state FILE] [--prefix DIR/] [--now ISO-8601]
  *                                          agent capacity controller: signals, state, admission
@@ -150,11 +150,15 @@ public final class ReviewCli {
     String base = option(args, "--base", "origin/main");
     Path target =
         Path.of(option(args, "--project", project.toString())).toAbsolutePath().normalize();
-    if (!target.equals(project) && !"ai-review".equals(command) && !"pr-status".equals(command)) {
-      System.err.println("--project is only for ai-review and pr-status");
+    if (!target.equals(project)
+        && !"ai-review".equals(command)
+        && !"pr-status".equals(command)
+        && !"policy".equals(command)) {
+      System.err.println("--project is only for ai-review, pr-status and policy");
       return 2;
     }
-    // Registry from this project; with ai-review --project, the diff from the pull request's.
+    // Registry from this project; with --project, the diff (and for policy, the design proposal)
+    // from the pull request's.
     Git git = new Git(target);
     JsonNode registry = registry(project);
     String mergeBase = git.mergeBase(base);
@@ -177,7 +181,7 @@ public final class ReviewCli {
     }
     return switch (command) {
       case "plan" -> printPlan(plan, new RiskPolicy(registry).route(plan));
-      case "policy" -> policy(project, git, registry, plan, env);
+      case "policy" -> policy(target, git, registry, plan, env);
       case "record" -> record(project, git, option(args, "--reviewer", ""), mergeBase, diff, stdin);
       case "evidence" -> {
         String out = option(args, "--out", "");
@@ -211,7 +215,7 @@ public final class ReviewCli {
       default -> {
         System.err.println(
             "usage: review.sh plan|record --reviewer NAME|evidence --out DIR"
-                + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER]"
+                + "|gate [--evidence-dir DIR]|policy [--base REF] [--suggest TIER] [--project DIR]"
                 + "|ai-review --out DIR [--project DIR]|pr-status --out DIR [--project DIR]");
         yield 2;
       }
@@ -413,7 +417,12 @@ public final class ReviewCli {
    * head commit (RISK_HEAD_SHA, default HEAD) and author (REVIEW_PR_AUTHOR), all read when the job
    * runs.
    */
-  private static int policy(Path project, Git git, JsonNode registry, Plan plan, Env env)
+  /**
+   * The route the tier needs, checked against the reviews and description. {@code pr} is the pull
+   * request's project, where a design proposal must exist; the registry (tiers, policy_mode) is the
+   * one given, in CI the base commit's (--project), so a pull request cannot relax its own route.
+   */
+  private static int policy(Path pr, Git git, JsonNode registry, Plan plan, Env env)
       throws Exception {
     RiskPolicy.Result result =
         new RiskPolicy(registry)
@@ -423,7 +432,7 @@ public final class ReviewCli {
                 env.pullRequestAuthor(),
                 env.riskHead().isBlank() ? git.head() : env.riskHead(),
                 env.riskDescription(),
-                project);
+                pr);
     String report = RiskPolicy.report(plan, result);
     System.out.print(report);
     appendSummary(report, env.variables());
