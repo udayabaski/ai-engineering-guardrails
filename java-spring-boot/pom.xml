@@ -187,6 +187,10 @@
         <configuration>
           <rulesets><ruleset>${project.basedir}/config/pmd/ruleset.xml</ruleset></rulesets>
           <failOnViolation>true</failOnViolation>
+          <!-- Render the report as a plain Doxia file, not a site page: a site page needs the parent
+               POM's site descriptor, which Maven Central does not have, and a rate-limited (HTTP 429)
+               lookup for it failed the build. The violation check reads target/pmd.xml either way. -->
+          <outputFormat>xdoc</outputFormat>
         </configuration>
         <executions>
           <execution><phase>verify</phase><goals><goal>check</goal></goals></execution>
