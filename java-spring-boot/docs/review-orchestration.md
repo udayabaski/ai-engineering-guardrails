@@ -131,6 +131,17 @@ The pull request fails unless:
    evidence that did not hold. Run locally without `--evidence-dir`, the gate runs the tests itself;
 5. every `policy_id` exists in `guardrails.yaml` (or is `OTHER`);
 6. no reviewer decided `ESCALATE`, unless a maintainer approved that escalation for this diff.
+7. no quality floor in `guardrails.yaml` (`quality.coverage.line`, `quality.coverage.branch`,
+   `quality.mutation`, `quality.spotbugs.threshold`, `quality.spotbugs.effort`) is lower than at the
+   merge base, unless a maintainer approved lowering that floor for this diff
+   (`/approve-review sha256:<diff fingerprint> floor quality.coverage.branch`). `GuardrailsRegistryTest`
+   keeps `pom.xml` equal to the registry, so a change that lowers a floor in both files passes every
+   test; this rule holds whatever the reviews decide. A floor removed from the registry counts as
+   lowered, and a floor the base did not have is new, while a base value the check cannot read
+   fails closed. The rule holds only where the gate's own code comes from outside the pull request:
+   in a platform-mode project, which runs the framework's harness at the pinned commit. In this
+   repository and in a project that keeps its own copy of the harness, a pull request could also
+   edit the check under `src/test/`; there, code-owner review of those files is the barrier.
 
 ### Maintainer approval
 
