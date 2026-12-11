@@ -6,6 +6,17 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 ## Unreleased
 
 ### Added
+- `code-reviewer`, a general correctness reviewer that every change under `src/main/` requires
+  (`production_code` in `guardrails.yaml`). The specialist rules left 27 of 66 seeded-defect pull
+  requests with no AI reviewer; now none. Routing to the owning specialist is unchanged (36% of the
+  held-out cases); review calls on the benchmark go from 76 to 142
+  ([routing-evaluation.md](java-spring-boot/docs/routing-evaluation.md)). Its verdict counts like
+  every other required reviewer's, and like theirs its precision is not measured yet (the recall
+  harness asks only each defect's owner). On the pull request that adds the rule, the independent AI
+  review plans from the base commit's `guardrails.yaml`, so it does not request `code-reviewer` yet;
+  the Review coverage gate reads the pull request's registry and does. Each independent review
+  request now names the other reviewers on the change, so `code-reviewer` leaves a topic to its
+  specialist when that specialist is listed.
 - Quality floors may only rise, now enforced: the review gate compares the quality floors in
   `guardrails.yaml` (line and branch coverage, mutation score, SpotBugs threshold and effort) with
   the merge base and blocks any lower one, whatever the reviews decide, unless a maintainer who is

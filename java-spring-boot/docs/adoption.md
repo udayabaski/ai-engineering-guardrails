@@ -34,7 +34,7 @@ Choose with `scripts/new-java-project.sh ... --profile essential|standard|enterp
 | Profile | For | Adds | Required checks |
 |---|---|---|---|
 | **Essential** | New and small projects | Spotless, SpotBugs with FindSecBugs, PMD, JUnit with the JaCoCo coverage floor, CycloneDX SBOM, Maven Enforcer, Gitleaks; instructions, skills, hooks, agent-security settings, suppression registry | Quality gates, Secrets |
-| **Standard** | Production services | Error Prone, NullAway, ArchUnit, the eight read-only reviewer agents, the guardrail registry and its drift check, Trivy, CodeQL | + Vulnerable dependencies, CodeQL |
+| **Standard** | Production services | Error Prone, NullAway, ArchUnit, the nine read-only reviewer agents, the guardrail registry and its drift check, Trivy, CodeQL | + Vulnerable dependencies, CodeQL |
 | **Enterprise** | Critical systems | Mutation testing (PIT, `./mvnw verify -Pmutation`, floor 70%), risk-based review orchestration (required reviews bound to the exact diff) | + Review coverage |
 
 Supply-chain controls (pinned actions, checksum-verified tools, the Maven wrapper checksum, SBOM,

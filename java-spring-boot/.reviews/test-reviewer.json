@@ -1,14 +1,14 @@
 {
   "reviewer" : "test-reviewer",
   "status" : "completed",
-  "summary" : "Confirmation of the framework branch fix/maven-429 at 6312c97, the merge of origin/main f84fb6c (PR #48, the floor check) into the branch I approved at 396ccf7. I worked in a fresh clone (m429-copy3). I compared the added and removed lines of git diff f84fb6c 6312c97 with git diff e2dbccd 396ccf7, excluding .reviews/: they are identical, so the code and tests under review are unchanged and only context moved. Offline, GuardrailsRegistryTest (9, including rateLimitedDownloadsAreRetriedAndPmdNeedsNoSiteDescriptor), #48's QualityFloorsTest (7) and ReviewHarnessTest (62) pass together: 78 tests, 0 failures, BUILD SUCCESS. My round-2 assessment stands, including its LOW (a commented-out outputFormat and a dropped retryHandler.interval still pass the pin test).",
+  "summary" : "Confirmation of the framework branch feat/code-reviewer at e42ea97, the merge of origin/main 384f004 (PR #49, the Maven 429 fix) into the confirmed 289936a. I worked in a fresh clone (cr-copy4). It is the same change: excluding :(exclude,glob)**/.reviews/**, the added and removed lines of git diff 384f004 e42ea97 are identical to those of the approved git diff e2dbccd d207834. The merged suite holds both PRs' tests. From #49: GuardrailsRegistryTest has rateLimitedDownloadsAreRetriedAndPmdNeedsNoSiteDescriptor (9 tests, up from 8 on the branch); .mvn/maven.config has count=6, interval=10000 and intervalMax=60000; both pom.xml files render PMD as xdoc. From this branch: ReviewHarnessTest has productionCodeInAnyModuleGetsTheGeneralReviewer and plainCodeIsStillLowWithOnlyTheGeneralReviewer, plus #48's aLoweredQualityFloorBlocksUntilAMaintainerApprovesIt. IndependentReviewTest has aReviewerThePullRequestAddsIsNotRequestedYet and the 'Other reviewers on this change: reliability-reviewer, spring-reviewer.' assertion. Offline, GuardrailsRegistryTest (9), ReviewHarnessTest (63 runs), IndependentReviewTest (44), QualityFloorsTest (7) and RoutingEvaluationTest (14) pass together: 137 tests, 0 failures, BUILD SUCCESS. My earlier assessments stand, including the round-2 LOWs of both PRs.",
   "findings" : [ ],
-  "unverified_areas" : [ "I did not run the full ./mvnw verify on the merge commit; I ran the three test classes above offline.", "The round-2 unverified areas still apply: I did not reproduce the 429 and Retry-After behaviour, and I did not check that the reference service picks up .mvn/maven.config in CI.", "The round-2 LOW (comment-wrapped outputFormat and the interval setting not pinned) is unchanged and is left to the team." ],
+  "unverified_areas" : [ "I did not run the full ./mvnw verify on the merge commit; the author reports it passes. I ran the five test classes above offline.", "I did not inspect the resolved .reviews/test-reviewer.json conflict; review records are excluded from the diff under review.", "I did not re-run earlier mutants on the merge commit. The diff under review is unchanged, so I rely on the round-2 results of both PRs.", "The round-2 LOW findings of feat/code-reviewer ('none' case and specialist prompt line) and of fix/maven-429 (comment-wrapped outputFormat, interval not pinned) remain open for the team." ],
   "decision" : "APPROVED",
   "binding" : {
-    "commit" : "6312c97b5c7a72cd481fa5dc176a90b810d4ca75",
-    "base" : "f84fb6c6c3c2de7b8fa35b1e1fefced582c1f6f1",
-    "diff_fingerprint" : "sha256:38ec07e877ac0cc78eb94a9912dd6a30028b5c825414b39fddd2a5c866110db2",
-    "recorded_at" : "2026-12-11T15:28:40.948970Z"
+    "commit" : "e42ea979cc40228bdc85019aebdec07e5d1c1201",
+    "base" : "384f004e87ed06a95ab9cde2eb155fee58d3a9d3",
+    "diff_fingerprint" : "sha256:5d20de5bef0bc938d6ad01131d539e21756b7aae765dbd9531d49ba775bc3cea",
+    "recorded_at" : "2026-12-11T17:26:51.534043Z"
   }
 }

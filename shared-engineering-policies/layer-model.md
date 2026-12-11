@@ -8,7 +8,7 @@ Every stack implements the same five layers. The tools differ; the authority of 
 |---|---|---|---|---|
 | 1 | Engineering instructions | `AGENTS.md`, `CLAUDE.md`, Copilot instructions, the stack's policy | Guidance the agent reads | No |
 | 2 | Skills | Repeatable procedures (implement a feature, run the quality gate, security audit) | Procedure | No |
-| 3 | Specialist reviewers | Read-only AI reviewers (security, performance, reliability, architecture, test, operations, dependency) | Advisory. A finding counts only with evidence or a test | Only through the test they require |
+| 3 | Specialist reviewers | Read-only AI reviewers (security, performance, reliability, architecture, test, operations, dependency, and a general code reviewer for every production change) | Advisory. A finding counts only with evidence or a test | Only through the test they require |
 | 4 | Deterministic gates | One local command (`./mvnw verify`, `pytest` + linters, `npm test` + linters, `go test` + vet) | Enforcement | Yes |
 | 5 | CI/CD enforcement | Required workflows, branch protection, code-owner review of gate files | Enforcement | Yes |
 

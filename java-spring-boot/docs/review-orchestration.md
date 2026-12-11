@@ -7,7 +7,7 @@ returned a valid review **of this exact change**.
 ```
 git diff (merge base..HEAD)
   -> risk classifier        tools/review/review.sh plan     (guardrails.yaml: review.triggers)
-  -> reviewer agents        security, performance, spring, reliability, architecture, test, operations, dependency
+  -> reviewer agents        security, performance, spring, reliability, architecture, test, operations, dependency, code (every src/main change)
   -> recorder               tools/review/review.sh record   (schema check, binding to the diff)
   -> aggregator and gate    tools/review/review.sh gate     (CI check "Review coverage")
   -> decision               accept | changes required | escalate to a human
@@ -35,7 +35,7 @@ offset setting outranks 3,000 lines of documentation.
 | Tier | When | Route (`review.tiers`) |
 |---|---|---|
 | `very_low` | Every changed file is on `very_low_paths` (Markdown, images, `LICENSE`) and none is under `src/main/` (a Markdown template there is code). The large-change rule still applies | Checks only; eligible for auto-merge |
-| `low` | Anything else no trigger matches, including test-only changes, an empty diff, and a file outside this project in a monorepo. **An unknown change gets a human** | 1 approval |
+| `low` | Anything else no trigger matches, including test-only changes, an empty diff, and a file outside this project in a monorepo. **An unknown change gets a human** | 1 approval; `code-reviewer` when it touches `src/main/` |
 | `medium` | A medium trigger: persistence, concurrency, public API, dependencies, operations, the delivery pipeline (`.github/workflows/` and `.github/actions/`: operations and security), untrusted input (deserialization, XML parsers, outbound HTTP, file paths, processes, SQL built from strings), resilience (retries, timeouts, exception handling, opened streams) or Spring proxies (`@Async`, caching, `@Transactional`, event listeners) | 1 approval (plus the area's AI reviewers) |
 | `high` | A high trigger (authentication, authorization, messaging such as `enable-auto-commit`), more than `large_change_lines`, or a `high_risk_paths` entry | 1 approval by a maintainer; test-reviewer |
 | `critical` | A critical trigger (irreversible data operations such as `DROP COLUMN`, financial calculations such as `RoundingMode`), or a change to a gate | 2 approvals, one by a maintainer; a design proposal; test-reviewer |

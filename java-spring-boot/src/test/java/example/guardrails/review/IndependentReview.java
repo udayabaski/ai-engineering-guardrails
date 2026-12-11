@@ -493,6 +493,13 @@ final class IndependentReview {
         .limit(10)
         .forEach(r -> prompt.append("- ").append(r).append('\n'));
     prompt.append("</").append(reasonsTag).append(">\n");
+    // Names from the base commit's registry, not from the pull request.
+    List<String> others =
+        plan.reviewers().keySet().stream().filter(r -> !r.equals(reviewer)).sorted().toList();
+    prompt
+        .append("Other reviewers on this change: ")
+        .append(others.isEmpty() ? "none" : String.join(", ", others))
+        .append(".\n");
     String diffTag = "diff-" + nonce;
     String fileTag = "file-" + nonce;
     prompt.append("\n<").append(diffTag).append(">\n").append(diff);
