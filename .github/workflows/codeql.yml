@@ -39,7 +39,7 @@ jobs:
           distribution: temurin
           java-version: ${{ inputs.java-version || '25' }}
           # No Maven cache: pull request jobs can save one, and this job's verdict must not run what they wrote.
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: java-kotlin
           build-mode: manual
@@ -51,6 +51,6 @@ jobs:
         run: tools/fetch-maven.sh
       - run: ./mvnw -B -q compile
         working-directory: ${{ inputs.project-path || 'java-spring-boot' }}
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:java-kotlin
