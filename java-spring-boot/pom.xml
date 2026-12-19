@@ -19,7 +19,7 @@
     <java.version>25</java.version>
     <!-- Tool versions not managed by the Spring Boot parent. Dependabot keeps these current. -->
     <archunit.version>1.5.1</archunit.version>
-    <errorprone.version>2.53.0</errorprone.version>
+    <errorprone.version>2.54.0</errorprone.version>
     <nullaway.version>0.14.4</nullaway.version>
     <spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>
     <maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
@@ -30,7 +30,7 @@
     <coverage.line.minimum>0.80</coverage.line.minimum>
     <coverage.branch.minimum>0.70</coverage.branch.minimum>
     <!-- Enterprise: mutation testing (./mvnw -B verify -Pmutation). Raise as tests improve; never lower it. -->
-    <pitest.version>1.30.2</pitest.version>
+    <pitest.version>1.31.0</pitest.version>
     <pitest-junit5.version>1.2.3</pitest-junit5.version>
     <mutation.minimum>70</mutation.minimum>
   </properties>
